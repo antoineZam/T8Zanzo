@@ -123,6 +123,7 @@ int wmain() {
           "slot module of the game's code: \"\"");
 
     WriteSlot(reinterpret_cast<uintptr_t>(kData), 1, reinterpret_cast<uintptr_t>(&kData[0]));  // data, not code
-    Check(!hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kData), 1, r), ("data in the slot refused: " + r));
+    bool onData = hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kData), 1, r);
+    Check(!onData, "data in the slot refused: " + r);
     return testing::Verdict();
 }
