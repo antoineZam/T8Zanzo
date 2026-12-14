@@ -13,7 +13,8 @@ cc=(clang++ --target=x86_64-w64-mingw32 -fms-extensions -std=c++20 -O1 -Wall -We
     -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DNDEBUG
     -isystem "$gcc/include/c++" -isystem "$gcc/include/c++/x86_64-w64-mingw32" -isystem /usr/x86_64-w64-mingw32/include
     -fuse-ld=lld -L"$gcc" -L/usr/x86_64-w64-mingw32/lib -static -nostdlib++ -lstdc++)
-"${cc[@]}" -shared src/*.cpp -o "$out/Zanzo.asi"
+x86_64-w64-mingw32-windres -I src src/Zanzo.rc -O coff -o "$out/Zanzo.res.o"
+"${cc[@]}" -shared src/*.cpp "$out/Zanzo.res.o" -o "$out/Zanzo.asi"
 while IFS=: read -r name sources; do  # the tests of tests/tests.txt
     [[ -z $name || $name == \#* ]] && continue
     # shellcheck disable=SC2086  # $sources is a list of files
