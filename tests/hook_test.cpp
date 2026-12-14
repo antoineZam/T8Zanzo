@@ -9,8 +9,10 @@
 
 #include "../src/hook.h"
 #include "../src/mem.h"
+#include "testing.h"
 
 using namespace zanzo;
+using testing::Check;
 
 namespace {
 
@@ -66,68 +68,61 @@ int wmain() {
     Module self;
     LoadModule(GetModuleHandleW(nullptr), self);
     Object obj{kVtable};
-    int fails = 0;
-    auto check = [&](bool ok, const char* what) {
-        printf("%s %s\n", ok ? "ok  " : "FAIL", what);
-        fails += !ok;
-    };
-    check(self.InSection(reinterpret_cast<uintptr_t>(kVtable), ".rdata"), "fake vtable is in .rdata");
+    Check(self.InSection(reinterpret_cast<uintptr_t>(kVtable), ".rdata"), "fake vtable is in .rdata");
 
     hook::SetCallback(&Callback);
     std::string r;
     bool installed = hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kVtable), 1, r);
-    check(installed, ("install: " + r).c_str());
+    Check(installed, "install: " + r);
     const Fn volatile* live = kVtable;
-    check(live[0] == &Other && live[2] == &Other, "neighbour slots unchanged");
-    check(*reinterpret_cast<Fn const volatile*>(&kVtable[1]) != &Original, "slot 1 replaced");
+    Check(live[0] == &Other && live[2] == &Other, "neighbour slots unchanged");
+    Check(*reinterpret_cast<Fn const volatile*>(&kVtable[1]) != &Original, "slot 1 replaced");
 
     int parms = 7;
     CallSlot1(&obj, reinterpret_cast<void*>(0x1234), &parms);
-    check(g_callbackRuns == 1 && g_seenSelf == reinterpret_cast<uintptr_t>(&obj) && g_seenFn == 0x1234 &&
+    Check(g_callbackRuns == 1 && g_seenSelf == reinterpret_cast<uintptr_t>(&obj) && g_seenFn == 0x1234 &&
               g_seenCbParms == reinterpret_cast<uintptr_t>(&parms),
           "callback ran with the object, the function and the parameters");
-    check(g_originalRuns == 1 && g_seenParms == &parms, "original ran with the parameters");
-    check(hook::Calls() == 1 && hook::Faults() == 0, "one call counted, no fault");
+    Check(g_originalRuns == 1 && g_seenParms == &parms, "original ran with the parameters");
+    Check(hook::Calls() == 1 && hook::Faults() == 0, "one call counted, no fault");
 
-    check(hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kVtable), 1, r) && r == "already hooked",
+    Check(hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kVtable), 1, r) && r == "already hooked",
           "second install: already hooked");
     CallSlot1(&obj, nullptr, nullptr);
-    check(g_callbackRuns == 2 && g_originalRuns == 2, "still one hook after the second install");
+    Check(g_callbackRuns == 2 && g_originalRuns == 2, "still one hook after the second install");
 
     hook::SetCallback([](uintptr_t, uintptr_t, uintptr_t) { *reinterpret_cast<volatile int*>(0x10) = 1; });  // faults
     CallSlot1(&obj, nullptr, nullptr);
-    check(g_originalRuns == 3 && hook::Faults() == 1, "a faulting callback is stopped, the original still runs");
+    Check(g_originalRuns == 3 && hook::Faults() == 1, "a faulting callback is stopped, the original still runs");
 
     int stack = 0;
     bool refused = !hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(&stack), 0, r);
-    check(refused, ("refused off .rdata: " + r).c_str());
+    Check(refused, "refused off .rdata: " + r);
 
     // A slot that already holds our hook (copied from a hooked vtable): refused, ours would call itself forever.
     uintptr_t ours = *reinterpret_cast<uintptr_t const volatile*>(&kVtable[1]);
     WriteSlot(reinterpret_cast<uintptr_t>(kCopy), 1, ours);
-    check(!hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kCopy), 1, r),
-          ("our own hook in the slot refused: " + r).c_str());
+    Check(!hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kCopy), 1, r),
+          "our own hook in the slot refused: " + r);
 
-    check(hook::Lost().empty(), "nothing lost");
+    Check(hook::Lost().empty(), "nothing lost");
     WriteSlot(reinterpret_cast<uintptr_t>(kVtable), 1,
               reinterpret_cast<uintptr_t>(&Other));  // another mod writes its own hook over ours
     std::string lost = hook::Lost();
-    check(!lost.empty(), ("written over: lost:" + lost).c_str());
+    Check(!lost.empty(), "written over: lost:" + lost);
 
     // Another mod's hook (here: code of kernel32) in the slot: ours goes in front of it.
     uintptr_t foreign = reinterpret_cast<uintptr_t>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "Sleep"));
     WriteSlot(reinterpret_cast<uintptr_t>(kForeign), 1, foreign);
     std::string held = hook::SlotModule(self, reinterpret_cast<uintptr_t>(kForeign), 1);
-    check(_stricmp(held.c_str(), "kernel32.dll") == 0, ("slot module before: " + held).c_str());
+    Check(_stricmp(held.c_str(), "kernel32.dll") == 0, "slot module before: " + held);
     bool chained = hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kForeign), 1, r);
-    check(chained && r.find("held by") != std::string::npos, ("another module's code: " + r).c_str());
-    check(*reinterpret_cast<uintptr_t const volatile*>(&kForeign[1]) != foreign, "its slot now holds ours");
-    check(hook::SlotModule(self, reinterpret_cast<uintptr_t>(kVtable), 1).empty(),
+    Check(chained && r.find("held by") != std::string::npos, "another module's code: " + r);
+    Check(*reinterpret_cast<uintptr_t const volatile*>(&kForeign[1]) != foreign, "its slot now holds ours");
+    Check(hook::SlotModule(self, reinterpret_cast<uintptr_t>(kVtable), 1).empty(),
           "slot module of the game's code: \"\"");
 
     WriteSlot(reinterpret_cast<uintptr_t>(kData), 1, reinterpret_cast<uintptr_t>(&kData[0]));  // data, not code
-    check(!hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kData), 1, r),
-          ("data in the slot refused: " + r).c_str());
-    printf("%s\n", fails ? "FAILED" : "all ok");
-    return fails ? 1 : 0;
+    Check(!hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kData), 1, r), ("data in the slot refused: " + r));
+    return testing::Verdict();
 }

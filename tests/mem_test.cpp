@@ -8,16 +8,12 @@
 #include <vector>
 
 #include "../src/mem.h"
+#include "testing.h"
 
 using namespace zanzo;
+using testing::Check;
 
 namespace {
-
-int g_fails = 0;
-void Check(bool ok, const std::string& what) {
-    printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
-    g_fails += !ok;
-}
 
 // Two "mov rax, [rip+disp32]", in .rdata.
 alignas(16) const uint8_t kCode[] = {0x90, 0x48, 0x8B, 0x05, 0x10, 0x00, 0x00, 0x00,
@@ -52,6 +48,5 @@ int wmain() {
     std::string version = ModuleVersion(GetModuleHandleW(L"kernel32.dll"));
     Check(version != "?" && std::count(version.begin(), version.end(), '.') == 3, "kernel32's version: " + version);
     Check(ModuleVersion(GetModuleHandleW(nullptr)) == "?", "no version resource: ?");
-    printf("%s\n", g_fails ? "FAILED" : "all ok");
-    return g_fails ? 1 : 0;
+    return testing::Verdict();
 }

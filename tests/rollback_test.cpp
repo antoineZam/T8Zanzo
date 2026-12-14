@@ -1,48 +1,25 @@
 // The tracker on a frame counter that goes back (rollback: the game plays some frames again) and on a new round:
 // the inputs before the frames played again are kept (a sidestep tap is not lost), the frames played again count
 // once, with the inputs of their new play; a new round starts a new history.
-#include <cstdio>
-#include <cstring>
-
-#include "../src/game.h"
 #include "../src/track.h"
+#include "testing.h"
 
 using namespace zanzo;
+using testing::Check;
 
 namespace {
 
 constexpr uint32_t N = 0, UP = track::UP, DOWN = track::DOWN, kNeutralMove = 32769;
 
-// A fake player struct, at the offsets the tracker reads.
-struct FakePlayer {
-    alignas(16) uint8_t mem[0x3000] = {};
-    void Set(uint32_t frame, uint32_t move, uint32_t input) {
-        const game::Offsets o;
-        memcpy(mem + o.frame, &frame, 4);
-        memcpy(mem + o.move, &move, 4);
-        memcpy(mem + o.input, &input, 4);
-    }
-};
-
-int g_fails = 0;
-void Check(bool ok, const char* what) {
-    printf("%s %s\n", ok ? "ok  " : "FAIL", what);
-    g_fails += !ok;
-}
-
 }  // namespace
 
 int wmain() {
-    FakePlayer p1, p2;
-    const uintptr_t players[2] = {reinterpret_cast<uintptr_t>(p1.mem), reinterpret_cast<uintptr_t>(p2.mem)};
-    const game::Offsets o;
-    track::Tracker t("TEST");
-    t.SetLogMoves(false);
-    const track::History& h = t.Inputs(0);
+    testing::FakeMatch m;
+    const track::History& h = m.tracker.Inputs(0);
     auto step = [&](uint32_t frame, uint32_t input) {
-        p1.Set(frame, kNeutralMove, input);
-        p2.Set(frame, kNeutralMove, N);
-        t.Sample(players, o);
+        m.p1.Set(frame, kNeutralMove, input);
+        m.p2.Set(frame, kNeutralMove, N);
+        m.Sample();
     };
     // frames 100..109 neutral, a sidestep tap (up) on 110, neutral 111..113
     for (uint32_t f = 100; f <= 113; ++f) step(f, f == 110 ? UP : N);
@@ -73,6 +50,5 @@ int wmain() {
     Check(d.n == 7 && d.w[0] == 7 && d.w[6] == 1, "DropNewest(3) forgets the 3 newest");
     d.DropNewest(20);
     Check(d.n == 0, "DropNewest beyond the size empties it");
-    printf("%s\n", g_fails ? "FAILED" : "all ok");
-    return g_fails ? 1 : 0;
+    return testing::Verdict();
 }
