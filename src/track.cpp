@@ -32,6 +32,7 @@ std::string Show(uint32_t word) {
     if (d & FORWARD) out += 'f';
     if (out.empty()) out = "n";
     uint32_t rest = word & ~DIRECTIONS;
+    if (rest & BUTTON_1) out += "+1", rest &= ~BUTTON_1;
     if (rest & BUTTON_2) out += "+2", rest &= ~BUTTON_2;
     if (rest & BUTTON_3) out += "+3", rest &= ~BUTTON_3;
     if (rest) {
