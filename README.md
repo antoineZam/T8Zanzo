@@ -23,12 +23,18 @@ Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/Thirtee
 | J5 | Test matrix, performance, release | — |
 
 ## Build
-Visual Studio Build Tools 2019 or later with the C++ x64 tools.
+Visual Studio Build Tools 2019 or later with the C++ x64 tools. C++20, `/W4 /WX`, `/sdl`, Control Flow Guard, CET
+compatible; the `.asi` imports `KERNEL32` only.
 
 ```
 build.bat          build\Zanzo.asi
-build.bat test     the mod, the tests, then runs them (static_scan reads the game exe on disk)
+build.bat test     the mod and the tests of tests\tests.txt, then runs them (static_scan reads the game exe on
+                   disk; without the game it is skipped)
 ```
+
+Without Visual Studio (Linux, a cloud session), `tools/xcheck.sh` compiles everything with clang for MinGW and runs
+the checks: clang-format, clang-tidy, ruff and mypy on the Python tools, shellcheck. GitHub Actions runs both on
+every push (`.github/workflows/ci.yml`).
 
 Before a milestone that calls new engine functions, check that the game has them (Python 3.8+, nothing to install):
 
@@ -53,8 +59,10 @@ Offline only until it has been tested online. It changes no byte of the game: on
 | `src/settings` | `Zanzo.ini`, re-read when saved |
 | `src/needs` | the Unreal names the next milestones use, logged at the first match |
 | `src/main.cpp` | start-up, match watch, game-thread callback |
-| `tests/` | tests run outside the game (`build.bat test`) |
+| `tests/` | tests run outside the game, listed in `tests/tests.txt`; `tests/testing.h` holds what they share |
 | `tools/check_names.py` | the names of `src/needs` in the game exe on disk |
+| `tools/xcheck.sh` | the build and the checks without Visual Studio |
+| `.clang-format`, `.clang-tidy`, `ruff.toml`, `.editorconfig` | style and analysis settings |
 
 ## Licence
 MIT. Not affiliated with Bandai Namco, T8VFX or its author.
