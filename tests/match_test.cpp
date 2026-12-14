@@ -1,6 +1,7 @@
 // A match's start and end as the watch thread sees them every 100 ms: the start once P1's frame counter moves, not on
 // a counter left over from the screen before (seen in game on 2026-12-14: 417 during the loading, then 0, then 1,
-// and the match was started twice); a pause or a new round does not start it again.
+// and the match was started twice); then nothing until the players are gone: a pause, a new round, or the counter
+// seen at 0 in the match (seen in game the same day: a second start 46 s into a match) does not start it again.
 #include "../src/game.h"
 #include "testing.h"
 
@@ -28,8 +29,15 @@ int wmain() {
     Check(c.See(true, 0) == Event::Found, "players with the counter at 0: found");
     Check(c.See(true, 2) == Event::Started, "the counter at 2: started");
 
-    // The same players, the counter back to 0, then moving again (a rematch without leaving): started again.
-    Check(c.See(true, 0) == Event::None, "the counter back to 0: stopped");
-    Check(c.See(true, 5) == Event::Started, "moving again: started again");
+    // P1's counter seen at 0 in the match, then moving again: still the same match.
+    Check(c.See(true, 0) == Event::None, "the counter at 0 in the match: nothing");
+    Check(c.See(true, 1) == Event::None, "moving again: not started again");
+    Check(c.See(true, 6) == Event::None, "and on: not started again");
+
+    // The next match: the players gone, then back with the counter of the screen before (429 on 2026-12-14).
+    Check(c.See(false, 0) == Event::Left, "the players gone: left");
+    Check(c.See(true, 429) == Event::Found, "the next match: found, counter left over");
+    Check(c.See(true, 0) == Event::None, "the counter at 0 during the loading: not started");
+    Check(c.See(true, 1) == Event::Started, "the counter moves: the next match started");
     return testing::Verdict();
 }
