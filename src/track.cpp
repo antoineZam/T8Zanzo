@@ -23,20 +23,6 @@ void History::DropNewest(int k) {
     n -= k;
 }
 
-uint32_t PerfectInput(const History& h, uint32_t button) {
-    for (int i = 0; i < 6 && i + 2 < h.n; ++i) {
-        uint32_t cur = h.w[i];
-        if (!(cur & button)) continue;
-        uint32_t prev = h.w[i + 1];
-        uint32_t pressed = cur & ~prev & button;
-        if (!pressed) continue;  // held since before: look at an older frame
-        uint32_t d0 = cur & DIRECTIONS, d1 = prev & DIRECTIONS, d2 = h.w[i + 2] & DIRECTIONS;
-        uint32_t first = d0 == (DOWN | FORWARD) ? FORWARD : d0 == (DOWN | BACK) ? BACK : 0;
-        return first && !(d1 & ~DOWN) && d2 == first ? pressed : 0;
-    }
-    return 0;
-}
-
 std::string Show(uint32_t word) {
     std::string out;
     uint32_t d = word & DIRECTIONS;
@@ -159,17 +145,12 @@ bool Tracker::Sample(const uintptr_t players[2], const game::Offsets& o) {
         if (changed) {
             ++s.moves;
             if (logMoves_) {
-                uint32_t p2 = PerfectInput(s.hist, BUTTON_2), p3 = PerfectInput(s.hist, BUTTON_3);
                 std::string inputs;
                 for (int i = 0; i < 6 && i < s.hist.n; ++i) inputs += (i ? " " : "") + Show(s.hist.w[i]);
-                char flags[32] = "";
-                if (p2 || p3) snprintf(flags, sizeof flags, "  perfect:%s%s", p2 ? "2" : "", p3 ? "3" : "");
-                Log("%s P%d frame %-8u %5u -> %-5u%-14s%s | inputs, newest first: %s", tag_, side + 1, frame, from, move,
-                    flags, gap > 1 ? " (frames skipped)" : "", inputs.c_str());
+                Log("%s P%d frame %-8u %5u -> %-5u%s | inputs, newest first: %s", tag_, side + 1, frame, from, move,
+                    gap > 1 ? " (frames skipped)" : "", inputs.c_str());
             }
-            if (onMove_) onMove_(side, frame, from, move, s.hist);
         }
-        if (onFrame_) onFrame_(side, frame, move);
     }
     return any;
 }
