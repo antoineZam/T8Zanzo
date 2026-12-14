@@ -54,7 +54,8 @@ bool CheckNames(uintptr_t pool, int& shift) {
     for (int s : {6, 1}) {
         if ((hdr >> s) != 4 || (hdr & 1)) continue;
         uint16_t hdr2;
-        if (!Rd(block0 + 6, hdr2) || (hdr2 >> s) != 12 || !SafeCopy(text, block0 + 8, 12) || memcmp(text, "ByteProperty", 12) != 0)
+        if (!Rd(block0 + 6, hdr2) || (hdr2 >> s) != 12 || !SafeCopy(text, block0 + 8, 12) ||
+            memcmp(text, "ByteProperty", 12) != 0)
             continue;
         shift = s;
         return true;
@@ -149,7 +150,8 @@ bool NameOf(uint32_t comparisonIndex, uint32_t number, std::string& out) {
     uint32_t block = comparisonIndex >> 16, offset = (comparisonIndex & 0xFFFF) * 2;
     uintptr_t blockPtr;
     uint16_t hdr;
-    if (!E.names || block >= 8192 || !Rd(E.names + 0x10 + static_cast<uintptr_t>(block) * 8, blockPtr) || !Rd(blockPtr + offset, hdr))
+    if (!E.names || block >= 8192 || !Rd(E.names + 0x10 + static_cast<uintptr_t>(block) * 8, blockPtr) ||
+        !Rd(blockPtr + offset, hdr))
         return false;
     uint32_t len = hdr >> E.nameLenShift;
     if (len == 0 || len > 1024) return false;
@@ -226,7 +228,8 @@ bool FindProcessEvent(const Module& exe, std::string& report) {
             !Scan(f, 0xF00, "F7 ?? B0 00 00 00 00 00 40 00", 1).empty()) {
             E.peSlot = slot;
             E.processEvent = f;
-            report = "vtable slot " + std::to_string(slot) + " (offset " + Hex(VtableEntry(0, slot)) + "), rva " + Hex(exe.Rva(f));
+            report = "vtable slot " + std::to_string(slot) + " (offset " + Hex(VtableEntry(0, slot)) + "), rva " +
+                     Hex(exe.Rva(f));
             return true;
         }
     }

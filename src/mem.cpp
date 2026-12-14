@@ -84,7 +84,8 @@ std::string ModuleVersion(void* hmodule) {
 
 std::string Ascii(std::wstring_view text) {
     std::string out(text.size(), '?');
-    std::transform(text.begin(), text.end(), out.begin(), [](wchar_t c) { return c < 128 ? static_cast<char>(c) : '?'; });
+    std::transform(text.begin(), text.end(), out.begin(),
+                   [](wchar_t c) { return c < 128 ? static_cast<char>(c) : '?'; });
     return out;
 }
 
@@ -158,8 +159,8 @@ std::vector<uintptr_t> Scan(uintptr_t start, size_t size, const char* pattern, s
         uintptr_t rend = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
         if (rend > end) rend = end;
         if (mbi.State == MEM_COMMIT && Readable(mbi.Protect))
-            found += ScanRange(reinterpret_cast<const uint8_t*>(a), rend - a, pat.data(), pat.size(), hits.data() + found,
-                               maxHits - found);
+            found += ScanRange(reinterpret_cast<const uint8_t*>(a), rend - a, pat.data(), pat.size(),
+                               hits.data() + found, maxHits - found);
         a = rend;
     }
     hits.resize(found);

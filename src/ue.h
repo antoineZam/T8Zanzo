@@ -18,11 +18,11 @@ constexpr int kFuncFlags = 0xB0, kFuncParmsSize = 0xB6;
 constexpr uint32_t FUNC_Native = 0x400;
 
 struct Engine {
-    uintptr_t objects = 0;      // FUObjectArray
-    uintptr_t names = 0;        // FNamePool
-    int itemSize = 0;           // sizeof(FUObjectItem)
-    int nameLenShift = 0;       // FNameEntryHeader: Len = header >> nameLenShift
-    int peSlot = -1;            // vtable slot of UObject::ProcessEvent
+    uintptr_t objects = 0;  // FUObjectArray
+    uintptr_t names = 0;    // FNamePool
+    int itemSize = 0;       // sizeof(FUObjectItem)
+    int nameLenShift = 0;   // FNameEntryHeader: Len = header >> nameLenShift
+    int peSlot = -1;        // vtable slot of UObject::ProcessEvent
     uintptr_t processEvent = 0;
     // FField / FProperty layout (found on a known function's parameters)
     int fieldNext = 0, fieldName = 0, propElemSize = 0, propOffset = 0;
@@ -52,7 +52,7 @@ struct Param {
     std::string name, type;
     int offset = 0, size = 0;
 };
-std::vector<Param> Params(uintptr_t func);  // needs FindFieldLayout first
+std::vector<Param> Params(uintptr_t func);          // needs FindFieldLayout first
 int ParamOffset(uintptr_t func, const char* name);  // -1 if the function has no such parameter
 
 // obj's class is cls or derives from it (SuperStruct chain).

@@ -8,7 +8,8 @@
 namespace zanzo::needs {
 
 struct Need {
-    const char* path;       // /Script/Engine.Actor (class), ...Actor:AddComponentByClass (function), ...Actor@RootComponent (property)
+    const char* path;  // /Script/Engine.Actor (class), ...Actor:AddComponentByClass (function), ...Actor@RootComponent
+                       // (property)
     const char* milestone;  // J1 ... J4: when Zanzo starts calling or reading it
     bool optional;          // a fallback or a nicety: its absence changes no plan
     const char* use;        // what it is for

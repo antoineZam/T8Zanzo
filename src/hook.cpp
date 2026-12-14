@@ -30,7 +30,8 @@ ProcessEventFn OriginalFor(void* self) {
 
 void RunCallback(Callback cb, void* self, void* function, void* parms) {
     __try {
-        cb(reinterpret_cast<uintptr_t>(self), reinterpret_cast<uintptr_t>(function), reinterpret_cast<uintptr_t>(parms));
+        cb(reinterpret_cast<uintptr_t>(self), reinterpret_cast<uintptr_t>(function),
+           reinterpret_cast<uintptr_t>(parms));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         ++g_faults;
     }
@@ -90,7 +91,8 @@ bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string
     }
     // The game's own function, or another loaded module's hook (never ours: that would call itself).
     bool game = exe.InSection(current, ".text");
-    if (current == Ours() || (!game && (!IsCode(current) || !ModuleAt(current) || ModuleAt(current) == ModuleAt(Ours())))) {
+    if (current == Ours() ||
+        (!game && (!IsCode(current) || !ModuleAt(current) || ModuleAt(current) == ModuleAt(Ours())))) {
         report = "the slot holds neither the game's code nor another loaded module's (" + Where(current) + ")";
         return false;
     }
@@ -121,7 +123,8 @@ bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string
     }
     if (game)
         snprintf(buf, sizeof buf, "vtable rva %#llx slot %d: original rva %#llx -> ours",
-                 static_cast<unsigned long long>(exe.Rva(vtable)), slot, static_cast<unsigned long long>(exe.Rva(current)));
+                 static_cast<unsigned long long>(exe.Rva(vtable)), slot,
+                 static_cast<unsigned long long>(exe.Rva(current)));
     else
         snprintf(buf, sizeof buf, "vtable rva %#llx slot %d: held by %s -> ours, which calls it",
                  static_cast<unsigned long long>(exe.Rva(vtable)), slot, Where(current).c_str());

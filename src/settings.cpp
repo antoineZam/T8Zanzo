@@ -23,7 +23,9 @@ const std::vector<Key>& Keys() {
          .help = "1 = write Zanzo.log next to Zanzo.asi: what the mod finds in the game and what it decides, to\n"
                  "understand a problem or report it / 0 = no log",
          .section = "LOG"},
-        {.name = "log_moves", .member = &Settings::logMoves, .help = "with log = 1: every move change of both sides too"},
+        {.name = "log_moves",
+         .member = &Settings::logMoves,
+         .help = "with log = 1: every move change of both sides too"},
     };
     return kKeys;
 }
@@ -51,8 +53,10 @@ std::string ValueText(const Key& k, const Settings& s) {
     return std::visit(
         [&](auto member) {
             using T = std::remove_cvref_t<decltype(s.*member)>;
-            if constexpr (std::is_floating_point_v<T>) return Num(s.*member);
-            else return std::to_string(static_cast<int>(s.*member));
+            if constexpr (std::is_floating_point_v<T>)
+                return Num(s.*member);
+            else
+                return std::to_string(static_cast<int>(s.*member));
         },
         k.member);
 }

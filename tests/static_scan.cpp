@@ -13,9 +13,10 @@
 using namespace zanzo;
 
 int wmain(int argc, wchar_t** argv) {
-    const wchar_t* exe = argc > 1 ? argv[1]
-                                  : L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\TEKKEN 8\\Polaris\\Binaries\\Win64\\"
-                                    L"Polaris-Win64-Shipping.exe";
+    const wchar_t* exe =
+        argc > 1 ? argv[1]
+                 : L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\TEKKEN 8\\Polaris\\Binaries\\Win64\\"
+                   L"Polaris-Win64-Shipping.exe";
     // Mapped as an image (sections at their RVAs), read only, nothing runs.
     HMODULE h = LoadLibraryExW(exe, nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE);
     if (!h) {
@@ -34,7 +35,7 @@ int wmain(int argc, wchar_t** argv) {
            *game::BuildName(m) ? game::BuildName(m) : "unknown");
     char probe[8];
     bool safe = !SafeCopy(probe, 0x7FFF00000000ull, sizeof probe) && SafeCopy(probe, m.base, sizeof probe);
-    printf("safe reads: %s\n", safe ?"ok (unmapped address refused, mapped one read)" : "BROKEN");
+    printf("safe reads: %s\n", safe ? "ok (unmapped address refused, mapped one read)" : "BROKEN");
     std::string r;
     bool g = ue::FindGlobals(m, r);
     printf("engine globals: %s\n  %s\n", g ? "found" : "NOT FOUND", r.c_str());

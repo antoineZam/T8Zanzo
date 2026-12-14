@@ -39,7 +39,8 @@ bool Init(std::string& report) {
         report = "the FField layout is not known yet (properties cannot be read)";
         return false;
     }
-    std::vector<uintptr_t> f = ue::FindObjects({"/Script/Polaris.PolarisCharacterActor", "/Script/Engine.SkeletalMeshComponent"});
+    std::vector<uintptr_t> f =
+        ue::FindObjects({"/Script/Polaris.PolarisCharacterActor", "/Script/Engine.SkeletalMeshComponent"});
     g_meshClass = f[1];
     int off = f[0] ? ue::ParamOffset(f[0], "PlayerNumber") : -1;
     g_playerNumberOffset = off;
@@ -70,7 +71,8 @@ void OnActorEvent(uintptr_t actor) {
     uint32_t flags;
     int32_t side;
     if (off <= 0 || !Rd(actor + ue::kObjFlags, flags) ||
-        (flags & (ue::RF_ClassDefaultObject | ue::RF_ArchetypeObject)) || !Rd(actor + off, side) || side < 0 || side > 1)
+        (flags & (ue::RF_ClassDefaultObject | ue::RF_ArchetypeObject)) || !Rd(actor + off, side) || side < 0 ||
+        side > 1)
         return;
     ULONGLONG now = GetTickCount64();
     if (actor == g_holder[side]) {

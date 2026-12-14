@@ -30,7 +30,8 @@ std::string Show(uint32_t word);
 struct DataCheck {
     uint64_t steps = 0, stepsByOne = 0;      // new frames after a known one; those exactly one frame later
     uint64_t changes = 0, changesFresh = 0;  // move changes; those whose move frame is 1 or 2
-    uint64_t steady = 0, steadyCounting = 0; // frames one frame later in the same move; those whose move frame went up by 1
+    uint64_t steady = 0,
+             steadyCounting = 0;  // frames one frame later in the same move; those whose move frame went up by 1
 };
 enum class DataVerdict : uint8_t { NotYet, Good, Bad };
 // NotYet until 600 steps, 20 move changes and 300 steady frames; Good when 90 % of the steps are by one, and 80 % of

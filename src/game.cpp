@@ -45,11 +45,12 @@ uintptr_t FindRootStorage(const Module& exe, std::string& how) {
     }
     uintptr_t storage = RipTarget(hits[0], 3, 7);
     const KnownBuild* b = Known(exe);
-    const char* known = !b                             ? ""
+    const char* known = !b                               ? ""
                         : exe.Rva(storage) == b->rootRva ? ", as expected for this build"
                                                          : ", NOT where it was in this build";
-    snprintf(buf, sizeof buf, "storage rva %#llx (code at rva %#llx%s)", static_cast<unsigned long long>(exe.Rva(storage)),
-             static_cast<unsigned long long>(exe.Rva(hits[0])), known);
+    snprintf(buf, sizeof buf, "storage rva %#llx (code at rva %#llx%s)",
+             static_cast<unsigned long long>(exe.Rva(storage)), static_cast<unsigned long long>(exe.Rva(hits[0])),
+             known);
     how = buf;
     return storage;
 }

@@ -55,8 +55,8 @@ HMODULE g_mishimaSparks = nullptr;
 void FindOtherMods() {
     g_mishimaSparks = GetModuleHandleW(L"MishimaSparks.asi");
     if (g_mishimaSparks)
-        Log("MISHIMASPARKS loaded too (%s, version %s): Zanzo's hook goes in front of its own", PathText(g_mishimaSparks).c_str(),
-            ModuleVersion(g_mishimaSparks).c_str());
+        Log("MISHIMASPARKS loaded too (%s, version %s): Zanzo's hook goes in front of its own",
+            PathText(g_mishimaSparks).c_str(), ModuleVersion(g_mishimaSparks).c_str());
     else
         Log("MISHIMASPARKS not loaded");
     HMODULE t8 = GetModuleHandleW(L"T8Mods.asi");
@@ -95,7 +95,8 @@ void WaitForMishimaSparks(uintptr_t vtable) {
         Sleep(100);
     }
     Log("HOOK waited 5 s for MishimaSparks' hook on vtable rva %#llx: not there, Zanzo hooks first (MishimaSparks "
-        "cannot hook after it)", Rva(vtable));
+        "cannot hook after it)",
+        Rva(vtable));
 }
 
 void SetupMatch() {
@@ -148,7 +149,8 @@ void JudgePlayerData() {
             track::Describe(c).c_str());
     } else
         Log("SAFE_MODE the player data does not look right on this TEKKEN build (%s): no call to the game until Zanzo "
-            "is updated for it; what it reads is still logged", track::Describe(c).c_str());
+            "is updated for it; what it reads is still logged",
+            track::Describe(c).c_str());
 }
 
 void WatchMatches() {
@@ -177,7 +179,8 @@ void WatchMatches() {
             if (lost.empty())
                 Log("HOOK back in place");
             else
-                Log("HOOK_LOST another mod wrote over Zanzo's hook (Zanzo no longer sees the fighters): %s", lost.c_str());
+                Log("HOOK_LOST another mod wrote over Zanzo's hook (Zanzo no longer sees the fighters): %s",
+                    lost.c_str());
         }
         fighters::ScanComponents();
         uintptr_t players[2] = {};

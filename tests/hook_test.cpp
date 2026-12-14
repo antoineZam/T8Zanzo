@@ -101,7 +101,8 @@ int wmain() {
     check(refused, ("refused off .rdata: " + r).c_str());
 
     check(hook::Lost().empty(), "nothing lost");
-    WriteSlot(reinterpret_cast<uintptr_t>(kVtable), 1, reinterpret_cast<uintptr_t>(&Other));  // another mod writes its own hook over ours
+    WriteSlot(reinterpret_cast<uintptr_t>(kVtable), 1,
+              reinterpret_cast<uintptr_t>(&Other));  // another mod writes its own hook over ours
     std::string lost = hook::Lost();
     check(!lost.empty(), ("written over: lost:" + lost).c_str());
 
@@ -113,10 +114,12 @@ int wmain() {
     bool chained = hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kForeign), 1, r);
     check(chained && r.find("held by") != std::string::npos, ("another module's code: " + r).c_str());
     check(*reinterpret_cast<uintptr_t const volatile*>(&kForeign[1]) != foreign, "its slot now holds ours");
-    check(hook::SlotModule(self, reinterpret_cast<uintptr_t>(kVtable), 1).empty(), "slot module of the game's code: \"\"");
+    check(hook::SlotModule(self, reinterpret_cast<uintptr_t>(kVtable), 1).empty(),
+          "slot module of the game's code: \"\"");
 
     WriteSlot(reinterpret_cast<uintptr_t>(kData), 1, reinterpret_cast<uintptr_t>(&kData[0]));  // data, not code
-    check(!hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kData), 1, r), ("data in the slot refused: " + r).c_str());
+    check(!hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kData), 1, r),
+          ("data in the slot refused: " + r).c_str());
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails ? 1 : 0;
 }
