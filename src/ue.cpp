@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <utility>
 
 namespace zanzo::ue {
 
@@ -283,6 +284,58 @@ int ParamOffset(uintptr_t func, const char* name) {
     for (const Param& p : Params(func))
         if (p.name == name) return p.offset;
     return -1;
+}
+
+Parms::Parms(std::vector<Param> params, size_t size) : params_(std::move(params)), buf_(size, 0) {}
+
+Parms Parms::For(uintptr_t func) {
+    if (!func) {
+        Parms none({}, 0);
+        none.Fail("(function)", "not found");
+        return none;
+    }
+    return {Params(func), RdOr<uint16_t>(func + kFuncParmsSize, 0)};
+}
+
+const Param* Parms::Find(const char* name) const {
+    for (const Param& p : params_)
+        if (p.name == name) return &p;
+    return nullptr;
+}
+
+void Parms::Fail(const char* name, const std::string& why) {
+    errors_ += std::string(errors_.empty() ? "" : "; ") + name + ": " + why;
+}
+
+bool Parms::Put(const char* name, const void* src, size_t size, const char* type) {
+    const Param* p = Find(name);
+    if (!p) {
+        Fail(name, "no such parameter");
+        return false;
+    }
+    if (static_cast<size_t>(p->size) != size) {
+        Fail(name, std::to_string(size) + " bytes given, " + std::to_string(p->size) + " expected");
+        return false;
+    }
+    if (type && p->type != type) {
+        Fail(name, p->type + ", not " + type);
+        return false;
+    }
+    if (p->offset < 0 || static_cast<size_t>(p->offset) + size > buf_.size()) {
+        Fail(name, "outside the " + std::to_string(buf_.size()) + "-byte buffer");
+        return false;
+    }
+    memcpy(buf_.data() + p->offset, src, size);
+    return true;
+}
+
+bool Parms::Take(const char* name, void* dst, size_t size) const {
+    const Param* p = Find(name);
+    if (!p || static_cast<size_t>(p->size) != size || p->offset < 0 ||
+        static_cast<size_t>(p->offset) + size > buf_.size())
+        return false;
+    memcpy(dst, buf_.data() + p->offset, size);
+    return true;
 }
 
 bool IsA(uintptr_t obj, uintptr_t cls) {

@@ -71,6 +71,41 @@ struct Param {
 std::vector<Param> Params(uintptr_t func);          // needs FindFieldLayout first
 int ParamOffset(uintptr_t func, const char* name);  // -1 if the function has no such parameter
 
+// A function's parameters for a Call: a zeroed buffer of the size the function takes, each value put by name at its
+// parameter's offset once its size (and its type, when given) is the one reflection says. What could not be set is
+// kept for the log. The buffer comes from operator new: 16-byte aligned, as FTransform wants.
+class Parms {
+   public:
+    Parms(std::vector<Param> params, size_t size);  // for the tests and For
+    static Parms For(uintptr_t func);               // needs FindFieldLayout first; func 0: an empty buffer, an error
+
+    template <class T>
+    bool Set(const char* name, const T& value, const char* type = nullptr) {
+        static_assert(std::is_trivially_copyable_v<T>);
+        return Put(name, &value, sizeof value, type);
+    }
+    // A value the call wrote back (ReturnValue, an out parameter).
+    template <class T>
+    bool Get(const char* name, T& value) const {
+        static_assert(std::is_trivially_copyable_v<T>);
+        return Take(name, &value, sizeof value);
+    }
+    void* Data() { return buf_.data(); }
+    size_t Size() const { return buf_.size(); }
+    bool Ok() const { return errors_.empty(); }
+    const std::string& Errors() const { return errors_; }  // "Owner: 4 bytes given, 8 expected; ..."
+
+   private:
+    const Param* Find(const char* name) const;
+    bool Put(const char* name, const void* src, size_t size, const char* type);
+    bool Take(const char* name, void* dst, size_t size) const;
+    void Fail(const char* name, const std::string& why);
+
+    std::vector<Param> params_;
+    std::vector<uint8_t> buf_;
+    std::string errors_;
+};
+
 // obj's class is cls or derives from it (SuperStruct chain).
 bool IsA(uintptr_t obj, uintptr_t cls);
 // obj is a live object: its InternalIndex points back to it in GUObjectArray (an object destroyed since is not).
