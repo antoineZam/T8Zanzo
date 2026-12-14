@@ -12,6 +12,8 @@ struct Settings {
     bool enabled = true;    // the whole mod
     bool log = true;        // Zanzo.log written (on while the mod is in development)
     bool logMoves = false;  // every move change of both sides in the log
+    bool ghosts = true;     // J1: a frozen copy of the fighter on every sidestep tap
+    int ghostFrames = 20;   // how long a copy stays, in frames
 };
 
 // One key of the ini: its name, the member it sets (its type says how the value is read), the comment written

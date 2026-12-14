@@ -18,7 +18,8 @@ int wmain() {
     std::string notes;
 
     settings::Settings s = settings::Parse(settings::DefaultText(), d, notes);
-    Check(notes.empty() && s.enabled && s.log && !s.logMoves, "default text = defaults, no note" + notes);
+    Check(notes.empty() && s.enabled && s.log && !s.logMoves && s.ghosts && s.ghostFrames == 20,
+          "default text = defaults, no note" + notes);
 
     settings::Settings off = d;
     off.log = false;
@@ -30,6 +31,11 @@ int wmain() {
     notes.clear();
     s = settings::Parse("enabled = 7 ; comment\nLOG_MOVES = 0\n", d, notes);
     Check(s.enabled && notes.find("outside 0-1, 1 used") != std::string::npos, "out of range clamped:" + notes);
+
+    notes.clear();
+    s = settings::Parse("ghosts = 0\nghost_frames = 0\n", d, notes);
+    Check(!s.ghosts && s.ghostFrames == 1 && notes.find("ghost_frames = 0: outside 1-600, 1 used") != std::string::npos,
+          "copies off, a duration under one frame clamped:" + notes);
 
     notes.clear();
     s = settings::Parse("ghost_count = 2\n", d, notes);

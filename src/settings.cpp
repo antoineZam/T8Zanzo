@@ -26,6 +26,16 @@ const std::vector<Key>& Keys() {
         {.name = "log_moves",
          .member = &Settings::logMoves,
          .help = "with log = 1: every move change of both sides too"},
+        {.name = "ghosts",
+         .member = &Settings::ghosts,
+         .help = "1 = a frozen copy of the fighter where it stood, on every sidestep tap (test version: no evade\n"
+                 "check yet, a jump or a crouch shows one too) / 0 = none",
+         .section = "AFTERIMAGES"},
+        {.name = "ghost_frames",
+         .member = &Settings::ghostFrames,
+         .help = "how long a copy stays, in frames (60 = one second)",
+         .lo = 1,
+         .hi = 600},
     };
     return kKeys;
 }
