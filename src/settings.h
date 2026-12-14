@@ -28,7 +28,7 @@ const std::vector<Key>& Keys();
 
 // The settings in force (never freed: a reload publishes a new copy). Any thread.
 const Settings& Current();
-// Reads the ini, writing it first with the defaults if it is missing. `report` says what happened.
+// Reads the ini (64 KiB at most), writing it first with the defaults if it is missing. `report` says what happened.
 void Load(const std::wstring& path, std::string& report);
 // Re-reads the ini if it changed since the last read; true when new settings are in force.
 bool ReloadIfChanged(std::string& report);

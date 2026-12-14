@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -62,7 +63,7 @@ double Number(const std::string& key, const std::string& v, double lo, double hi
               std::string& notes) {
     char* end;
     double x = integer ? static_cast<double>(strtol(v.c_str(), &end, 10)) : strtod(v.c_str(), &end);
-    if (end == v.c_str() || !Trim(end).empty()) {
+    if (end == v.c_str() || !Trim(end).empty() || !std::isfinite(x)) {  // "nan" and "inf" are not settings
         notes += " " + key + " = " + v + ": not a number, " + Num(keep) + " kept;";
         return keep;
     }
@@ -87,13 +88,15 @@ bool LastWrite(FILETIME& out) {
     return true;
 }
 
+// The ini's text; false if it cannot be read or is larger than any ini (64 KiB).
 bool ReadText(std::string& text) {
-    std::ifstream f(g_path.c_str(), std::ios::binary);
-    if (!f) return false;
-    std::ostringstream o;
-    o << f.rdbuf();
-    text = o.str();
-    return true;
+    constexpr std::streamoff kMaxBytes = 64 * 1024;
+    std::ifstream f(g_path.c_str(), std::ios::binary | std::ios::ate);
+    const std::streamoff size = f ? static_cast<std::streamoff>(f.tellg()) : -1;
+    if (size < 0 || size > kMaxBytes) return false;
+    text.resize(static_cast<size_t>(size));
+    f.seekg(0);
+    return static_cast<bool>(f.read(text.data(), size));
 }
 
 }  // namespace
@@ -183,7 +186,7 @@ void Load(const std::wstring& path, std::string& report) {
     }
     if (!ReadText(text)) {
         Publish(Settings{});
-        report += "cannot be read: defaults in force: " + Summary(*g_current.load());
+        report += "cannot be read (or over 64 KiB): defaults in force: " + Summary(*g_current.load());
         return;
     }
     LastWrite(g_lastWrite);
