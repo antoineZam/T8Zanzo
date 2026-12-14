@@ -13,7 +13,7 @@ cc=(clang++ --target=x86_64-w64-mingw32 -fms-extensions -std=c++20 -O1 -Wall -We
     -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DNDEBUG
     -isystem "$gcc/include/c++" -isystem "$gcc/include/c++/x86_64-w64-mingw32" -isystem /usr/x86_64-w64-mingw32/include
     -fuse-ld=lld -L"$gcc" -L/usr/x86_64-w64-mingw32/lib -static -nostdlib++ -lstdc++)
-"${cc[@]}" -shared src/*.cpp -lversion -o "$out/Zanzo.asi"
+"${cc[@]}" -shared src/*.cpp -o "$out/Zanzo.asi"
 "${cc[@]}" -municode tests/static_scan.cpp src/mem.cpp src/ue.cpp src/game.cpp -o "$out/static_scan.exe"
 "${cc[@]}" tests/hook_test.cpp src/hook.cpp src/mem.cpp -o "$out/hook_test.exe"
 "${cc[@]}" tests/rollback_test.cpp src/track.cpp src/mem.cpp src/log.cpp -o "$out/rollback_test.exe"

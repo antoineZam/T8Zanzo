@@ -31,6 +31,9 @@ bool LoadModule(void* hmodule, Module& out);
 std::wstring ModulePath(void* hmodule);
 // The file name of a loaded module ("Zanzo.asi"), as log text; "?" if unknown.
 std::string ModuleName(void* hmodule);
+// A loaded module's file version from its version resource ("9.7.0.0"), "?" if it has none. Read in memory, so
+// without VERSION.dll (not a known DLL: loading it by name could pick up a planted copy).
+std::string ModuleVersion(void* hmodule);
 // Text for the log: ASCII kept, any other character shown as '?'.
 std::string Ascii(std::wstring_view text);
 

@@ -1,8 +1,10 @@
 #include "mem.h"
 
 #include <windows.h>
+#include <winver.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace zanzo {
@@ -57,6 +59,25 @@ std::wstring ModulePath(void* hmodule) {
 std::string ModuleName(void* hmodule) {
     std::wstring path = ModulePath(hmodule);
     return path.empty() ? "?" : Ascii(std::wstring_view(path).substr(path.find_last_of(L"\\/") + 1));
+}
+
+std::string ModuleVersion(void* hmodule) {
+    auto m = static_cast<HMODULE>(hmodule);
+    HRSRC res = FindResourceW(m, MAKEINTRESOURCEW(VS_VERSION_INFO), RT_VERSION);
+    HGLOBAL data = res ? LoadResource(m, res) : nullptr;
+    const auto* bytes = data ? static_cast<const uint8_t*>(LockResource(data)) : nullptr;
+    const DWORD size = bytes ? SizeofResource(m, res) : 0;
+    // VS_VERSIONINFO: a header and the key L"VS_VERSION_INFO", then VS_FIXEDFILEINFO on a 4-byte boundary.
+    for (DWORD off = 0; off + sizeof(VS_FIXEDFILEINFO) <= size; off += 4) {
+        VS_FIXEDFILEINFO fi;
+        memcpy(&fi, bytes + off, sizeof fi);
+        if (fi.dwSignature != 0xFEEF04BD) continue;
+        char v[48];
+        snprintf(v, sizeof v, "%u.%u.%u.%u", HIWORD(fi.dwFileVersionMS), LOWORD(fi.dwFileVersionMS),
+                 HIWORD(fi.dwFileVersionLS), LOWORD(fi.dwFileVersionLS));
+        return v;
+    }
+    return "?";
 }
 
 std::string Ascii(std::wstring_view text) {

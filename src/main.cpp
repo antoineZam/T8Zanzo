@@ -7,7 +7,6 @@
 
 #include <atomic>
 #include <string>
-#include <vector>
 
 #include "fighters.h"
 #include "game.h"
@@ -35,28 +34,12 @@ unsigned long long U(uintptr_t a) { return static_cast<unsigned long long>(a); }
 // A loaded module's full path, as log text.
 std::string PathText(HMODULE m) { return Ascii(ModulePath(m)); }
 
-std::string FileVersion(HMODULE m) {
-    std::wstring path = ModulePath(m);
-    const wchar_t* p = path.c_str();
-    DWORD dummy, size = GetFileVersionInfoSizeW(p, &dummy);
-    std::vector<char> buf(size ? size : 1);
-    VS_FIXEDFILEINFO* fi = nullptr;
-    UINT len = 0;
-    if (!size || !GetFileVersionInfoW(p, 0, size, buf.data()) ||
-        !VerQueryValueW(buf.data(), L"\\", reinterpret_cast<void**>(&fi), &len) || !fi)
-        return "?";
-    char v[64];
-    snprintf(v, sizeof v, "%u.%u.%u.%u", HIWORD(fi->dwFileVersionMS), LOWORD(fi->dwFileVersionMS),
-             HIWORD(fi->dwFileVersionLS), LOWORD(fi->dwFileVersionLS));
-    return v;
-}
-
 void LogGameAndLoaders() {
     Log("GAME exe=%s pid=%lu base=%#llx image_size=%#llx stamp=%#x build=%s", PathText(nullptr).c_str(),
         GetCurrentProcessId(), U(g_exe.base), U(g_exe.size), g_exe.stamp,
         *game::BuildName(g_exe) ? game::BuildName(g_exe) : "unknown (not one this version was made on)");
     if (HMODULE loader = GetModuleHandleW(L"dinput8.dll"))
-        Log("ASI_LOADER %s version %s", PathText(loader).c_str(), FileVersion(loader).c_str());
+        Log("ASI_LOADER %s version %s", PathText(loader).c_str(), ModuleVersion(loader).c_str());
     else
         Log("ASI_LOADER dinput8.dll not loaded (this .asi was loaded by something else)");
     Log("SELF %s", PathText(g_self).c_str());
@@ -73,7 +56,7 @@ void FindOtherMods() {
     g_mishimaSparks = GetModuleHandleW(L"MishimaSparks.asi");
     if (g_mishimaSparks)
         Log("MISHIMASPARKS loaded too (%s, version %s): Zanzo's hook goes in front of its own", PathText(g_mishimaSparks).c_str(),
-            FileVersion(g_mishimaSparks).c_str());
+            ModuleVersion(g_mishimaSparks).c_str());
     else
         Log("MISHIMASPARKS not loaded");
     HMODULE t8 = GetModuleHandleW(L"T8Mods.asi");

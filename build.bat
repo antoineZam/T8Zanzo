@@ -20,7 +20,7 @@ set "CFLAGS=/nologo /std:c++20 /permissive- /Zc:__cplusplus /utf-8 /O2 /MT /EHsc
 set "LFLAGS=/INCREMENTAL:NO /guard:cf /CETCOMPAT"
 rc /nologo /fo build\obj\Zanzo.res src\Zanzo.rc || exit /b 1
 cl %CFLAGS% /Fo:build\obj\ /Fd:build\obj\ src\*.cpp build\obj\Zanzo.res /LD /Fe:build\Zanzo.asi ^
-   /link %LFLAGS% /DEBUG /OPT:REF /OPT:ICF /PDB:build\Zanzo.pdb kernel32.lib version.lib || exit /b 1
+   /link %LFLAGS% /DEBUG /OPT:REF /OPT:ICF /PDB:build\Zanzo.pdb kernel32.lib || exit /b 1
 echo built %CD%\build\Zanzo.asi
 if /i not "%~1"=="test" exit /b 0
 if not exist build\test mkdir build\test
