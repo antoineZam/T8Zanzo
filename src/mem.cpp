@@ -4,7 +4,7 @@
 
 #include <cstring>
 
-namespace ms {
+namespace zanzo {
 
 const Section* Module::Find(const char* name) const {
     for (const Section& s : sections)
@@ -126,4 +126,4 @@ uintptr_t RipTarget(uintptr_t instr, int dispOffset, int length) {
     return instr + length + disp;
 }
 
-}  // namespace ms
+}  // namespace zanzo

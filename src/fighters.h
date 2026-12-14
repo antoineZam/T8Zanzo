@@ -6,7 +6,7 @@
 // Which fighter actor (BP_Character_XXX_C) plays which side, and its components. The player structs of the
 // battle root are TEKKEN data, not Unreal objects; the actor carries the side in PolarisCharacterActor's
 // reflected property PlayerNumber (0 = P1, 1 = P2; Practice keeps a third fighter actor with 2).
-namespace ms::fighters {
+namespace zanzo::fighters {
 
 struct Actor {
     uintptr_t obj = 0;
@@ -34,4 +34,4 @@ bool SideComponents(int side, Components& out);  // false until scanned for the 
 // Asks the watch thread to list a side's components again (one of them is gone). Any thread.
 void RescanComponents(int side);
 
-}  // namespace ms::fighters
+}  // namespace zanzo::fighters

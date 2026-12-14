@@ -6,7 +6,7 @@
 #include "game.h"
 
 // Per-frame reading of both players: move changes, 16-frame input history, the perfect-input check.
-namespace ms::track {
+namespace zanzo::track {
 
 // Input word: low nibble = directions relative to the side the fighter faces, buttons above it.
 constexpr uint32_t UP = 0x1, DOWN = 0x2, BACK = 0x4, FORWARD = 0x8, DIRECTIONS = 0xF;
@@ -88,4 +88,4 @@ class Tracker {
     std::atomic<uint64_t> steps_{0}, stepsByOne_{0}, changes_{0}, changesFresh_{0}, steady_{0}, steadyCounting_{0};
 };
 
-}  // namespace ms::track
+}  // namespace zanzo::track

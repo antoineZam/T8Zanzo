@@ -6,7 +6,7 @@
 #include "log.h"
 #include "mem.h"
 
-namespace ms::track {
+namespace zanzo::track {
 
 void History::Push(uint32_t word) {
     memmove(w + 1, w, sizeof w - sizeof *w);
@@ -195,4 +195,4 @@ void Tracker::LogStatsAndReset() {
     resetRequested_ = true;
 }
 
-}  // namespace ms::track
+}  // namespace zanzo::track

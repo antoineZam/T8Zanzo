@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace ms {
+namespace zanzo {
 
 struct Section {
     std::string name;
@@ -50,4 +50,4 @@ uintptr_t RipTarget(uintptr_t instr, int dispOffset, int length);
 // piece is skipped.
 std::vector<std::pair<size_t, uintptr_t>> Qwords(uintptr_t start, size_t size);
 
-}  // namespace ms
+}  // namespace zanzo

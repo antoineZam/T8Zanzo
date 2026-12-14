@@ -8,7 +8,7 @@
 #include "../src/game.h"
 #include "../src/track.h"
 
-using namespace ms;
+using namespace zanzo;
 
 namespace {
 

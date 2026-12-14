@@ -8,7 +8,7 @@
 #include "../src/hook.h"
 #include "../src/mem.h"
 
-using namespace ms;
+using namespace zanzo;
 
 namespace {
 

@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <mutex>
 
-namespace ms::hook {
+namespace zanzo::hook {
 
 namespace {
 
@@ -88,4 +88,4 @@ bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string
     return true;
 }
 
-}  // namespace ms::hook
+}  // namespace zanzo::hook

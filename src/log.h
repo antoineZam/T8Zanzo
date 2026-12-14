@@ -2,7 +2,7 @@
 #include <windows.h>
 #include <string>
 
-namespace ms {
+namespace zanzo {
 
 // Where the .asi is (no file is written yet).
 void LogInit(HMODULE self);
@@ -16,4 +16,4 @@ void Log(const char* fmt, ...);
 const std::wstring& ModDir();   // folder of the .asi, with its trailing backslash
 const std::wstring& ModStem();  // file name of the .asi without its extension
 
-}  // namespace ms
+}  // namespace zanzo

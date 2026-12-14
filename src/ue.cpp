@@ -8,7 +8,7 @@
 #include <cstring>
 #include <map>
 
-namespace ms::ue {
+namespace zanzo::ue {
 
 Engine E;
 
@@ -364,4 +364,4 @@ bool Call(uintptr_t obj, uintptr_t func, void* parms) {
     return CallRaw(reinterpret_cast<ProcessEventFn>(E.processEvent), obj, func, parms);
 }
 
-}  // namespace ms::ue
+}  // namespace zanzo::ue

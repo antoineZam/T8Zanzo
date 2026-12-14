@@ -9,7 +9,7 @@
 #include "../src/mem.h"
 #include "../src/ue.h"
 
-using namespace ms;
+using namespace zanzo;
 
 int wmain(int argc, wchar_t** argv) {
     const wchar_t* exe = argc > 1 ? argv[1]

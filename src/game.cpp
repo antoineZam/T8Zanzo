@@ -2,7 +2,7 @@
 
 #include <cstdio>
 
-namespace ms::game {
+namespace zanzo::game {
 
 namespace {
 
@@ -63,4 +63,4 @@ bool Players(uintptr_t rootStorage, const Offsets& o, uintptr_t out[2]) {
     return false;
 }
 
-}  // namespace ms::game
+}  // namespace zanzo::game

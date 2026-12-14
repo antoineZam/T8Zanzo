@@ -5,7 +5,7 @@
 #include "mem.h"
 
 // TEKKEN 8 battle data: the battle root and the two players in it.
-namespace ms::game {
+namespace zanzo::game {
 
 // Player memory layout (TEKKEN patch of 2026-11-11 and later; same values as mishima-pewgf/probe.py).
 struct Offsets {
@@ -23,4 +23,4 @@ uintptr_t FindRootStorage(const Module& exe, std::string& how);
 // Both players of the current match, or false outside a match (as probe.py's Game.players).
 bool Players(uintptr_t rootStorage, const Offsets& o, uintptr_t out[2]);
 
-}  // namespace ms::game
+}  // namespace zanzo::game

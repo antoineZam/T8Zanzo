@@ -7,7 +7,7 @@
 
 // Unreal Engine 5 access: objects (GUObjectArray), names (FNamePool), reflection, ProcessEvent.
 // Everything is found by pattern scan and checked against the data it points to.
-namespace ms::ue {
+namespace zanzo::ue {
 
 // UObject: vtable 0x00, ObjectFlags 0x08, InternalIndex 0x0C, ClassPrivate 0x10, NamePrivate 0x18, OuterPrivate 0x20.
 constexpr int kObjFlags = 0x08, kObjIndex = 0x0C, kObjClass = 0x10, kObjName = 0x18, kObjOuter = 0x20;
@@ -73,4 +73,4 @@ int32_t ItemFlags(uintptr_t obj);
 // UObject::ProcessEvent(obj, func, parms) on the calling thread (the game thread). False if it faulted.
 bool Call(uintptr_t obj, uintptr_t func, void* parms);
 
-}  // namespace ms::ue
+}  // namespace zanzo::ue

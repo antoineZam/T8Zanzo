@@ -11,7 +11,7 @@
 #include "mem.h"
 #include "ue.h"
 
-namespace ms::fighters {
+namespace zanzo::fighters {
 
 namespace {
 
@@ -133,4 +133,4 @@ bool SideComponents(int side, Components& out) {
     return out.actor != 0 && out.actor == g_side[side].obj;
 }
 
-}  // namespace ms::fighters
+}  // namespace zanzo::fighters

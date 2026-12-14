@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <mutex>
 
-namespace ms {
+namespace zanzo {
 
 static std::mutex g_mu;
 static FILE* g_file = nullptr;
@@ -65,4 +65,4 @@ void Log(const char* fmt, ...) {
     fflush(g_file);
 }
 
-}  // namespace ms
+}  // namespace zanzo
