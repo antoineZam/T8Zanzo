@@ -1,0 +1,28 @@
+#pragma once
+#include <cstdint>
+#include <string>
+
+#include "game.h"
+#include "track.h"
+
+// J1 spike: a frozen copy of the fighter where it stood, on every sidestep tap (no evade check yet). The copies live in
+// a host actor spawned at the start of each match: for each side a few copies, each a PoseableMeshComponent for the
+// body (posed once from the fighter's MasterMesh) and components for the costume parts, attached to it and following
+// its pose. A copy is shown on a sidestep tap and hidden ghost_frames later. Every game call is made on the game
+// thread, from the hook's callback; the first one that fails turns the copies off until the next match.
+namespace zanzo::ghosts {
+
+// Watch thread, once the FField layout is known: the classes and functions the copies need. False if one is missing.
+bool Init(std::string& report);
+// Watch thread, at the start of each match (after fighters::RescanAll): the game thread spawns the host at its next
+// frame.
+void NewMatch();
+// Watch thread, when the match is left: no more game calls until the next one (the level takes the host away). What
+// the match did, for the log.
+std::string MatchLeft();
+
+// Game thread, from the hook's callback, after the tracker saw a new frame: spawns the host, shows a copy on a
+// sidestep tap, hides the copies whose time is up. callsAllowed is false in safe mode.
+void OnFrame(const uintptr_t players[2], const game::Offsets& o, const track::Tracker& tracker, bool callsAllowed);
+
+}  // namespace zanzo::ghosts

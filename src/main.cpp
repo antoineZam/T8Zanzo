@@ -10,6 +10,7 @@
 
 #include "fighters.h"
 #include "game.h"
+#include "ghosts.h"
 #include "hook.h"
 #include "log.h"
 #include "mem.h"
@@ -82,7 +83,8 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
     fighters::OnActorEvent(self);
     if (!settings::Current().enabled) return;
     uintptr_t players[2];
-    if (game::Players(g_rootStorage, g_off, players)) g_tracker.Sample(players, g_off);
+    if (game::Players(g_rootStorage, g_off, players) && g_tracker.Sample(players, g_off))
+        ghosts::OnFrame(players, g_off, g_tracker, g_gameCallsAllowed);
 }
 
 // ---- watch thread ---------------------------------------------------------------------------------------------
@@ -114,7 +116,7 @@ void SetupMatch() {
     fighters::RescanAll();  // the match's own components, not those seen at character select
     // Reflection first: reading a class's or a function's properties needs the FField layout. Whatever failed is
     // tried again at the next match.
-    static bool layoutOk = false, fightersOk = false, inventoried = false;
+    static bool layoutOk = false, fightersOk = false, ghostsOk = false, inventoried = false;
     std::string r;
     if (!layoutOk) {
         uintptr_t fn = ue::FindObjects({"/Script/Niagara.NiagaraFunctionLibrary:SpawnSystemAttached"})[0];
@@ -127,6 +129,11 @@ void SetupMatch() {
         fightersOk = fighters::Init(r);
         Log("FIGHTERS_INIT %s %s", fightersOk ? "ok:" : "FAILED (tried again at the next match):", r.c_str());
     }
+    if (fightersOk && !ghostsOk) {
+        ghostsOk = ghosts::Init(r);
+        Log("GHOSTS_INIT %s %s", ghostsOk ? "ok:" : "FAILED (no copy; tried again at the next match):", r.c_str());
+    }
+    if (ghostsOk) ghosts::NewMatch();
     if (!inventoried) {  // the classes, functions and properties of the next milestones (J0)
         inventoried = true;
         needs::LogInventory(r);
@@ -206,6 +213,7 @@ void WatchMatches() {
                 Log("MATCH_LEFT hook_calls=%llu hook_faults=%llu", static_cast<unsigned long long>(hook::Calls()),
                     static_cast<unsigned long long>(hook::Faults()));
                 g_tracker.LogStatsAndReset();
+                Log("GHOSTS %s", ghosts::MatchLeft().c_str());
                 break;
             case game::MatchClock::Event::None:
                 break;

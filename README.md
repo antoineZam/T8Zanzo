@@ -4,8 +4,10 @@ A native mod for TEKKEN 8: when an attack whiffs **because you sidestepped it**,
 (残像, *zanzō*) stays a fraction of a second where the attack was aimed, with a sound. Nothing shows when an attack
 misses for another reason (range, crouching, backdash), and nothing changes in the gameplay.
 
-> **Status: in development, not playable yet.** Milestone J0: the engine layer is in place (the mod loads, finds
-> the engine and the battle, hooks the fighters and logs both sides every frame). No afterimage yet.
+> **Status: in development, not playable yet.** Milestone J0 is done: the engine layer is in place (the mod loads,
+> finds the engine and the battle, hooks the fighters and logs both sides every frame). J1, in progress: a frozen copy
+> of the fighter on every sidestep tap, with the game's own materials and no evade check yet (`ghosts = 0` in
+> `Zanzo.ini` turns it off).
 
 Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
 (`dinput8.dll`). It does not need T8VFX or T8Mods, and works next to
@@ -15,8 +17,8 @@ Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/Thirtee
 ## Milestones
 | | Goal | State |
 |---|---|---|
-| J0 | Preparation: engine layer, names of the Unreal functions to call, test moves | in progress |
-| J1 | Spike: a frozen copy of the fighter on every sidestep (no detection) | — |
+| J0 | Preparation: engine layer, names of the Unreal functions to call, test moves | done |
+| J1 | Spike: a frozen copy of the fighter on every sidestep (no detection) | in progress |
 | J2 | Ghost material: translucent, tinted, fading | — |
 | J3 | Measure the evade (positions, active frames, contact) and prove the rule outside the mod | — |
 | J4 | The real mod: evade detection, afterimages, sound, settings | — |
@@ -64,6 +66,7 @@ Offline only until it has been tested online. It changes no byte of the game: on
 |---|---|
 | `src/log`, `mem`, `ue`, `game`, `hook`, `fighters`, `track` | engine layer from MishimaSparks: log, safe memory reads, Unreal objects / names / reflection / `ProcessEvent`, battle data, vtable hook, fighter actors, per-frame tracking with rollbacks |
 | `src/settings` | `Zanzo.ini`, re-read when saved |
+| `src/ghosts` | J1: the copies' host actor, spawned at each match, and the frozen copies shown on a sidestep tap |
 | `src/needs` | the Unreal names the next milestones use, logged at the first match |
 | `src/main.cpp` | start-up, match watch, game-thread callback |
 | `tests/` | tests run outside the game, listed in `tests/tests.txt`; `tests/testing.h` holds what they share |
