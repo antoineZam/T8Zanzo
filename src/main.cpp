@@ -175,8 +175,8 @@ void WatchMatches() {
             }
             g_tracker.SetLogMoves(settings::Current().logMoves);
         }
-        if (std::string now = hook::Lost(); now != lost) {
-            lost = now;
+        if (std::string lostNow = hook::Lost(); lostNow != lost) {
+            lost = lostNow;
             if (lost.empty())
                 Log("HOOK back in place");
             else

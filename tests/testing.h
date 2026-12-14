@@ -25,7 +25,7 @@ inline int Verdict() {
 }
 
 struct FakePlayer {
-    alignas(16) uint8_t mem[0x3000] = {};
+    uint8_t mem[0x3000] = {};  // no alignment needed: the tracker copies what it reads
     uintptr_t Address() const { return reinterpret_cast<uintptr_t>(mem); }
     void Set(uint32_t frame, uint32_t move, uint32_t input, uint32_t moveFrame = 0) {
         const game::Offsets o;
