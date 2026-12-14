@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace zanzo {
@@ -13,7 +14,7 @@ struct Section {
     size_t size = 0;
 };
 
-// A module mapped in this process (the game exe), read from its PE headers in memory.
+// A module mapped in this process (the game exe), read from its PE headers in memory (a PE32+ image).
 struct Module {
     uintptr_t base = 0;
     size_t size = 0;         // SizeOfImage
@@ -41,6 +42,7 @@ std::string Ascii(std::wstring_view text);
 bool SafeCopy(void* dst, uintptr_t src, size_t n);
 template <class T>
 bool Rd(uintptr_t a, T& v) {
+    static_assert(std::is_trivially_copyable_v<T>, "a value read from the game's memory is a plain copy of its bytes");
     return SafeCopy(&v, a, sizeof(T));
 }
 template <class T>
@@ -51,7 +53,8 @@ T RdOr(uintptr_t a, T fallback) {
 // A user-mode address that could be a pointer (not null, not the first 64 KiB, below the 47-bit limit).
 inline bool Plausible(uintptr_t a) { return a >= 0x10000 && a < 0x7FFFFFFFFFFFull; }
 
-// Every start of a pattern ("48 8B 05 ?? ?? ?? ??") in [start, start + size), readable pages only.
+// Every start of a pattern ("48 8B 05 ?? ?? ?? ??") in [start, start + size), readable pages only; none if the
+// pattern text is not hex bytes and wildcards.
 std::vector<uintptr_t> Scan(uintptr_t start, size_t size, const char* pattern, size_t maxHits = 256);
 // Target of a rip-relative operand: the instruction at `instr`, its disp32 at +dispOffset, its length.
 uintptr_t RipTarget(uintptr_t instr, int dispOffset, int length);

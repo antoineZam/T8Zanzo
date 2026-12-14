@@ -21,12 +21,14 @@ bool Module::InSection(uintptr_t a, const char* name) const {
 }
 
 bool LoadModule(void* hmodule, Module& out) {
-    uintptr_t base = reinterpret_cast<uintptr_t>(hmodule);
-    uint32_t peOff;
-    uint16_t numSections, optSize;
-    uint32_t stamp, imageSize;
-    if (!Rd(base + 0x3C, peOff) || !Rd(base + peOff + 6, numSections) || !Rd(base + peOff + 8, stamp) ||
-        !Rd(base + peOff + 0x14, optSize) || !Rd(base + peOff + 0x18 + 0x38, imageSize))
+    const auto base = reinterpret_cast<uintptr_t>(hmodule);
+    uint16_t mz, numSections, optSize, magic;
+    uint32_t peOff, signature, stamp, imageSize;
+    // "MZ", e_lfanew -> "PE\0\0", the COFF header, then a PE32+ optional header (magic 0x20B).
+    if (!Rd(base, mz) || mz != 0x5A4D || !Rd(base + 0x3C, peOff) || !Rd(base + peOff, signature) ||
+        signature != 0x4550 || !Rd(base + peOff + 6, numSections) || !Rd(base + peOff + 8, stamp) ||
+        !Rd(base + peOff + 0x14, optSize) || !Rd(base + peOff + 0x18, magic) || magic != 0x20B ||
+        !Rd(base + peOff + 0x18 + 0x38, imageSize))
         return false;
     out.base = base;
     out.size = imageSize;
@@ -96,7 +98,8 @@ bool SafeCopy(void* dst, uintptr_t src, size_t n) {
     }
 }
 
-// Pattern text -> bytes, -1 for a wildcard (? or ??).
+// Pattern text -> bytes, -1 for a wildcard (? or ??); empty if the text holds anything else, so that a stray
+// character can neither stall the loop nor become a byte.
 static std::vector<int> ParsePattern(const char* text) {
     std::vector<int> out;
     for (const char* p = text; *p;) {
@@ -106,7 +109,11 @@ static std::vector<int> ParsePattern(const char* text) {
             out.push_back(-1);
             while (*p == '?') ++p;
         } else {
-            out.push_back(static_cast<int>(strtoul(p, const_cast<char**>(&p), 16)));
+            char* end;
+            unsigned long byte = strtoul(p, &end, 16);
+            if (end == p || byte > 0xFF) return {};
+            out.push_back(static_cast<int>(byte));
+            p = end;
         }
     }
     return out;
@@ -141,6 +148,7 @@ static bool Readable(DWORD protect) {
 
 std::vector<uintptr_t> Scan(uintptr_t start, size_t size, const char* pattern, size_t maxHits) {
     std::vector<int> pat = ParsePattern(pattern);
+    if (pat.empty()) return {};  // ScanRange reads pat[0]
     std::vector<uintptr_t> hits(maxHits);
     size_t found = 0;
     uintptr_t end = start + size;
