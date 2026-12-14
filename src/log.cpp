@@ -1,6 +1,7 @@
 #include "log.h"
 
 #include <share.h>
+#include <windows.h>
 
 #include <atomic>
 #include <cstdarg>
@@ -19,7 +20,7 @@ static std::wstring g_dir, g_stem;
 const std::wstring& ModDir() { return g_dir; }
 const std::wstring& ModStem() { return g_stem; }
 
-void LogInit(HMODULE self) {
+void LogInit(void* self) {
     std::wstring p = ModulePath(self);
     size_t slash = p.find_last_of(L"\\/");
     g_dir = p.substr(0, slash + 1);

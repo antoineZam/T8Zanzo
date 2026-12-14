@@ -1,11 +1,10 @@
 #pragma once
-#include <windows.h>
 #include <string>
 
 namespace zanzo {
 
 // Where the .asi is (no file is written yet).
-void LogInit(HMODULE self);
+void LogInit(void* self);  // the .asi's module handle
 // The log next to the .asi (<asi name>.log), only while the ini says so: on opens it (the previous one is kept as
 // <asi name>.prev.log); off closes it. True when it was just opened.
 bool LogEnable(bool on);
