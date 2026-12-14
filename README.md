@@ -67,6 +67,7 @@ Offline only until it has been tested online. It changes no byte of the game: on
 | `src/log`, `mem`, `ue`, `game`, `hook`, `fighters`, `track` | engine layer from MishimaSparks: log, safe memory reads, Unreal objects / names / reflection / `ProcessEvent`, battle data, vtable hook, fighter actors, per-frame tracking with rollbacks |
 | `src/settings` | `Zanzo.ini`, re-read when saved |
 | `src/ghosts` | J1: the copies' host actor, spawned at each match, and the frozen copies shown on a sidestep tap |
+| `src/materials` | J2 study (log only): the game's translucent materials and the overlays it sets on the fighters |
 | `src/needs` | the Unreal names the next milestones use, logged at the first match |
 | `src/main.cpp` | start-up, match watch, game-thread callback |
 | `tests/` | tests run outside the game, listed in `tests/tests.txt`; `tests/testing.h` holds what they share |

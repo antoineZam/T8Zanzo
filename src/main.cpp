@@ -13,6 +13,7 @@
 #include "ghosts.h"
 #include "hook.h"
 #include "log.h"
+#include "materials.h"
 #include "mem.h"
 #include "needs.h"
 #include "settings.h"
@@ -139,6 +140,8 @@ void SetupMatch() {
         needs::LogInventory(r);
         Log("UNREAL_INVENTORY %s", r.c_str());
     }
+    materials::LogInventory(r);  // J2 study: what was loaded with this match
+    Log("MATERIALS_INVENTORY %s", r.c_str());
 }
 
 // The player data check, once it has enough frames: on a known build it is only logged; on an unknown one the
@@ -195,6 +198,7 @@ void WatchMatches() {
                     lost.c_str());
         }
         fighters::ScanComponents();
+        materials::WatchOverlays();  // J2 study
         uintptr_t players[2] = {};
         bool now = game::Players(g_rootStorage, g_off, players);
         uint32_t frame = now ? RdOr<uint32_t>(players[0] + g_off.frame, 0) : 0;

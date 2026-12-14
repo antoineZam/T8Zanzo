@@ -1,0 +1,17 @@
+#pragma once
+#include <string>
+
+// J2 study, logging only: the materials a ghost could use. A packaged game draws a material on an animated mesh only
+// if it was built for one, so the candidates are the translucent materials the game has loaded and the overlay
+// materials it sets on the fighters itself (Heat, Rage...).
+namespace zanzo::materials {
+
+// Watch thread, at each match start once the FField layout is known: logs the loaded translucent surface materials
+// not logged yet (MAT_BASE, numbered) and the instances made from them, with their parameter names (MAT_INSTANCE).
+// `report` sums it up.
+void LogInventory(std::string& report);
+// Watch thread, every tick: logs the overlay material of each of the fighters' mesh components when it changes
+// (OVERLAY), and asks for an inventory of what was loaded meanwhile.
+void WatchOverlays();
+
+}  // namespace zanzo::materials

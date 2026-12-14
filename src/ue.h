@@ -13,7 +13,7 @@ namespace zanzo::ue {
 // UObject: vtable 0x00, ObjectFlags 0x08, InternalIndex 0x0C, ClassPrivate 0x10, NamePrivate 0x18, OuterPrivate 0x20.
 constexpr int kObjFlags = 0x08, kObjIndex = 0x0C, kObjClass = 0x10, kObjName = 0x18, kObjOuter = 0x20;
 // UStruct::SuperStruct, ChildProperties (FField list); UFunction fields (checked against ProcessEvent's code: 0xB0).
-constexpr int kStructSuper = 0x40, kStructChildProps = 0x50;
+constexpr int kStructSuper = 0x40, kStructChildProps = 0x50, kStructSize = 0x58;  // UStruct::PropertiesSize
 constexpr uint32_t RF_ClassDefaultObject = 0x10, RF_ArchetypeObject = 0x20;
 constexpr int kFuncFlags = 0xB0, kFuncParmsSize = 0xB6;
 constexpr uint32_t FUNC_Native = 0x400;
