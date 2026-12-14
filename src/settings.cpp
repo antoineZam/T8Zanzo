@@ -90,7 +90,7 @@ bool LastWrite(FILETIME& out) {
 
 // The ini's text; false if it cannot be read or is larger than any ini (64 KiB).
 bool ReadText(std::string& text) {
-    constexpr std::streamoff kMaxBytes = 64 * 1024;
+    constexpr std::streamoff kMaxBytes = std::streamoff{64} * 1024;
     std::ifstream f(g_path.c_str(), std::ios::binary | std::ios::ate);
     const std::streamoff size = f ? static_cast<std::streamoff>(f.tellg()) : -1;
     if (size < 0 || size > kMaxBytes) return false;
@@ -134,7 +134,9 @@ Settings Parse(const std::string& text, const Settings& previous, std::string& n
         for (char& ch : k) ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
         if (!k.empty()) kv[k] = v;
     }
-    for (const auto& [key, value] : kv) {
+    for (const auto& entry : kv) {  // not a structured binding: the lambda below captures the key and the value
+        const std::string& key = entry.first;
+        const std::string& value = entry.second;
         const Key* k = nullptr;
         for (const Key& c : Keys())
             if (key == c.name) k = &c;

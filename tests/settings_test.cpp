@@ -65,7 +65,7 @@ int wmain() {
     check(settings::ReloadIfChanged(report) && !settings::Current().enabled, "saved file re-read: " + report);
     {
         std::ofstream f(path.c_str(), std::ios::binary);
-        f << "enabled = 0\r\n" << std::string(70 * 1024, ';');
+        f << "enabled = 0\r\n" << std::string(size_t{70} * 1024, ';');
     }
     settings::Load(path, report);
     check(report.find("over 64 KiB") != std::string::npos && settings::Current().enabled,
