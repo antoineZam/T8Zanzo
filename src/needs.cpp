@@ -47,6 +47,13 @@ const std::vector<Need>& All() {
         {"/Script/Engine.PrimitiveComponent:SetCollisionEnabled", "J1", false, "ghosts collide with nothing", nullptr},
         {"/Script/Polaris.PolarisMasterSkeletalMeshComponent", "J1", false, "class of the fighter's MasterMesh",
          nullptr},
+        // J1: the customisation's colours on the copies (seen in game: a copy with the meshes' own materials)
+        {"/Script/Engine.PrimitiveComponent:GetMaterial", "J1", false, "the material the fighter shows in a slot",
+         nullptr},
+        {"/Script/Engine.MeshComponent@OverrideMaterials", "J1", true, "materials set on a component (for the log)",
+         nullptr},
+        {"/Script/Engine.PrimitiveComponent@CustomPrimitiveData", "J1", true, "per-component data (for the log)",
+         nullptr},
         // J1, method B if the pose copy gives nothing: the ghost posed bone by bone from the fighter's bones
         {"/Script/Engine.SceneComponent:GetSocketTransform", "J1", true,
          "method B: one of the fighter's bones, by name", nullptr},

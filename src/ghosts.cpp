@@ -54,11 +54,18 @@ Fn g_attach{"/Script/Engine.SceneComponent:K2_AttachToComponent"};
 Fn g_setVisibility{"/Script/Engine.SceneComponent:SetVisibility"};
 Fn g_castShadow{"/Script/Engine.PrimitiveComponent:SetCastShadow"};
 Fn g_collision{"/Script/Engine.PrimitiveComponent:SetCollisionEnabled"};
-Fn* const kFns[] = {&g_spawn,    &g_finish,   &g_addComponent, &g_copyPose,      &g_setAsset,   &g_setLeader,
-                    &g_getWorld, &g_setWorld, &g_attach,       &g_setVisibility, &g_castShadow, &g_collision};
+Fn g_numMaterials{"/Script/Engine.PrimitiveComponent:GetNumMaterials"};
+Fn g_getMaterial{"/Script/Engine.PrimitiveComponent:GetMaterial"};
+Fn g_setMaterial{"/Script/Engine.PrimitiveComponent:SetMaterial"};
+Fn* const kFns[] = {&g_spawn,      &g_finish,    &g_addComponent, &g_copyPose,    &g_setAsset,
+                    &g_setLeader,  &g_getWorld,  &g_setWorld,     &g_attach,      &g_setVisibility,
+                    &g_castShadow, &g_collision, &g_numMaterials, &g_getMaterial, &g_setMaterial};
 
 // Written by Init before g_ready; read by the game thread after it.
 uintptr_t g_statics, g_actorClass, g_sceneClass, g_poseableClass;
+int g_overridesOffset = -1,
+    g_customDataOffset = -1;       // MeshComponent.OverrideMaterials, PrimitiveComponent.CustomPrimitiveData
+constexpr int32_t kMaxSlots = 64;  // material slots of one mesh: more is not plausible
 std::atomic<bool> g_ready{false};
 std::atomic<uint32_t> g_match{0};    // +1 at each match start
 std::atomic<bool> g_running{false};  // from a match start to leaving the match
@@ -74,6 +81,7 @@ struct Side {
     Copy copies[kPerSide];
     int next = 0;
     uint32_t lastFrame = 0, frames = 0, nextTap = 0;
+    bool materialsLogged = false;  // GHOST_MATERIALS written for this side in this match
 };
 struct State {
     uint32_t match = 0;
@@ -212,7 +220,42 @@ bool SpawnHost() {
     return true;
 }
 
-// A copy of side s's fighter as it stands now: its meshes, its pose, where it is.
+// " overrides=2 custom_data=0": what a component has besides its mesh's own materials (the customisation's colours
+// come from one of them). -1: this engine has no such property.
+std::string Extras(uintptr_t source) {
+    const int32_t overrides = g_overridesOffset > 0 ? RdOr<int32_t>(source + g_overridesOffset + 8, -1) : -1;
+    const int32_t data = g_customDataOffset > 0 ? RdOr<int32_t>(source + g_customDataOffset + 8, -1) : -1;
+    char b[64];
+    snprintf(b, sizeof b, " overrides=%d custom_data=%d", overrides, data);  // TArray: pointer, then Num
+    return b;
+}
+
+// The copy gets the material the source shows in each slot: the customisation's colours, not the mesh's own. With
+// `seen`, what was copied for the log: "3 slot(s) [MaterialInstanceDynamic, ...]".
+bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
+    ue::Parms n = g_numMaterials.proto;
+    if (!Run(g_numMaterials, source, n)) return false;
+    int32_t count = 0;
+    if (!n.Get("ReturnValue", count) || count < 0 || count > kMaxSlots) return Fail(g_numMaterials.Name(), "no count");
+    if (seen) *seen += " " + std::to_string(count) + " slot(s)" + Extras(source) + " [";
+    for (int32_t i = 0; i < count; ++i) {
+        ue::Parms get = g_getMaterial.proto;
+        get.Set("ElementIndex", i, "IntProperty");
+        uintptr_t m = 0;
+        if (!Run(g_getMaterial, source, get)) return false;
+        get.Get("ReturnValue", m);
+        if (seen) *seen += std::string(i ? ", " : "") + (m ? ue::ClassName(m) : "none");
+        if (!m) continue;
+        ue::Parms set = g_setMaterial.proto;
+        set.Set("ElementIndex", i, "IntProperty");
+        set.Set("Material", m, "ObjectProperty");
+        if (!Run(g_setMaterial, copy, set)) return false;
+    }
+    if (seen) *seen += "]";
+    return true;
+}
+
+// A copy of side s's fighter as it stands now: its meshes, their materials, its pose, where it is.
 void Show(int s) {
     fighters::Look look;
     if (!fighters::LookOf(s, look) || look.actor != fighters::Holding(s) || !look.body || !look.bodyAsset ||
@@ -238,6 +281,21 @@ void Show(int s) {
     if (changed)
         for (size_t i = 0; i < kMaxParts; ++i)
             if (c.partAssets[i] && !Follow(c.parts[i], c.body)) return;
+    // The materials at every copy: the game may set them after the match starts. The first copy of a side in a match
+    // writes what it copied (GHOST_MATERIALS).
+    std::string seen;
+    std::string* log = side.materialsLogged ? nullptr : &seen;
+    if (log) seen = "body";
+    if (!CopyMaterials(c.body, look.body, log)) return;
+    for (size_t i = 0; i < kMaxParts && i < look.parts.size(); ++i) {
+        if (log) seen += "; " + ue::ObjName(look.parts[i].component);
+        if (!ue::IsLiveObject(look.parts[i].component)) continue;
+        if (!CopyMaterials(c.parts[i], look.parts[i].component, log)) return;
+    }
+    if (log) {
+        side.materialsLogged = true;
+        Log("GHOST_MATERIALS P%d %s", s + 1, seen.c_str());
+    }
     Transform where{};
     if (!Run1(g_copyPose, c.body, "InComponentToCopy", look.body) || !WorldOf(look.body, where) ||
         !PlaceAt(c.body, where) || !SetVisible(c.body, true))
@@ -253,8 +311,10 @@ void Show(int s) {
 }  // namespace
 
 bool Init(std::string& report) {
-    std::vector<std::string> paths = {"/Script/Engine.Default__GameplayStatics", "/Script/Engine.Actor",
-                                      "/Script/Engine.SceneComponent", "/Script/Engine.PoseableMeshComponent"};
+    std::vector<std::string> paths = {
+        "/Script/Engine.Default__GameplayStatics", "/Script/Engine.Actor",         "/Script/Engine.SceneComponent",
+        "/Script/Engine.PoseableMeshComponent",    "/Script/Engine.MeshComponent", "/Script/Engine.PrimitiveComponent"};
+    constexpr size_t kFirstFn = 6;  // the functions follow the classes in `paths`
     for (const Fn* fn : kFns) paths.emplace_back(fn->path);
     const std::vector<uintptr_t> found = ue::FindObjects(paths);
     std::string missing;
@@ -268,12 +328,15 @@ bool Init(std::string& report) {
     g_actorClass = found[1];
     g_sceneClass = found[2];
     g_poseableClass = found[3];
+    g_overridesOffset = ue::ParamOffset(found[4], "OverrideMaterials");     // only for the log
+    g_customDataOffset = ue::ParamOffset(found[5], "CustomPrimitiveData");  // only for the log
     for (size_t i = 0; i < std::size(kFns); ++i) {
-        kFns[i]->func = found[4 + i];
-        kFns[i]->proto = ue::Parms::For(found[4 + i]);
+        kFns[i]->func = found[kFirstFn + i];
+        kFns[i]->proto = ue::Parms::For(found[kFirstFn + i]);
     }
-    char b[96];
-    snprintf(b, sizeof b, "%zu functions, %d copies per side", std::size(kFns), kPerSide);
+    char b[160];
+    snprintf(b, sizeof b, "%zu functions, %d copies per side | for the log: override materials %#x, custom data %#x",
+             std::size(kFns), kPerSide, g_overridesOffset, g_customDataOffset);
     report = b;
     g_ready.store(true, std::memory_order_release);
     return true;

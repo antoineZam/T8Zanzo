@@ -8,7 +8,8 @@
 // J1 spike: a frozen copy of the fighter where it stood, on every sidestep tap (no evade check yet). The copies live in
 // a host actor spawned at the start of each match: for each side a few copies, each a PoseableMeshComponent for the
 // body (posed once from the fighter's MasterMesh) and components for the costume parts, attached to it and following
-// its pose. A copy is shown on a sidestep tap and hidden ghost_frames later. Every game call is made on the game
+// its pose, each with the material the fighter shows in each slot (the customisation's colours). A copy is shown on a
+// sidestep tap and hidden ghost_frames later. Every game call is made on the game
 // thread, from the hook's callback; the first one that fails turns the copies off until the next match.
 namespace zanzo::ghosts {
 
