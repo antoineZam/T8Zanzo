@@ -20,13 +20,21 @@ from pathlib import Path
 
 DEFAULT_EXE = (r"C:\Program Files (x86)\Steam\steamapps\common\TEKKEN 8\Polaris\Binaries\Win64"
                r"\Polaris-Win64-Shipping.exe")
-NEEDS = Path(__file__).resolve().parent.parent / "src" / "needs.cpp"
-# Builds Zanzo was made on: (TimeDateStamp, SizeOfImage) -> name, as in src/game.cpp.
-KNOWN_BUILDS = {(0x6AF749A0, 0xA79B000): "26651490 (v3.03.02, 2026-11-20)"}
+SRC = Path(__file__).resolve().parent.parent / "src"
+NEEDS = SRC / "needs.cpp"
+GAME = SRC / "game.cpp"  # kBuilds: the builds Zanzo was made on
 
 ENTRY = re.compile(
     r'\{\s*"(/Script/[^"]+)"\s*,\s*"(J\d)"\s*,\s*(true|false)\s*,\s*"((?:[^"\\]|\\.)*)"\s*,\s*(nullptr|"[^"]*")\s*\}',
     re.S)
+
+
+BUILD = re.compile(r'\{\s*(0x[0-9a-fA-F]+)\s*,\s*(0x[0-9a-fA-F]+)\s*,\s*"([^"]+)"\s*,\s*0x[0-9a-fA-F]+\s*\}')
+
+
+def read_builds(path: Path) -> dict[tuple[int, int], str]:
+    """(TimeDateStamp, SizeOfImage) -> build name, from kBuilds in src/game.cpp."""
+    return {(int(m.group(1), 16), int(m.group(2), 16)): m.group(3) for m in BUILD.finditer(path.read_text("utf-8"))}
 
 
 def read_needs(path: Path) -> list[dict]:
@@ -61,7 +69,7 @@ def find(data: mmap.mmap, name: str) -> str:
     return ""
 
 
-def pe_build(data: mmap.mmap) -> str:
+def pe_build(data: mmap.mmap, builds: dict[tuple[int, int], str]) -> str:
     if data[:2] != b"MZ":
         return "not a PE file"
     pe = struct.unpack_from("<I", data, 0x3C)[0]
@@ -69,7 +77,7 @@ def pe_build(data: mmap.mmap) -> str:
         return "not a PE file"
     stamp = struct.unpack_from("<I", data, pe + 8)[0]
     size_of_image = struct.unpack_from("<I", data, pe + 24 + 56)[0]
-    known = KNOWN_BUILDS.get((stamp, size_of_image), "unknown: not one Zanzo was made on")
+    known = builds.get((stamp, size_of_image), "unknown: not one Zanzo was made on")
     return f"stamp {stamp:#x}, image size {size_of_image:#x}, build {known}"
 
 
@@ -77,8 +85,9 @@ def main() -> int:
     exe = Path(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_EXE)
     try:
         needs = read_needs(NEEDS)
+        builds = read_builds(GAME)
     except OSError as e:
-        print(f"cannot read the list {NEEDS}: {e}")
+        print(f"cannot read the sources: {e}")
         return 2
     if not needs:
         print(f"no entry found in {NEEDS}")
@@ -89,7 +98,7 @@ def main() -> int:
         print(f"cannot open {exe}: {e}")
         return 2
     with f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
-        print(f"{exe}\n{pe_build(data)}\n")
+        print(f"{exe}\n{pe_build(data, builds)}\n")
         found = {n["path"]: find(data, name_of(n["path"])[1]) for n in needs}
     usable = True
     count = 0
