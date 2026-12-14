@@ -61,6 +61,15 @@ bool IsCode(uintptr_t a) {
            (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
 }
 
+// Code that our hook may call after itself: the game's own function, or another loaded module's hook (never ours:
+// that would call itself forever).
+bool Callable(const Module& exe, uintptr_t a) {
+    if (a == Ours()) return false;
+    if (exe.InSection(a, ".text")) return true;
+    HMODULE owner = ModuleAt(a);
+    return owner && owner != ModuleAt(Ours()) && IsCode(a);
+}
+
 // "Some.asi+0x1a2b0": where a code address is.
 std::string Where(uintptr_t a) {
     HMODULE m = ModuleAt(a);
@@ -89,10 +98,7 @@ bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string
         report = "not a vtable of the game exe";
         return false;
     }
-    // The game's own function, or another loaded module's hook (never ours: that would call itself).
-    bool game = exe.InSection(current, ".text");
-    if (current == Ours() ||
-        (!game && (!IsCode(current) || !ModuleAt(current) || ModuleAt(current) == ModuleAt(Ours())))) {
+    if (!Callable(exe, current)) {
         report = "the slot holds neither the game's code nor another loaded module's (" + Where(current) + ")";
         return false;
     }
@@ -121,7 +127,7 @@ bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string
         report = "the slot changed while hooking (now " + Where(reinterpret_cast<uintptr_t>(before)) + "): not hooked";
         return false;
     }
-    if (game)
+    if (exe.InSection(current, ".text"))
         snprintf(buf, sizeof buf, "vtable rva %#llx slot %d: original rva %#llx -> ours",
                  static_cast<unsigned long long>(exe.Rva(vtable)), slot,
                  static_cast<unsigned long long>(exe.Rva(current)));
