@@ -179,6 +179,7 @@ const Settings& Current() {
 void Load(const std::wstring& path, std::string& report) {
     std::lock_guard<std::mutex> lock(g_mu);
     g_path = path;
+    report.clear();  // says what this load did, whatever the caller held
     std::string text, notes;
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
         std::string def = DefaultText(), crlf;

@@ -1,6 +1,6 @@
 // Checks Zanzo.ini: the default text reads back as the defaults, a value that cannot be used keeps the one in force,
 // a number out of range is clamped, an unknown key is reported, Load writes the file when it is missing and refuses
-// one over 64 KiB, and ReloadIfChanged reads it again once saved.
+// one over 64 KiB (its report saying only what it did), and ReloadIfChanged reads it again once saved.
 #include <windows.h>
 
 #include <cstdio>
@@ -59,13 +59,14 @@ int wmain() {
     reinterpret_cast<ULARGE_INTEGER*>(&later)->QuadPart += 10000000;  // one second on: a new write time for sure
     SetFileTime(h, nullptr, nullptr, &later);
     CloseHandle(h);
-    Check(settings::ReloadIfChanged(report) && !settings::Current().enabled, "saved file re-read: " + report);
+    bool reread = settings::ReloadIfChanged(report);  // before the message, which shows its report
+    Check(reread && !settings::Current().enabled, "saved file re-read: " + report);
     {
         std::ofstream f(path.c_str(), std::ios::binary);
         f << "enabled = 0\r\n" << std::string(size_t{70} * 1024, ';');
     }
-    settings::Load(path, report);
-    Check(report.find("over 64 KiB") != std::string::npos && settings::Current().enabled,
+    settings::Load(path, report);  // report still holds the re-read above: Load replaces it
+    Check(report.rfind("cannot be read (or over 64 KiB)", 0) == 0 && settings::Current().enabled,
           "a file over 64 KiB is not read, the defaults are in force: " + report);
     DeleteFileW(path.c_str());
 
