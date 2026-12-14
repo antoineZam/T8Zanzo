@@ -198,18 +198,16 @@ std::vector<uintptr_t> FindObjects(const std::vector<std::string>& paths) {
     std::vector<std::string> leaves;
     leaves.reserve(paths.size());
     for (const std::string& p : paths) leaves.push_back(p.substr(p.find_last_of(".:") + 1));
-    int32_t n = NumObjects();
     size_t left = paths.size();
-    for (int32_t i = 0; i < n && left; ++i) {
-        uintptr_t obj = ObjectAt(i);
-        if (!obj) continue;
+    ForEachObject([&](uintptr_t obj) {
         std::string name = ObjName(obj);
         for (size_t k = 0; k < paths.size(); ++k)
             if (!found[k] && name == leaves[k] && PathName(obj) == paths[k]) {
                 found[k] = obj;
                 --left;
             }
-    }
+        return left > 0;
+    });
     return found;
 }
 

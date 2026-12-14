@@ -53,16 +53,12 @@ bool Init(std::string& report) {
 
 std::vector<Actor> FindActors() {
     std::vector<Actor> out;
-    int n = ue::NumObjects();
-    for (int i = 0; i < n; ++i) {
-        uintptr_t o = ue::ObjectAt(i);
-        if (!o) continue;
+    ue::ForEachObject([&](uintptr_t o) {
         std::string cls = ue::ClassName(o);
-        if (cls.rfind("BP_Character_", 0) != 0 || cls.find("_Component") != std::string::npos) continue;
+        if (!cls.starts_with("BP_Character_") || cls.find("_Component") != std::string::npos) return;
         std::string name = ue::ObjName(o);
-        if (name.rfind("Default__", 0) == 0) continue;
-        out.push_back({o, name, cls});
-    }
+        if (!name.starts_with("Default__")) out.push_back({o, name, cls});
+    });
     return out;
 }
 
@@ -97,16 +93,13 @@ void ScanComponents() {
         Actor a;
         if (!g_scanWanted[s].exchange(false) || !SideActor(s, a)) continue;
         std::vector<uintptr_t> meshes;
-        int n = ue::NumObjects();
-        for (int i = 0; i < n; ++i) {
-            uintptr_t o = ue::ObjectAt(i);
-            if (!o) continue;
-            bool mine = false;
+        ue::ForEachObject([&](uintptr_t o) {
+            bool mine = false;  // the actor is in the outer chain (the component, a part of it...)
             uintptr_t outer = RdOr<uintptr_t>(o + ue::kObjOuter, 0);
             for (int k = 0; outer && k < 4 && !mine; ++k, outer = RdOr<uintptr_t>(outer + ue::kObjOuter, 0))
                 mine = outer == a.obj;
             if (mine && ue::IsA(o, g_meshClass)) meshes.push_back(o);
-        }
+        });
         // The body's mesh first: the parts (shoes, face, hair...) share its skeleton, but a costume can hide or swap
         // them.
         std::stable_partition(meshes.begin(), meshes.end(), [](uintptr_t m) { return ue::ObjName(m) == "MasterMesh"; });

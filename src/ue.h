@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "mem.h"
@@ -40,6 +41,21 @@ bool FindFieldLayout(uintptr_t func, const char* firstParam, std::string& report
 
 int32_t NumObjects();
 uintptr_t ObjectAt(int32_t index);
+// Calls visit(obj) for every object of GUObjectArray, in index order (watch thread: a whole pass is slow). A visit
+// that returns bool stops the pass by returning false.
+template <class Visit>
+void ForEachObject(Visit&& visit) {
+    const int32_t n = NumObjects();
+    for (int32_t i = 0; i < n; ++i) {
+        uintptr_t obj = ObjectAt(i);
+        if (!obj) continue;
+        if constexpr (std::is_same_v<std::invoke_result_t<Visit&, uintptr_t>, bool>) {
+            if (!visit(obj)) return;
+        } else {
+            visit(obj);
+        }
+    }
+}
 bool NameOf(uint32_t comparisonIndex, uint32_t number, std::string& out);
 std::string ObjName(uintptr_t obj);
 std::string ClassName(uintptr_t obj);
