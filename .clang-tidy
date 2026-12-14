@@ -1,0 +1,23 @@
+# clang-tidy, run by tools/xcheck.sh: bug-prone patterns, CERT rules, the static analyser, concurrency, performance.
+# Left out on purpose: casting integers to pointers (reading the game's memory is the mod's job), C variadic functions
+# (Log is printf-style, its formats checked at compile time), unused results of snprintf-like calls, and parameter
+# order heuristics.
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  concurrency-*,
+  performance-*,
+  portability-*,
+  modernize-use-nullptr,
+  modernize-use-override,
+  readability-container-data-pointer,
+  readability-named-parameter,
+  readability-redundant-*,
+  -bugprone-easily-swappable-parameters,
+  -cert-dcl50-cpp,
+  -cert-err33-c,
+  -performance-no-int-to-ptr
+WarningsAsErrors: '*'
+HeaderFilterRegex: 'src/.*'
