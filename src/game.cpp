@@ -11,16 +11,22 @@ struct KnownBuild {
     const char* name;
     uint32_t rootRva;  // where the pattern below finds the root storage in that build (cross-check)
 };
-const KnownBuild kBuilds[] = {
+// One line per build (tools/check_names.py reads them here too).
+constexpr KnownBuild kBuilds[] = {
     {0x6af749a0, 0xa79b000, "26651490 (v3.03.02, 2026-11-20)", 0x9be1ba8},
 };
+
+const KnownBuild* Known(const Module& exe) {
+    for (const KnownBuild& b : kBuilds)
+        if (b.stamp == exe.stamp && b.imageSize == exe.size) return &b;
+    return nullptr;
+}
 
 }  // namespace
 
 const char* BuildName(const Module& exe) {
-    for (const KnownBuild& b : kBuilds)
-        if (b.stamp == exe.stamp && b.imageSize == exe.size) return b.name;
-    return "";
+    const KnownBuild* b = Known(exe);
+    return b ? b->name : "";
 }
 
 uintptr_t FindRootStorage(const Module& exe, std::string& how) {
@@ -38,10 +44,10 @@ uintptr_t FindRootStorage(const Module& exe, std::string& how) {
         return 0;
     }
     uintptr_t storage = RipTarget(hits[0], 3, 7);
-    const char* known = "";
-    for (const KnownBuild& b : kBuilds)
-        if (b.stamp == exe.stamp && b.imageSize == exe.size)
-            known = exe.Rva(storage) == b.rootRva ? ", as expected for this build" : ", NOT where it was in this build";
+    const KnownBuild* b = Known(exe);
+    const char* known = !b                             ? ""
+                        : exe.Rva(storage) == b->rootRva ? ", as expected for this build"
+                                                         : ", NOT where it was in this build";
     snprintf(buf, sizeof buf, "storage rva %#llx (code at rva %#llx%s)", static_cast<unsigned long long>(exe.Rva(storage)),
              static_cast<unsigned long long>(exe.Rva(hits[0])), known);
     how = buf;
