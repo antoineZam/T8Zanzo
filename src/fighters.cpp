@@ -216,6 +216,9 @@ void ScanComponents() {
             look.bodyAsset = AssetOf(look.body);
             for (uintptr_t m : meshes)
                 if (m != look.body && LeaderOf(m) == look.body) look.parts.push_back({m, AssetOf(m)});
+            for (uintptr_t m : rigid)
+                if (uintptr_t mesh = g_props.staticMesh > 0 ? RdOr<uintptr_t>(m + g_props.staticMesh, 0) : 0)
+                    look.rigid.push_back({m, mesh});
         }
         {
             std::lock_guard<std::mutex> lock(g_mu);

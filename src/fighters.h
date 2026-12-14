@@ -49,15 +49,15 @@ void OnActorEvent(uintptr_t actor);
 // Game thread: the actor holding the side, 0 if none yet.
 uintptr_t Holding(int side);
 
-// What a copy takes from a side's fighter (J1): its actor, its MasterMesh and that mesh's asset, and the costume parts
-// whose pose follows the MasterMesh (leader pose), with their assets. Parts with a pose of their own (a braid,
-// glasses that fall), rigid pieces and held items are not in it yet.
+// What a copy takes from a side's fighter (J1): its actor, its MasterMesh and that mesh's asset, the costume parts
+// whose pose follows the MasterMesh (leader pose) and the rigid pieces (static meshes: glasses, a sword on the back),
+// with their assets. Parts with a pose of their own (a braid, glasses that fall) and held items are not in it yet.
 struct Look {
     struct Part {
         uintptr_t component = 0, asset = 0;
     };
     uintptr_t actor = 0, body = 0, bodyAsset = 0;
-    std::vector<Part> parts;
+    std::vector<Part> parts, rigid;
 };
 // Any thread: the side's Look as ScanComponents last saw it; false if not known yet.
 bool LookOf(int side, Look& out);

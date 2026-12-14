@@ -32,14 +32,18 @@ constexpr uint8_t kSnapToTarget = 2;      // EAttachmentRule::SnapToTarget
 constexpr uint64_t kNoSocket = 0;         // FName NAME_None
 constexpr int kPerSide = 3;               // copies per side, used in turn
 constexpr size_t kMaxParts = 8;           // costume parts per copy (seen in game: 4 to 5 follow the body)
+constexpr size_t kMaxRigid = 4;           // rigid pieces per copy (seen in game: 2 to 3: glasses, accessories)
+constexpr int32_t kMaxCustomData = 256;   // floats of one component's custom data: more is not plausible
 constexpr uint32_t kTapGap = 10;          // frames between two copies of one side
 constexpr int kMaxHosts = 3;              // hosts spawned in one match before giving up
 
 // A game function: found once by the watch thread with its empty parameters, which the game thread copies per call.
+// An optional one may be missing (func 0): what it does is then skipped.
 struct Fn {
     const char* path;
     uintptr_t func = 0;
     ue::Parms proto{{}, 0};
+    bool optional = false;
     const char* Name() const { return strrchr(path, ':') + 1; }
 };
 Fn g_spawn{"/Script/Engine.GameplayStatics:BeginDeferredActorSpawnFromClass"};
@@ -57,15 +61,21 @@ Fn g_collision{"/Script/Engine.PrimitiveComponent:SetCollisionEnabled"};
 Fn g_numMaterials{"/Script/Engine.PrimitiveComponent:GetNumMaterials"};
 Fn g_getMaterial{"/Script/Engine.PrimitiveComponent:GetMaterial"};
 Fn g_setMaterial{"/Script/Engine.PrimitiveComponent:SetMaterial"};
-Fn* const kFns[] = {&g_spawn,      &g_finish,    &g_addComponent, &g_copyPose,    &g_setAsset,
-                    &g_setLeader,  &g_getWorld,  &g_setWorld,     &g_attach,      &g_setVisibility,
-                    &g_castShadow, &g_collision, &g_numMaterials, &g_getMaterial, &g_setMaterial};
+Fn g_setCustomData{"/Script/Engine.PrimitiveComponent:SetCustomPrimitiveDataFloat"};
+Fn g_setDefaultCustomData{.path = "/Script/Engine.PrimitiveComponent:SetDefaultCustomPrimitiveDataFloat",
+                          .optional = true};
+Fn g_setStaticMesh{"/Script/Engine.StaticMeshComponent:SetStaticMesh"};
+Fn* const kFns[] = {
+    &g_spawn,        &g_finish,      &g_addComponent, &g_copyPose,      &g_setAsset,      &g_setLeader,
+    &g_getWorld,     &g_setWorld,    &g_attach,       &g_setVisibility, &g_castShadow,    &g_collision,
+    &g_numMaterials, &g_getMaterial, &g_setMaterial,  &g_setCustomData, &g_setStaticMesh, &g_setDefaultCustomData};
 
 // Written by Init before g_ready; read by the game thread after it.
-uintptr_t g_statics, g_actorClass, g_sceneClass, g_poseableClass;
-int g_overridesOffset = -1,
-    g_customDataOffset = -1;       // MeshComponent.OverrideMaterials, PrimitiveComponent.CustomPrimitiveData
-constexpr int32_t kMaxSlots = 64;  // material slots of one mesh: more is not plausible
+uintptr_t g_statics, g_actorClass, g_sceneClass, g_poseableClass, g_staticMeshClass;
+int g_overridesOffset = -1;           // MeshComponent.OverrideMaterials (for the log)
+int g_customDataOffset = -1;          // PrimitiveComponent.CustomPrimitiveData: the defaults
+int g_customDataInternalOffset = -1;  // PrimitiveComponent.CustomPrimitiveDataInternal: the values in use
+constexpr int32_t kMaxSlots = 64;     // material slots of one mesh: more is not plausible
 std::atomic<bool> g_ready{false};
 std::atomic<uint32_t> g_match{0};    // +1 at each match start
 std::atomic<bool> g_running{false};  // from a match start to leaving the match
@@ -73,8 +83,8 @@ std::atomic<uint64_t> g_shown{0}, g_failures{0};
 
 // ---- game thread only -------------------------------------------------------------------------------------------
 struct Copy {
-    uintptr_t body = 0, parts[kMaxParts] = {};
-    uintptr_t bodyAsset = 0, partAssets[kMaxParts] = {};
+    uintptr_t body = 0, parts[kMaxParts] = {}, rigid[kMaxRigid] = {};
+    uintptr_t bodyAsset = 0, partAssets[kMaxParts] = {}, rigidAssets[kMaxRigid] = {};
     uint32_t hideAt = 0;  // the side's frame count at which it is hidden; 0: hidden
 };
 struct Side {
@@ -214,30 +224,68 @@ bool SpawnHost() {
                 part = AddComponent(g_poseableClass, true);
                 if (!part || !Quiet(part) || !Attach(part, c.body) || !Follow(part, c.body)) return false;
             }
+            for (uintptr_t& piece : c.rigid) {
+                piece = AddComponent(g_staticMeshClass, true);
+                if (!piece || !Quiet(piece) || !Attach(piece, c.body)) return false;
+            }
         }
-    Log("GHOST_HOST %s = %#llx: %d copies per side, each a body and %zu part slots, hidden", ue::ObjName(actor).c_str(),
-        U(actor), kPerSide, kMaxParts);
+    Log("GHOST_HOST %s = %#llx: %d copies per side, each a body, %zu part slots and %zu rigid piece slots, hidden",
+        ue::ObjName(actor).c_str(), U(actor), kPerSide, kMaxParts, kMaxRigid);
     return true;
 }
 
-// " overrides=2 custom_data=0": what a component has besides its mesh's own materials (the customisation's colours
-// come from one of them). -1: this engine has no such property.
-std::string Extras(uintptr_t source) {
-    const int32_t overrides = g_overridesOffset > 0 ? RdOr<int32_t>(source + g_overridesOffset + 8, -1) : -1;
-    const int32_t data = g_customDataOffset > 0 ? RdOr<int32_t>(source + g_customDataOffset + 8, -1) : -1;
-    char b[64];
-    snprintf(b, sizeof b, " overrides=%d custom_data=%d", overrides, data);  // TArray: pointer, then Num
-    return b;
+// The data a material can read per component (CustomPrimitiveData; in game every slot is a MaterialInstanceDynamic,
+// yet the copies sharing them showed the meshes' own colours: the colours are here). The values in use and the
+// defaults, float by float. With `seen`, how many and the first ones, for the log.
+bool CopyCustomData(uintptr_t copy, uintptr_t source, std::string* seen) {
+    struct Kind {
+        int offset;
+        const Fn* fn;
+        const char* name;
+    };
+    const Kind kinds[] = {{g_customDataInternalOffset, &g_setCustomData, "custom_data"},
+                          {g_customDataOffset, &g_setDefaultCustomData, "defaults"}};
+    for (const Kind& k : kinds) {
+        if (k.offset <= 0 || !k.fn->func) {
+            if (seen) *seen += std::string(" ") + k.name + "=?";
+            continue;
+        }
+        const uintptr_t data = RdOr<uintptr_t>(source + k.offset, 0);  // TArray<float>: pointer, then Num
+        const int32_t num = RdOr<int32_t>(source + k.offset + 8, -1);
+        float values[kMaxCustomData];
+        const bool readable = num > 0 && num <= kMaxCustomData && Plausible(data) &&
+                              SafeCopy(values, data, static_cast<size_t>(num) * sizeof(float));
+        if (seen) {
+            *seen += std::string(" ") + k.name + "=" + std::to_string(num);
+            for (int32_t i = 0; readable && i < num && i < 8; ++i) {
+                char v[24];
+                snprintf(v, sizeof v, "%s%.3g", i ? " " : " (", values[i]);
+                *seen += v;
+            }
+            if (readable) *seen += num > 8 ? " ...)" : ")";
+        }
+        for (int32_t i = 0; readable && i < num; ++i) {
+            ue::Parms p = k.fn->proto;
+            p.Set("DataIndex", i, "IntProperty");
+            p.Set("Value", values[i], "FloatProperty");
+            if (!Run(*k.fn, copy, p)) return false;
+        }
+    }
+    return true;
 }
 
-// The copy gets the material the source shows in each slot: the customisation's colours, not the mesh's own. With
-// `seen`, what was copied for the log: "3 slot(s) [MaterialInstanceDynamic, ...]".
+// The copy gets what the source shows in each material slot, then its custom data: the customisation's colours, not
+// the mesh's own. With `seen`, what was copied for the log: "3 slot(s) overrides=3 [MaterialInstanceDynamic, ...]
+// custom_data=12 (...) defaults=0".
 bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
     ue::Parms n = g_numMaterials.proto;
     if (!Run(g_numMaterials, source, n)) return false;
     int32_t count = 0;
     if (!n.Get("ReturnValue", count) || count < 0 || count > kMaxSlots) return Fail(g_numMaterials.Name(), "no count");
-    if (seen) *seen += " " + std::to_string(count) + " slot(s)" + Extras(source) + " [";
+    if (seen) {
+        const int32_t overrides = g_overridesOffset > 0 ? RdOr<int32_t>(source + g_overridesOffset + 8, -1) : -1;
+        *seen += " " + std::to_string(count) + " slot(s) overrides=" + std::to_string(overrides) + " [";
+    }
     for (int32_t i = 0; i < count; ++i) {
         ue::Parms get = g_getMaterial.proto;
         get.Set("ElementIndex", i, "IntProperty");
@@ -252,7 +300,7 @@ bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
         if (!Run(g_setMaterial, copy, set)) return false;
     }
     if (seen) *seen += "]";
-    return true;
+    return CopyCustomData(copy, source, seen);
 }
 
 // A copy of side s's fighter as it stands now: its meshes, their materials, its pose, where it is.
@@ -281,6 +329,12 @@ void Show(int s) {
     if (changed)
         for (size_t i = 0; i < kMaxParts; ++i)
             if (c.partAssets[i] && !Follow(c.parts[i], c.body)) return;
+    for (size_t i = 0; i < kMaxRigid; ++i) {
+        const uintptr_t want = i < look.rigid.size() ? look.rigid[i].asset : 0;
+        if (c.rigidAssets[i] == want) continue;
+        if (!Run1(g_setStaticMesh, c.rigid[i], "NewMesh", want)) return;
+        c.rigidAssets[i] = want;
+    }
     // The materials at every copy: the game may set them after the match starts. The first copy of a side in a match
     // writes what it copied (GHOST_MATERIALS).
     std::string seen;
@@ -292,20 +346,34 @@ void Show(int s) {
         if (!ue::IsLiveObject(look.parts[i].component)) continue;
         if (!CopyMaterials(c.parts[i], look.parts[i].component, log)) return;
     }
+    for (size_t i = 0; i < kMaxRigid && i < look.rigid.size(); ++i) {
+        if (log) seen += "; " + ue::ObjName(look.rigid[i].component);
+        if (!ue::IsLiveObject(look.rigid[i].component)) continue;
+        if (!CopyMaterials(c.rigid[i], look.rigid[i].component, log)) return;
+    }
     if (log) {
         side.materialsLogged = true;
         Log("GHOST_MATERIALS P%d %s", s + 1, seen.c_str());
     }
+    // The pose and the place: the body where the MasterMesh is, each rigid piece where its original is (they hang
+    // from sockets of the fighter, not from the copy's bones).
     Transform where{};
     if (!Run1(g_copyPose, c.body, "InComponentToCopy", look.body) || !WorldOf(look.body, where) ||
-        !PlaceAt(c.body, where) || !SetVisible(c.body, true))
+        !PlaceAt(c.body, where))
         return;
+    for (size_t i = 0; i < kMaxRigid && i < look.rigid.size(); ++i) {
+        if (!ue::IsLiveObject(look.rigid[i].component)) continue;
+        Transform at{};
+        if (!WorldOf(look.rigid[i].component, at) || !PlaceAt(c.rigid[i], at)) return;
+    }
+    if (!SetVisible(c.body, true)) return;
     const int frames = settings::Current().ghostFrames;
     c.hideAt = side.frames + static_cast<uint32_t>(frames > 0 ? frames : 1);
     ++g_shown;
-    Log("GHOST P%d copy %d shown for %d frames: body and %zu part(s)%s", s + 1, n + 1, frames,
-        look.parts.size() < kMaxParts ? look.parts.size() : kMaxParts,
-        look.parts.size() > kMaxParts ? " (more parts than slots)" : "");
+    const size_t parts = look.parts.size() < kMaxParts ? look.parts.size() : kMaxParts;
+    const size_t rigid = look.rigid.size() < kMaxRigid ? look.rigid.size() : kMaxRigid;
+    Log("GHOST P%d copy %d shown for %d frames: body, %zu part(s), %zu rigid piece(s)%s", s + 1, n + 1, frames, parts,
+        rigid, look.parts.size() > kMaxParts || look.rigid.size() > kMaxRigid ? " (more than the slots)" : "");
 }
 
 }  // namespace
@@ -313,13 +381,14 @@ void Show(int s) {
 bool Init(std::string& report) {
     std::vector<std::string> paths = {
         "/Script/Engine.Default__GameplayStatics", "/Script/Engine.Actor",         "/Script/Engine.SceneComponent",
-        "/Script/Engine.PoseableMeshComponent",    "/Script/Engine.MeshComponent", "/Script/Engine.PrimitiveComponent"};
-    constexpr size_t kFirstFn = 6;  // the functions follow the classes in `paths`
+        "/Script/Engine.PoseableMeshComponent",    "/Script/Engine.MeshComponent", "/Script/Engine.PrimitiveComponent",
+        "/Script/Engine.StaticMeshComponent"};
+    constexpr size_t kFirstFn = 7;  // the functions follow the classes in `paths`
     for (const Fn* fn : kFns) paths.emplace_back(fn->path);
     const std::vector<uintptr_t> found = ue::FindObjects(paths);
-    std::string missing;
+    std::string missing, skipped;
     for (size_t i = 0; i < paths.size(); ++i)
-        if (!found[i]) missing += " " + paths[i];
+        if (!found[i]) (i >= kFirstFn && kFns[i - kFirstFn]->optional ? skipped : missing) += " " + paths[i];
     if (!missing.empty()) {
         report = "missing:" + missing;
         return false;
@@ -328,15 +397,19 @@ bool Init(std::string& report) {
     g_actorClass = found[1];
     g_sceneClass = found[2];
     g_poseableClass = found[3];
-    g_overridesOffset = ue::ParamOffset(found[4], "OverrideMaterials");     // only for the log
-    g_customDataOffset = ue::ParamOffset(found[5], "CustomPrimitiveData");  // only for the log
+    g_staticMeshClass = found[6];
+    g_overridesOffset = ue::ParamOffset(found[4], "OverrideMaterials");  // only for the log
+    g_customDataOffset = ue::ParamOffset(found[5], "CustomPrimitiveData");
+    g_customDataInternalOffset = ue::ParamOffset(found[5], "CustomPrimitiveDataInternal");
     for (size_t i = 0; i < std::size(kFns); ++i) {
         kFns[i]->func = found[kFirstFn + i];
         kFns[i]->proto = ue::Parms::For(found[kFirstFn + i]);
     }
-    char b[160];
-    snprintf(b, sizeof b, "%zu functions, %d copies per side | for the log: override materials %#x, custom data %#x",
-             std::size(kFns), kPerSide, g_overridesOffset, g_customDataOffset);
+    char b[256];
+    snprintf(b, sizeof b,
+             "%zu functions, %d copies per side | override materials %#x, custom data in use %#x, defaults %#x%s%s",
+             std::size(kFns), kPerSide, g_overridesOffset, g_customDataInternalOffset, g_customDataOffset,
+             skipped.empty() ? "" : " | without (optional):", skipped.c_str());
     report = b;
     g_ready.store(true, std::memory_order_release);
     return true;
