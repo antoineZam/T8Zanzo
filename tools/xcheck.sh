@@ -1,8 +1,8 @@
 #!/bin/bash
 # Checks without Visual Studio (Linux, e.g. a cloud session or CI): builds Zanzo.asi and the tests of tests/tests.txt
-# with clang for x86_64-w64-mingw32, warnings as errors, then runs the analysers that are installed: clang-tidy
-# (.clang-tidy), ruff (ruff.toml) and mypy --strict on the Python tools, shellcheck on the scripts. It is a check, not
-# the release build (build.bat, MSVC), and the Windows tests are not run here.
+# with clang for x86_64-w64-mingw32, warnings as errors, then runs the checks that are installed: clang-format
+# (.clang-format), clang-tidy (.clang-tidy), ruff (ruff.toml) and mypy --strict on the Python tools, shellcheck on
+# the scripts. It is a check, not the release build (build.bat, MSVC), and the Windows tests are not run here.
 # Needs clang, lld and mingw-w64 (apt install clang lld mingw-w64; clang-tidy shellcheck; pip install ruff mypy).
 # Usage: tools/xcheck.sh [output dir, default /tmp/zanzo-xcheck]
 set -euo pipefail
@@ -30,6 +30,10 @@ done < tests/tests.txt
 echo "compiled: ${built[*]}"
 
 ran=()  # a finding stops the script (set -e)
+if command -v clang-format > /dev/null; then
+    clang-format --dry-run --Werror src/*.cpp src/*.h tests/*.cpp
+    ran+=(clang-format)
+fi
 if command -v clang-tidy > /dev/null; then
     clang-tidy --quiet src/*.cpp tests/*.cpp -- "${target[@]}"
     ran+=(clang-tidy)
