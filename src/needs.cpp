@@ -1,5 +1,6 @@
 #include "needs.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -105,43 +106,47 @@ std::string Describe(uintptr_t fn) {
 
 bool LogInventory(std::string& summary) {
     const std::vector<Need>& all = All();
+    std::vector<Split> split;
     std::vector<std::string> paths;
-    for (const Need& n : all) paths.push_back(SplitPath(n.path).object);
-    std::vector<uintptr_t> objs = ue::FindObjects(paths);
+    split.reserve(all.size());
+    paths.reserve(all.size());
+    for (const Need& n : all) {
+        split.push_back(SplitPath(n.path));
+        paths.push_back(split.back().object);
+    }
+    const std::vector<uintptr_t> objs = ue::FindObjects(paths);
+    // A class or a function is there when its object is; a property, when its class declares it (its offset).
+    std::vector<int> offset(all.size(), -1);
     std::vector<bool> found(all.size());
     for (size_t i = 0; i < all.size(); ++i) {
-        Split s = SplitPath(all[i].path);
-        found[i] = objs[i] && (s.property.empty() || ue::ParamOffset(objs[i], s.property.c_str()) >= 0);
+        if (objs[i] && !split[i].property.empty()) offset[i] = ue::ParamOffset(objs[i], split[i].property.c_str());
+        found[i] = objs[i] && (split[i].property.empty() || offset[i] >= 0);
     }
-    auto foundPath = [&](const char* path) {
-        for (size_t j = 0; j < all.size(); ++j)
-            if (strcmp(all[j].path, path) == 0) return static_cast<bool>(found[j]);
-        return false;
+    auto there = [&](const char* path) {
+        auto it = std::find_if(all.begin(), all.end(), [&](const Need& n) { return strcmp(n.path, path) == 0; });
+        return it != all.end() && found[static_cast<size_t>(it - all.begin())];
     };
-    int ok = 0;
+    size_t ok = 0;
     bool usable = true;
     std::string missing;
     for (size_t i = 0; i < all.size(); ++i) {
         const Need& n = all[i];
-        Split s = SplitPath(n.path);
         std::string detail;
         if (found[i]) {
             ++ok;
-            if (!s.property.empty())
-                detail = " at " + std::to_string(ue::ParamOffset(objs[i], s.property.c_str()));
-            else if (s.object.find(':') != std::string::npos)
-                detail = Describe(objs[i]);
+            if (!split[i].property.empty()) detail = " at " + std::to_string(offset[i]);
+            else if (split[i].object.find(':') != std::string::npos) detail = Describe(objs[i]);
         } else {
-            bool altOk = n.alt && foundPath(n.alt);
-            if (!n.optional && !altOk) usable = false;
+            bool altOk = n.alt && there(n.alt);
+            usable = usable && (n.optional || altOk);
             missing += std::string(missing.empty() ? " " : ", ") + n.path;
-            detail = n.alt ? std::string(" -> alternative ") + n.alt + (altOk ? " there" : " MISSING too")
-                           : (n.optional ? " (optional)" : " (REQUIRED)");
+            if (n.alt) detail = std::string(" -> alternative ") + n.alt + (altOk ? " there" : " MISSING too");
+            else detail = n.optional ? " (optional)" : " (REQUIRED)";
         }
         Log("UNREAL %-7s %s %s%s | %s", found[i] ? "ok" : "MISSING", n.milestone, n.path, detail.c_str(), n.use);
     }
     char b[120];
-    snprintf(b, sizeof b, "%d/%zu found, %s", ok, all.size(),
+    snprintf(b, sizeof b, "%zu/%zu found, %s", ok, all.size(),
              usable ? "every required one or its alternative there" : "A REQUIRED ONE IS MISSING");
     summary = b + (missing.empty() ? std::string() : " | missing:" + missing);
     return usable;
