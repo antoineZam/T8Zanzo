@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Look in the TEKKEN 8 exe on disk for the Unreal names Zanzo needs (the list in src/needs.cpp).
 
-Nothing runs: the exe is only read. The engine's generated registration code keeps a reflected class's name as
-UTF-16 text and a function's or a property's name as UTF-8 text, each between zero bytes. The exe is read once into
-the sets of such whole names; a needed name missing from both is then looked for inside longer strings, and reported
-as such (it is probably not there). The running game has the last word: Zanzo.log lists the same names, found by
-reflection (UNREAL lines).
+Nothing runs: the exe is only read. The engine's generated registration code keeps a reflected class's C++ name as
+UTF-16 text (UPoseableMeshComponent, AActor: the engine drops that first letter when it registers the class), and a
+function's or a property's name as UTF-8 text, each between zero bytes. The exe is read once into the sets of such
+whole names; a needed name missing from both is then looked for inside longer strings, and reported as such (it is
+probably not there). The running game has the last word: Zanzo.log lists the same names, found by reflection (UNREAL
+lines).
 
 Usage: python tools/check_names.py [path to Polaris-Win64-Shipping.exe]
 Standard library only (Python 3.8 or later). Exit code: 0 every required name (or its alternative) found,
@@ -37,6 +38,8 @@ BUILD = re.compile(r'\{\s*(0x[0-9a-fA-F]+)\s*,\s*(0x[0-9a-fA-F]+)\s*,\s*"([^"]+)
 UTF8_NAME = re.compile(rb"(?<=\x00)[A-Za-z_][A-Za-z0-9_]{0,127}(?=\x00)")
 UTF16_NAME = re.compile(rb"(?<=\x00\x00)[A-Za-z_]\x00(?:[A-Za-z0-9_]\x00){0,127}(?=\x00\x00)")
 WHOLE = ("utf-8", "utf-16")
+# A reflected class's C++ name: its Unreal name after U (an object) or A (an actor).
+CLASS_PREFIXES = ("U", "A")
 
 
 @dataclass(frozen=True)
@@ -57,8 +60,13 @@ class Need:
 
     @property
     def name(self) -> str:
-        """The name the exe holds: the part after the last '.', ':' or '@'."""
+        """The Unreal name: the part after the last '.', ':' or '@'."""
         return re.split(r"[.:@]", self.path)[-1]
+
+    @property
+    def exe_names(self) -> tuple[str, ...]:
+        """The names the exe may hold for it: a class's possible C++ names, a function's or a property's own."""
+        return tuple(p + self.name for p in CLASS_PREFIXES) if self.kind == "class" else (self.name,)
 
 
 @dataclass(frozen=True)
@@ -69,14 +77,22 @@ class Names:
     utf16: frozenset[str]
     data: mmap.mmap
 
-    def find(self, name: str) -> str:
-        """'utf-8' / 'utf-16' when the name is there whole, 'inside' if only within a longer string, else ''."""
-        if name in self.utf8:
-            return "utf-8"
-        if name in self.utf16:
-            return "utf-16"
-        inside = self.data.find(name.encode("ascii")) >= 0 or self.data.find(name.encode("utf-16-le")) >= 0
-        return "inside" if inside else ""
+    def find(self, need: Need) -> tuple[str, str]:
+        """Return how the need is in the exe, and under which name.
+
+        'utf-8' / 'utf-16' and the name when one of its names is there whole, 'inside' if only within a longer string,
+        else ''.
+        """
+        for name in need.exe_names:
+            if name in self.utf8:
+                return "utf-8", name
+            if name in self.utf16:
+                return "utf-16", name
+        inside = any(
+            self.data.find(name.encode("ascii")) >= 0 or self.data.find(name.encode("utf-16-le")) >= 0
+            for name in need.exe_names
+        )
+        return ("inside" if inside else ""), ""
 
 
 def read_needs(path: Path) -> list[Need]:
@@ -114,14 +130,14 @@ def pe_build(data: mmap.mmap, builds: dict[tuple[int, int], str]) -> str:
 
 def report(needs: list[Need], names: Names) -> bool:
     """Print one line per need and the count; True when every required need, or its alternative, is there."""
-    found = {n.path: names.find(n.name) for n in needs}
+    found = {n.path: names.find(n) for n in needs}
     usable = True
     for n in needs:
-        how = found[n.path]
+        how, as_name = found[n.path]
         if how in WHOLE:
-            state, note = "ok", f"{n.kind}, {how}"
+            state, note = "ok", f"{n.kind}, {how}" + (f", as {as_name}" if as_name != n.name else "")
         else:
-            alt_ok = n.alt is not None and found.get(n.alt) in WHOLE
+            alt_ok = n.alt is not None and found.get(n.alt, ("", ""))[0] in WHOLE
             usable = usable and (n.optional or alt_ok)
             state = "MISSING"
             note = n.kind + (", only inside a longer name" if how == "inside" else "")
@@ -130,7 +146,7 @@ def report(needs: list[Need], names: Names) -> bool:
             else:
                 note += " (optional)" if n.optional else " (REQUIRED)"
         print(f"{state:8} {n.milestone} {n.path}  [{note}]  {n.use}")
-    count = sum(how in WHOLE for how in found.values())
+    count = sum(how in WHOLE for how, _ in found.values())
     verdict = "every required name or its alternative is there" if usable else "A REQUIRED NAME IS MISSING"
     print(f"\n{count}/{len(needs)} found; {verdict}")
     return usable
