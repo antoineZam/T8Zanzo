@@ -60,22 +60,12 @@ bool IsCode(uintptr_t a) {
            (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
 }
 
-std::string FileName(HMODULE m) {
-    wchar_t p[MAX_PATH] = {};
-    if (!m || !GetModuleFileNameW(m, p, MAX_PATH)) return "?";
-    std::wstring w(p);
-    w = w.substr(w.find_last_of(L"\\/") + 1);
-    std::string s;
-    for (wchar_t c : w) s.push_back(c < 128 ? static_cast<char>(c) : '?');
-    return s;
-}
-
 // "Some.asi+0x1a2b0": where a code address is.
 std::string Where(uintptr_t a) {
     HMODULE m = ModuleAt(a);
     char b[40];
     snprintf(b, sizeof b, "+%#llx", static_cast<unsigned long long>(m ? a - reinterpret_cast<uintptr_t>(m) : a));
-    return FileName(m) + b;
+    return (m ? ModuleName(m) : std::string("?")) + b;
 }
 
 }  // namespace
@@ -144,7 +134,7 @@ std::string SlotModule(const Module& exe, uintptr_t vtable, int slot) {
     if (!Rd(vtable + slot * 8, current)) return "?";
     if (exe.InSection(current, ".text")) return "";
     HMODULE m = ModuleAt(current);
-    return m ? FileName(m) : "?";
+    return m ? ModuleName(m) : "?";
 }
 
 std::string Lost() {

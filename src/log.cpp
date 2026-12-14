@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <mutex>
 
+#include "mem.h"
+
 namespace zanzo {
 
 static std::mutex g_mu;
@@ -18,9 +20,7 @@ const std::wstring& ModDir() { return g_dir; }
 const std::wstring& ModStem() { return g_stem; }
 
 void LogInit(HMODULE self) {
-    wchar_t path[MAX_PATH] = {};
-    GetModuleFileNameW(self, path, MAX_PATH);
-    std::wstring p(path);
+    std::wstring p = ModulePath(self);
     size_t slash = p.find_last_of(L"\\/");
     g_dir = p.substr(0, slash + 1);
     g_stem = p.substr(slash + 1);

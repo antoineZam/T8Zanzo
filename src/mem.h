@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace zanzo {
@@ -26,6 +27,12 @@ struct Module {
 };
 
 bool LoadModule(void* hmodule, Module& out);
+// The full path of a loaded module (nullptr: the exe), whatever its length; "" if unknown.
+std::wstring ModulePath(void* hmodule);
+// The file name of a loaded module ("Zanzo.asi"), as log text; "?" if unknown.
+std::string ModuleName(void* hmodule);
+// Text for the log: ASCII kept, any other character shown as '?'.
+std::string Ascii(std::wstring_view text);
 
 // Memory reads that never crash: false if any byte cannot be read.
 bool SafeCopy(void* dst, uintptr_t src, size_t n);

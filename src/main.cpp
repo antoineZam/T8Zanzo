@@ -29,24 +29,15 @@ Module g_exe;
 uintptr_t g_rootStorage;
 const game::Offsets g_off{};
 
-std::string Narrow(const std::wstring& w) {
-    std::string s;
-    for (wchar_t c : w) s.push_back(c < 128 ? static_cast<char>(c) : '?');
-    return s;
-}
-
 unsigned long long Rva(uintptr_t a) { return g_exe.Contains(a) ? a - g_exe.base : 0; }
 unsigned long long U(uintptr_t a) { return static_cast<unsigned long long>(a); }
 
-std::string ModulePath(HMODULE m) {
-    wchar_t p[MAX_PATH] = {};
-    GetModuleFileNameW(m, p, MAX_PATH);
-    return Narrow(p);
-}
+// A loaded module's full path, as log text.
+std::string PathText(HMODULE m) { return Ascii(ModulePath(m)); }
 
 std::string FileVersion(HMODULE m) {
-    wchar_t p[MAX_PATH] = {};
-    GetModuleFileNameW(m, p, MAX_PATH);
+    std::wstring path = ModulePath(m);
+    const wchar_t* p = path.c_str();
     DWORD dummy, size = GetFileVersionInfoSizeW(p, &dummy);
     std::vector<char> buf(size ? size : 1);
     VS_FIXEDFILEINFO* fi = nullptr;
@@ -61,14 +52,14 @@ std::string FileVersion(HMODULE m) {
 }
 
 void LogGameAndLoaders() {
-    Log("GAME exe=%s pid=%lu base=%#llx image_size=%#llx stamp=%#x build=%s", ModulePath(nullptr).c_str(),
+    Log("GAME exe=%s pid=%lu base=%#llx image_size=%#llx stamp=%#x build=%s", PathText(nullptr).c_str(),
         GetCurrentProcessId(), U(g_exe.base), U(g_exe.size), g_exe.stamp,
         *game::BuildName(g_exe) ? game::BuildName(g_exe) : "unknown (not one this version was made on)");
     if (HMODULE loader = GetModuleHandleW(L"dinput8.dll"))
-        Log("ASI_LOADER %s version %s", ModulePath(loader).c_str(), FileVersion(loader).c_str());
+        Log("ASI_LOADER %s version %s", PathText(loader).c_str(), FileVersion(loader).c_str());
     else
         Log("ASI_LOADER dinput8.dll not loaded (this .asi was loaded by something else)");
-    Log("SELF %s", ModulePath(g_self).c_str());
+    Log("SELF %s", PathText(g_self).c_str());
 }
 
 // Safe mode: on a TEKKEN build this version was not made on, no call to the game until the player data looks right.
@@ -81,22 +72,21 @@ HMODULE g_mishimaSparks = nullptr;
 void FindOtherMods() {
     g_mishimaSparks = GetModuleHandleW(L"MishimaSparks.asi");
     if (g_mishimaSparks)
-        Log("MISHIMASPARKS loaded too (%s, version %s): Zanzo's hook goes in front of its own", ModulePath(g_mishimaSparks).c_str(),
+        Log("MISHIMASPARKS loaded too (%s, version %s): Zanzo's hook goes in front of its own", PathText(g_mishimaSparks).c_str(),
             FileVersion(g_mishimaSparks).c_str());
     else
         Log("MISHIMASPARKS not loaded");
     HMODULE t8 = GetModuleHandleW(L"T8Mods.asi");
     if (!t8) {  // T8VFX also installs T8Mods as dsound.dll next to the game exe, with T8Mods.ini beside it
         HMODULE ds = GetModuleHandleW(L"dsound.dll");
-        wchar_t p[MAX_PATH] = {};
-        if (ds && GetModuleFileNameW(ds, p, MAX_PATH)) {
-            std::wstring dir(p);
+        std::wstring dir = ds ? ModulePath(ds) : std::wstring();
+        if (!dir.empty()) {
             dir.resize(dir.find_last_of(L"\\/") + 1);
             if (GetFileAttributesW((dir + L"T8Mods.ini").c_str()) != INVALID_FILE_ATTRIBUTES) t8 = ds;
         }
     }
     if (t8)
-        Log("T8MODS loaded too (%s)", ModulePath(t8).c_str());
+        Log("T8MODS loaded too (%s)", PathText(t8).c_str());
     else
         Log("T8MODS not loaded");
 }

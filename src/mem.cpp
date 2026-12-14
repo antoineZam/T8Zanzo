@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstring>
 
 namespace zanzo {
@@ -37,6 +38,31 @@ bool LoadModule(void* hmodule, Module& out) {
         out.sections.push_back({name, base + va, vsize});
     }
     return true;
+}
+
+std::wstring ModulePath(void* hmodule) {
+    std::wstring path(MAX_PATH, L'\0');
+    for (;;) {
+        DWORD n = GetModuleFileNameW(static_cast<HMODULE>(hmodule), path.data(), static_cast<DWORD>(path.size()));
+        if (n == 0) return {};
+        if (n < path.size()) {
+            path.resize(n);
+            return path;
+        }
+        if (path.size() >= 0x8000) return {};  // longer than any Windows path: give up
+        path.resize(path.size() * 2);          // truncated: try a larger buffer
+    }
+}
+
+std::string ModuleName(void* hmodule) {
+    std::wstring path = ModulePath(hmodule);
+    return path.empty() ? "?" : Ascii(std::wstring_view(path).substr(path.find_last_of(L"\\/") + 1));
+}
+
+std::string Ascii(std::wstring_view text) {
+    std::string out(text.size(), '?');
+    std::transform(text.begin(), text.end(), out.begin(), [](wchar_t c) { return c < 128 ? static_cast<char>(c) : '?'; });
+    return out;
 }
 
 bool SafeCopy(void* dst, uintptr_t src, size_t n) {
