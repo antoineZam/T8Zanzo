@@ -37,6 +37,7 @@ class Holder {
     static constexpr uint64_t kHoldMs = 200;
     enum class Seen : uint8_t { Holder, Busy, Taken };
     Seen See(const Identity& id, uint64_t nowMs);
+    uintptr_t Obj() const { return id_.obj; }
 
    private:
     Identity id_;
@@ -45,6 +46,21 @@ class Holder {
 
 // Game thread, on every hooked ProcessEvent: the actor's PlayerNumber gives its side, a Holder per side who holds it.
 void OnActorEvent(uintptr_t actor);
+// Game thread: the actor holding the side, 0 if none yet.
+uintptr_t Holding(int side);
+
+// What a copy takes from a side's fighter (J1): its actor, its MasterMesh and that mesh's asset, and the costume parts
+// whose pose follows the MasterMesh (leader pose), with their assets. Parts with a pose of their own (a braid,
+// glasses that fall), rigid pieces and held items are not in it yet.
+struct Look {
+    struct Part {
+        uintptr_t component = 0, asset = 0;
+    };
+    uintptr_t actor = 0, body = 0, bodyAsset = 0;
+    std::vector<Part> parts;
+};
+// Any thread: the side's Look as ScanComponents last saw it; false if not known yet.
+bool LookOf(int side, Look& out);
 
 // Watch thread: logs the skeletal mesh components of a side's actor (body and costume parts) once it changes, each
 // with its mesh asset, the mesh it takes its pose from and how it is animated, then the meshes of other actors

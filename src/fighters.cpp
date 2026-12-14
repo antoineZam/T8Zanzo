@@ -36,9 +36,10 @@ MeshProps g_props;
 uintptr_t g_staticMeshClass = 0;
 constexpr int kMaxAttachedLogged = 32;
 
-// Game thread writes, watch thread reads.
+// Game thread writes g_side, watch thread g_look; both read.
 std::mutex g_mu;
 Actor g_side[2];
+Look g_look[2];
 // Game thread only.
 Holder g_holder[2];
 std::atomic<bool> g_scanWanted[2];
@@ -82,20 +83,24 @@ uintptr_t HangsFrom(uintptr_t comp, uintptr_t actor) {
 
 std::string NameOrDash(uintptr_t o) { return Plausible(o) ? ue::ObjName(o) : std::string("-"); }
 
+// The mesh a skeletal mesh component takes its pose from (its leader pose component), 0 if none.
+uintptr_t LeaderOf(uintptr_t m) {
+    if (g_props.leader <= 0) return 0;
+    int32_t weak[2] = {};  // TWeakObjectPtr: ObjectIndex, ObjectSerialNumber (0, 0 when null)
+    return SafeCopy(weak, m + g_props.leader, sizeof weak) && weak[0] > 0 && weak[0] < ue::NumObjects() && weak[1] != 0
+               ? ue::ObjectAt(weak[0])
+               : 0;
+}
+
+uintptr_t AssetOf(uintptr_t m) { return g_props.asset > 0 ? RdOr<uintptr_t>(m + g_props.asset, 0) : 0; }
+
 // "MasterMesh asset=SK_... leader=- anim_mode=2 anim_instance=-": what the log says about one mesh component.
 std::string Describe(uintptr_t m, bool skeletal) {
     std::string out = ue::ObjName(m);
     const int assetOffset = skeletal ? g_props.asset : g_props.staticMesh;
     if (assetOffset > 0) out += " asset=" + NameOrDash(RdOr<uintptr_t>(m + assetOffset, 0));
     if (!skeletal) return out;
-    if (g_props.leader > 0) {
-        int32_t weak[2] = {};  // TWeakObjectPtr: ObjectIndex, ObjectSerialNumber (0, 0 when null)
-        uintptr_t leader =
-            SafeCopy(weak, m + g_props.leader, sizeof weak) && weak[0] > 0 && weak[0] < ue::NumObjects() && weak[1] != 0
-                ? ue::ObjectAt(weak[0])
-                : 0;
-        out += " leader=" + NameOrDash(leader);
-    }
+    if (g_props.leader > 0) out += " leader=" + NameOrDash(LeaderOf(m));
     if (g_props.animMode > 0) out += " anim_mode=" + std::to_string(RdOr<uint8_t>(m + g_props.animMode, 255));
     if (g_props.animInstance > 0) {
         uintptr_t instance = RdOr<uintptr_t>(m + g_props.animInstance, 0);
@@ -204,6 +209,18 @@ void ScanComponents() {
         // The body's mesh first: the parts (shoes, face, hair...) share its skeleton, but a costume can hide or swap
         // them.
         std::stable_partition(meshes.begin(), meshes.end(), [](uintptr_t m) { return ue::ObjName(m) == "MasterMesh"; });
+        Look look;  // what a copy takes: the MasterMesh and the parts that follow its pose
+        look.actor = a.obj;
+        if (!meshes.empty() && ue::ObjName(meshes[0]) == "MasterMesh") {
+            look.body = meshes[0];
+            look.bodyAsset = AssetOf(look.body);
+            for (uintptr_t m : meshes)
+                if (m != look.body && LeaderOf(m) == look.body) look.parts.push_back({m, AssetOf(m)});
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_mu);
+            g_look[s] = look;
+        }
         std::string names;
         for (uintptr_t m : meshes) names += " " + ue::ObjName(m);
         Log("COMPONENTS P%d (%s): %zu skeletal meshes:%s; %zu static meshes; %zu meshes of other actors attached",
@@ -223,6 +240,15 @@ void ScanComponents() {
 
 void RescanAll() {
     for (std::atomic<bool>& wanted : g_scanWanted) wanted = true;
+}
+
+uintptr_t Holding(int side) { return side == 0 || side == 1 ? g_holder[side].Obj() : 0; }
+
+bool LookOf(int side, Look& out) {
+    if (side != 0 && side != 1) return false;
+    std::lock_guard<std::mutex> lock(g_mu);
+    out = g_look[side];
+    return out.actor != 0;
 }
 
 }  // namespace zanzo::fighters
