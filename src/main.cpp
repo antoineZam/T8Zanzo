@@ -156,7 +156,8 @@ void JudgePlayerData() {
 }
 
 void WatchMatches() {
-    bool inMatch = false, active = false, first = true;
+    game::MatchClock clock;
+    bool first = true;
     std::string lost;
     for (;;) {
         JudgePlayerData();
@@ -187,22 +188,26 @@ void WatchMatches() {
         fighters::ScanComponents();
         uintptr_t players[2] = {};
         bool now = game::Players(g_rootStorage, g_off, players);
-        bool running = now && RdOr<uint32_t>(players[0] + g_off.frame, 0) != 0;
-        if (now && !inMatch) Log("MATCH_FOUND root=%#llx (loading)", U(RdOr<uintptr_t>(g_rootStorage, 0)));
-        if (running && !active) {
-            Log("MATCH_RUNNING frame=%u", RdOr<uint32_t>(players[0] + g_off.frame, 0));
-            if (first) FindOtherMods();
-            Sleep(500);  // fighters finish spawning
-            SetupMatch();
-            first = false;
+        uint32_t frame = now ? RdOr<uint32_t>(players[0] + g_off.frame, 0) : 0;
+        switch (clock.See(now, frame)) {
+            case game::MatchClock::Event::Found:
+                Log("MATCH_FOUND root=%#llx (loading) frame=%u", U(RdOr<uintptr_t>(g_rootStorage, 0)), frame);
+                break;
+            case game::MatchClock::Event::Started:
+                Log("MATCH_RUNNING frame=%u", frame);
+                if (first) FindOtherMods();
+                Sleep(500);  // fighters finish spawning
+                SetupMatch();
+                first = false;
+                break;
+            case game::MatchClock::Event::Left:
+                Log("MATCH_LEFT hook_calls=%llu hook_faults=%llu", static_cast<unsigned long long>(hook::Calls()),
+                    static_cast<unsigned long long>(hook::Faults()));
+                g_tracker.LogStatsAndReset();
+                break;
+            case game::MatchClock::Event::None:
+                break;
         }
-        if (!now && inMatch) {
-            Log("MATCH_LEFT hook_calls=%llu hook_faults=%llu", static_cast<unsigned long long>(hook::Calls()),
-                static_cast<unsigned long long>(hook::Faults()));
-            g_tracker.LogStatsAndReset();
-        }
-        inMatch = now;
-        active = running;
         Sleep(100);
     }
 }

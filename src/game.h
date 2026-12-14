@@ -23,4 +23,18 @@ uintptr_t FindRootStorage(const Module& exe, std::string& how);
 // Both players of the current match, or false outside a match (as probe.py's Game.players).
 bool Players(uintptr_t rootStorage, const Offsets& o, uintptr_t out[2]);
 
+// A match's start and end, from what the watch thread sees every 100 ms: the players (there from the loading screen
+// on) and P1's frame counter. The match runs once the counter moves: a counter left over from the screen before is
+// not a start (seen in game: 417 during the loading, then 0, then 1). It stops when the counter is 0 or the players
+// are gone; a pause (the counter stands still) does not stop it.
+class MatchClock {
+   public:
+    enum class Event : uint8_t { None, Found, Started, Left };
+    Event See(bool players, uint32_t frame);
+
+   private:
+    bool present_ = false, running_ = false;
+    uint32_t last_ = 0;  // the counter at the last call with players
+};
+
 }  // namespace zanzo::game

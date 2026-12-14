@@ -70,4 +70,27 @@ bool Players(uintptr_t rootStorage, const Offsets& o, uintptr_t out[2]) {
     return false;
 }
 
+MatchClock::Event MatchClock::See(bool players, uint32_t frame) {
+    if (!players) {
+        bool was = present_;
+        present_ = running_ = false;
+        return was ? Event::Left : Event::None;
+    }
+    if (!present_) {  // a counter seen once cannot be said to move
+        present_ = true;
+        running_ = false;
+        last_ = frame;
+        return Event::Found;
+    }
+    const uint32_t before = last_;
+    last_ = frame;
+    if (frame == 0) {
+        running_ = false;
+        return Event::None;
+    }
+    if (running_ || frame == before) return Event::None;
+    running_ = true;
+    return Event::Started;
+}
+
 }  // namespace zanzo::game
