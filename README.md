@@ -4,10 +4,12 @@ A native mod for TEKKEN 8: when an attack whiffs **because you sidestepped it**,
 (残像, *zanzō*) stays a fraction of a second where the attack was aimed, with a sound. Nothing shows when an attack
 misses for another reason (range, crouching, backdash), and nothing changes in the gameplay.
 
-> **Status: in development, not playable yet.** Milestone J0 is done: the engine layer is in place (the mod loads,
-> finds the engine and the battle, hooks the fighters and logs both sides every frame). J1, in progress: a frozen copy
-> of the fighter on every sidestep tap, with the game's own materials and no evade check yet (`ghosts = 0` in
-> `Zanzo.ini` turns it off).
+> **Status: in development, not playable yet.** J0 is done: the engine layer is in place (the mod loads, finds the
+> engine and the battle, hooks the fighters and logs both sides every frame). J1 works in game: a frozen copy of the
+> fighter (body, costume parts, rigid pieces) appears where it stood on every sidestep tap, with no evade check yet;
+> the customisation's colours and the glasses are still missing on it. J2, in progress: the ghost material. The
+> game's effect materials are not built for animated meshes (drawn grey and opaque); the eye shadow's translucent
+> material is, but it is neither uniform nor fading, so the search goes on (`ghost_material` tries others live).
 
 Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
 (`dinput8.dll`). It does not need T8VFX or T8Mods, and works next to
@@ -18,8 +20,8 @@ Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/Thirtee
 | | Goal | State |
 |---|---|---|
 | J0 | Preparation: engine layer, names of the Unreal functions to call, test moves | done |
-| J1 | Spike: a frozen copy of the fighter on every sidestep (no detection) | in progress |
-| J2 | Ghost material: translucent, tinted, fading | — |
+| J1 | Spike: a frozen copy of the fighter on every sidestep (no detection) | works; colours and glasses missing |
+| J2 | Ghost material: translucent, tinted, fading | in progress: looking for a base material |
 | J3 | Measure the evade (positions, active frames, contact) and prove the rule outside the mod | — |
 | J4 | The real mod: evade detection, afterimages, sound, settings | — |
 | J5 | Test matrix, performance, release | — |
@@ -60,6 +62,19 @@ Game closed: copy `build\Zanzo.asi` into `TEKKEN 8\Polaris\Binaries\Win64` (the 
 says what the mod found and did. Remove `Zanzo.asi` (and its `.ini` / `.log`) to uninstall.
 
 Offline only until it has been tested online. It changes no byte of the game: one entry of a vtable in memory.
+
+`Zanzo.ini` is re-read when saved, so the afterimages can be tuned while playing (Training is the easiest place):
+| Key | Default | |
+|---|---|---|
+| `ghosts` | 1 | the copies on (1) or off (0) |
+| `ghost_frames` | 20 | how long a copy stays, in frames |
+| `ghost_material` | 0 | 0: the ghost material; -1: the fighter's own materials (J1's look); N: the material numbered N in `Zanzo.log` (`MAT_BASE`, `MAT_INSTANCE` lines, numbers valid for one session) |
+| `ghost_red`, `ghost_green`, `ghost_blue` | 0.25, 0.6, 1 | the ghost's colour |
+| `ghost_opacity` | 0.6 | its opacity when it appears |
+| `ghost_fade` | 1 | it fades out over `ghost_frames` |
+
+An `.ini` written by an older build lacks the newer keys: they take their defaults until added (or delete the file to
+get a new one, with every key).
 
 ## Layout
 | Path | |
