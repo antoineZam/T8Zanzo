@@ -1,0 +1,66 @@
+#include "game.h"
+
+#include <cstdio>
+
+namespace ms::game {
+
+namespace {
+
+struct KnownBuild {
+    uint32_t stamp, imageSize;
+    const char* name;
+    uint32_t rootRva;  // where the pattern below finds the root storage in that build (cross-check)
+};
+const KnownBuild kBuilds[] = {
+    {0x6af749a0, 0xa79b000, "26651490 (v3.03.02, 2026-11-20)", 0x9be1ba8},
+};
+
+}  // namespace
+
+const char* BuildName(const Module& exe) {
+    for (const KnownBuild& b : kBuilds)
+        if (b.stamp == exe.stamp && b.imageSize == exe.size) return b.name;
+    return "";
+}
+
+uintptr_t FindRootStorage(const Module& exe, std::string& how) {
+    const Section* text = exe.Find(".text");
+    if (!text) {
+        how = "no .text section";
+        return 0;
+    }
+    // The battle root's constructor stores itself: mov [rip+storage], r14; mov [r14+28h], bl; mov [r14+88h], bx
+    auto hits = Scan(text->start, text->size, "4C 89 35 ?? ?? ?? ?? 41 88 5E 28 66 41 89 9E 88 00 00 00", 4);
+    char buf[160];
+    if (hits.size() != 1) {
+        snprintf(buf, sizeof buf, "pattern found %zu times (1 expected)", hits.size());
+        how = buf;
+        return 0;
+    }
+    uintptr_t storage = RipTarget(hits[0], 3, 7);
+    const char* known = "";
+    for (const KnownBuild& b : kBuilds)
+        if (b.stamp == exe.stamp && b.imageSize == exe.size)
+            known = exe.Rva(storage) == b.rootRva ? ", as expected for this build" : ", NOT where it was in this build";
+    snprintf(buf, sizeof buf, "storage rva %#llx (code at rva %#llx%s)", static_cast<unsigned long long>(exe.Rva(storage)),
+             static_cast<unsigned long long>(exe.Rva(hits[0])), known);
+    how = buf;
+    return storage;
+}
+
+bool Players(uintptr_t rootStorage, const Offsets& o, uintptr_t out[2]) {
+    uintptr_t storage = RdOr<uintptr_t>(rootStorage, 0);
+    for (uintptr_t root : {storage, RdOr<uintptr_t>(storage, 0)}) {
+        if (!Plausible(root)) continue;
+        bool ok = true;
+        for (int side = 0; side < 2 && ok; ++side) {
+            uint32_t move;
+            out[side] = RdOr<uintptr_t>(root + o.playerSlots + side * 8, 0);
+            ok = Plausible(out[side]) && Rd(out[side] + o.move, move) && move < 0x10000;
+        }
+        if (ok) return true;
+    }
+    return false;
+}
+
+}  // namespace ms::game

@@ -1,0 +1,129 @@
+#include "mem.h"
+
+#include <windows.h>
+
+#include <cstring>
+
+namespace ms {
+
+const Section* Module::Find(const char* name) const {
+    for (const Section& s : sections)
+        if (s.name == name) return &s;
+    return nullptr;
+}
+
+bool Module::InSection(uintptr_t a, const char* name) const {
+    const Section* s = Find(name);
+    return s && a >= s->start && a < s->start + s->size;
+}
+
+bool LoadModule(void* hmodule, Module& out) {
+    uintptr_t base = reinterpret_cast<uintptr_t>(hmodule);
+    uint32_t peOff;
+    uint16_t numSections, optSize;
+    uint32_t stamp, imageSize;
+    if (!Rd(base + 0x3C, peOff) || !Rd(base + peOff + 6, numSections) || !Rd(base + peOff + 8, stamp) ||
+        !Rd(base + peOff + 0x14, optSize) || !Rd(base + peOff + 0x18 + 0x38, imageSize))
+        return false;
+    out.base = base;
+    out.size = imageSize;
+    out.stamp = stamp;
+    out.sections.clear();
+    uintptr_t sec = base + peOff + 0x18 + optSize;
+    for (uint16_t i = 0; i < numSections; ++i, sec += 40) {
+        char name[9] = {};
+        uint32_t vsize, va;
+        if (!SafeCopy(name, sec, 8) || !Rd(sec + 8, vsize) || !Rd(sec + 12, va)) return false;
+        out.sections.push_back({name, base + va, vsize});
+    }
+    return true;
+}
+
+bool SafeCopy(void* dst, uintptr_t src, size_t n) {
+    if (!Plausible(src) || !Plausible(src + n)) return false;
+    __try {
+        memcpy(dst, reinterpret_cast<const void*>(src), n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Pattern text -> bytes, -1 for a wildcard (? or ??).
+static std::vector<int> ParsePattern(const char* text) {
+    std::vector<int> out;
+    for (const char* p = text; *p;) {
+        if (*p == ' ') {
+            ++p;
+        } else if (*p == '?') {
+            out.push_back(-1);
+            while (*p == '?') ++p;
+        } else {
+            out.push_back(static_cast<int>(strtoul(p, const_cast<char**>(&p), 16)));
+        }
+    }
+    return out;
+}
+
+// The scan of one readable range; a fault stops it (returns what was found so far).
+static size_t ScanRange(const uint8_t* p, size_t n, const int* pat, size_t plen, uintptr_t* hits, size_t maxHits) {
+    size_t found = 0;
+    if (n < plen) return 0;
+    __try {
+        size_t last = n - plen;
+        for (size_t i = 0; i <= last && found < maxHits; ++i) {
+            if (pat[0] >= 0) {
+                const void* q = memchr(p + i, pat[0], last - i + 1);
+                if (!q) break;
+                i = static_cast<const uint8_t*>(q) - p;
+            }
+            size_t k = 1;
+            while (k < plen && (pat[k] < 0 || p[i + k] == static_cast<uint8_t>(pat[k]))) ++k;
+            if (k == plen) hits[found++] = reinterpret_cast<uintptr_t>(p + i);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return found;
+}
+
+static bool Readable(DWORD protect) {
+    if (protect & (PAGE_GUARD | PAGE_NOACCESS)) return false;
+    return (protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+                       PAGE_EXECUTE_WRITECOPY)) != 0;
+}
+
+std::vector<uintptr_t> Scan(uintptr_t start, size_t size, const char* pattern, size_t maxHits) {
+    std::vector<int> pat = ParsePattern(pattern);
+    std::vector<uintptr_t> hits(maxHits);
+    size_t found = 0;
+    uintptr_t end = start + size;
+    for (uintptr_t a = start; a < end && found < maxHits;) {
+        MEMORY_BASIC_INFORMATION mbi;
+        if (!VirtualQuery(reinterpret_cast<void*>(a), &mbi, sizeof mbi)) break;
+        uintptr_t rend = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+        if (rend > end) rend = end;
+        if (mbi.State == MEM_COMMIT && Readable(mbi.Protect))
+            found += ScanRange(reinterpret_cast<const uint8_t*>(a), rend - a, pat.data(), pat.size(), hits.data() + found,
+                               maxHits - found);
+        a = rend;
+    }
+    hits.resize(found);
+    return hits;
+}
+
+std::vector<std::pair<size_t, uintptr_t>> Qwords(uintptr_t start, size_t size) {
+    std::vector<std::pair<size_t, uintptr_t>> out;
+    uintptr_t chunk[0x40];
+    for (size_t off = 0; off < size; off += sizeof chunk)
+        if (SafeCopy(chunk, start + off, sizeof chunk))
+            for (size_t i = 0; i < 0x40; ++i) out.push_back({off + i * 8, chunk[i]});
+    return out;
+}
+
+uintptr_t RipTarget(uintptr_t instr, int dispOffset, int length) {
+    int32_t disp;
+    if (!Rd(instr + dispOffset, disp)) return 0;
+    return instr + length + disp;
+}
+
+}  // namespace ms
