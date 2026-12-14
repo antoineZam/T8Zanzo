@@ -1,0 +1,37 @@
+# On every push and pull request: the MSVC build and the tests on Windows, the cross check and the analysers on
+# Linux (tools/xcheck.sh). The actions are pinned to a commit, the token can only read.
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: MSVC build and tests
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Build and test (static_scan is skipped, no game here)
+        shell: cmd
+        run: build.bat test
+
+  linux:
+    name: Cross check and analysers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install the tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld clang-tidy clang-format mingw-w64 shellcheck
+          pipx install ruff==0.16.9
+          pipx install mypy==2.3.1
+      - name: Check
+        run: tools/xcheck.sh
