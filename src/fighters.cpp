@@ -16,16 +16,21 @@ namespace zanzo::fighters {
 namespace {
 
 std::atomic<int> g_playerNumberOffset{-1};
-uintptr_t g_meshClass = 0, g_akClass = 0;
+uintptr_t g_meshClass = 0;  // watch thread only
 
-// Game thread writes, any thread reads: g_side, g_comps.
+// Game thread writes, watch thread reads.
 std::mutex g_mu;
 Actor g_side[2];
-Components g_comps[2];
 // Game thread only.
 uintptr_t g_holder[2];
 ULONGLONG g_lastSeen[2];
 std::atomic<bool> g_scanWanted[2];
+
+bool SideActor(int side, Actor& out) {
+    std::lock_guard<std::mutex> lock(g_mu);
+    out = g_side[side];
+    return out.obj != 0;
+}
 
 }  // namespace
 
@@ -34,15 +39,13 @@ bool Init(std::string& report) {
         report = "the FField layout is not known yet (properties cannot be read)";
         return false;
     }
-    std::vector<uintptr_t> f = ue::FindObjects({"/Script/Polaris.PolarisCharacterActor", "/Script/Engine.SkeletalMeshComponent",
-                                                "/Script/AkAudio.AkComponent"});
+    std::vector<uintptr_t> f = ue::FindObjects({"/Script/Polaris.PolarisCharacterActor", "/Script/Engine.SkeletalMeshComponent"});
     g_meshClass = f[1];
-    g_akClass = f[2];
     int off = f[0] ? ue::ParamOffset(f[0], "PlayerNumber") : -1;
     g_playerNumberOffset = off;
-    char b[200];
-    snprintf(b, sizeof b, "PolarisCharacterActor.PlayerNumber at %#x, SkeletalMeshComponent %s, AkComponent %s", off,
-             g_meshClass ? "found" : "MISSING", g_akClass ? "found" : "MISSING");
+    char b[160];
+    snprintf(b, sizeof b, "PolarisCharacterActor.PlayerNumber at %#x, SkeletalMeshComponent %s", off,
+             g_meshClass ? "found" : "MISSING");
     report = b;
     return off > 0 && g_meshClass;
 }
@@ -81,25 +84,17 @@ void OnActorEvent(uintptr_t actor) {
     {
         std::lock_guard<std::mutex> lock(g_mu);
         g_side[side] = a;
-        g_comps[side] = Components{};
     }
     g_scanWanted[side] = true;
     Log("SIDE P%d = %s (%s) = %#llx", side + 1, a.name.c_str(), a.cls.c_str(), static_cast<unsigned long long>(actor));
 }
 
-bool SideActor(int side, Actor& out) {
-    std::lock_guard<std::mutex> lock(g_mu);
-    out = g_side[side];
-    return out.obj != 0;
-}
-
 void ScanComponents() {
+    if (!g_meshClass) return;  // Init not done yet: the scans wait for it
     for (int s = 0; s < 2; ++s) {
-        if (!g_scanWanted[s].exchange(false)) continue;
         Actor a;
-        if (!SideActor(s, a)) continue;
-        Components c;
-        c.actor = a.obj;
+        if (!g_scanWanted[s].exchange(false) || !SideActor(s, a)) continue;
+        std::vector<uintptr_t> meshes;
         int n = ue::NumObjects();
         for (int i = 0; i < n; ++i) {
             uintptr_t o = ue::ObjectAt(i);
@@ -108,29 +103,15 @@ void ScanComponents() {
             uintptr_t outer = RdOr<uintptr_t>(o + ue::kObjOuter, 0);
             for (int k = 0; outer && k < 4 && !mine; ++k, outer = RdOr<uintptr_t>(outer + ue::kObjOuter, 0))
                 mine = outer == a.obj;
-            if (!mine) continue;
-            if (g_meshClass && ue::IsA(o, g_meshClass)) c.meshes.push_back(o);
-            else if (g_akClass && !c.ak && ue::IsA(o, g_akClass)) c.ak = o;
+            if (mine && ue::IsA(o, g_meshClass)) meshes.push_back(o);
         }
-        // The body's mesh first: the parts (shoes, face, hair...) share its skeleton, so they answer for its sockets
-        // too, but a costume can hide or swap them.
-        std::stable_partition(c.meshes.begin(), c.meshes.end(),
-                              [](uintptr_t m) { return ue::ObjName(m) == "MasterMesh"; });
+        // The body's mesh first: the parts (shoes, face, hair...) share its skeleton, but a costume can hide or swap
+        // them.
+        std::stable_partition(meshes.begin(), meshes.end(), [](uintptr_t m) { return ue::ObjName(m) == "MasterMesh"; });
         std::string names;
-        for (uintptr_t m : c.meshes) names += " " + ue::ObjName(m);
-        Log("COMPONENTS P%d (%s): %zu skeletal meshes:%s; AkComponent %s", s + 1, a.name.c_str(), c.meshes.size(),
-            names.c_str(), c.ak ? ue::ObjName(c.ak).c_str() : "none");
-        std::lock_guard<std::mutex> lock(g_mu);
-        if (g_side[s].obj == a.obj) g_comps[s] = c;  // still the same actor
+        for (uintptr_t m : meshes) names += " " + ue::ObjName(m);
+        Log("COMPONENTS P%d (%s): %zu skeletal meshes:%s", s + 1, a.name.c_str(), meshes.size(), names.c_str());
     }
-}
-
-void RescanComponents(int side) { g_scanWanted[side] = true; }
-
-bool SideComponents(int side, Components& out) {
-    std::lock_guard<std::mutex> lock(g_mu);
-    out = g_comps[side];
-    return out.actor != 0 && out.actor == g_side[side].obj;
 }
 
 }  // namespace zanzo::fighters
