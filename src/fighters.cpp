@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <initializer_list>
 #include <mutex>
+#include <string>
 
 #include "log.h"
 #include "mem.h"
@@ -17,6 +19,21 @@ namespace {
 
 std::atomic<int> g_playerNumberOffset{-1};
 uintptr_t g_meshClass = 0;  // watch thread only
+
+// What a ghost will have to copy (J1), logged with the components: each skeletal mesh's asset, the mesh it takes its
+// pose from, how it is animated, and the meshes of other actors attached to the fighter (customisation items). Offsets
+// read by reflection, -1 when this engine has no such property. Watch thread only.
+struct MeshProps {
+    int asset = -1;         // SkinnedMeshComponent.SkinnedAsset (UE 5.1+) or .SkeletalMesh (5.0)
+    int leader = -1;        // SkinnedMeshComponent.LeaderPoseComponent (5.1+) or .MasterPoseComponent: weak pointer
+    int animMode = -1;      // SkeletalMeshComponent.AnimationMode
+    int animInstance = -1;  // SkeletalMeshComponent.AnimScriptInstance
+    int attachParent = -1;  // SceneComponent.AttachParent
+    int staticMesh = -1;    // StaticMeshComponent.StaticMesh
+};
+MeshProps g_props;
+uintptr_t g_staticMeshClass = 0;
+constexpr int kMaxAttachedLogged = 32;
 
 // Game thread writes, watch thread reads.
 std::mutex g_mu;
@@ -32,6 +49,55 @@ bool SideActor(int side, Actor& out) {
     return out.obj != 0;
 }
 
+// The offset of the first of `names` that cls declares, -1 if none.
+int FirstOffset(uintptr_t cls, std::initializer_list<const char*> names) {
+    for (const char* n : names)
+        if (int o = cls ? ue::ParamOffset(cls, n) : -1; o > 0) return o;
+    return -1;
+}
+
+// The actor is in o's outer chain (o is the actor's component, or a part of one).
+bool OwnedBy(uintptr_t o, uintptr_t actor) {
+    uintptr_t outer = RdOr<uintptr_t>(o + ue::kObjOuter, 0);
+    for (int k = 0; outer && k < 4; ++k, outer = RdOr<uintptr_t>(outer + ue::kObjOuter, 0))
+        if (outer == actor) return true;
+    return false;
+}
+
+// The actor's own component that comp hangs from, through its attach parents (0 if none): a customisation item is
+// an actor of its own, attached to one of the fighter's components.
+uintptr_t HangsFrom(uintptr_t comp, uintptr_t actor) {
+    if (g_props.attachParent <= 0) return 0;
+    uintptr_t p = RdOr<uintptr_t>(comp + g_props.attachParent, 0);
+    for (int k = 0; Plausible(p) && k < 8; ++k, p = RdOr<uintptr_t>(p + g_props.attachParent, 0))
+        if (OwnedBy(p, actor)) return p;
+    return 0;
+}
+
+std::string NameOrDash(uintptr_t o) { return Plausible(o) ? ue::ObjName(o) : std::string("-"); }
+
+// "MasterMesh asset=SK_... leader=- anim_mode=2 anim_instance=-": what the log says about one mesh component.
+std::string Describe(uintptr_t m, bool skeletal) {
+    std::string out = ue::ObjName(m);
+    const int assetOffset = skeletal ? g_props.asset : g_props.staticMesh;
+    if (assetOffset > 0) out += " asset=" + NameOrDash(RdOr<uintptr_t>(m + assetOffset, 0));
+    if (!skeletal) return out;
+    if (g_props.leader > 0) {
+        int32_t weak[2] = {};  // TWeakObjectPtr: ObjectIndex, ObjectSerialNumber (0, 0 when null)
+        uintptr_t leader =
+            SafeCopy(weak, m + g_props.leader, sizeof weak) && weak[0] > 0 && weak[0] < ue::NumObjects() && weak[1] != 0
+                ? ue::ObjectAt(weak[0])
+                : 0;
+        out += " leader=" + NameOrDash(leader);
+    }
+    if (g_props.animMode > 0) out += " anim_mode=" + std::to_string(RdOr<uint8_t>(m + g_props.animMode, 255));
+    if (g_props.animInstance > 0) {
+        uintptr_t instance = RdOr<uintptr_t>(m + g_props.animInstance, 0);
+        out += " anim_instance=" + (Plausible(instance) ? ue::ClassName(instance) : std::string("-"));
+    }
+    return out;
+}
+
 }  // namespace
 
 bool Init(std::string& report) {
@@ -39,14 +105,27 @@ bool Init(std::string& report) {
         report = "the FField layout is not known yet (properties cannot be read)";
         return false;
     }
-    std::vector<uintptr_t> f =
-        ue::FindObjects({"/Script/Polaris.PolarisCharacterActor", "/Script/Engine.SkeletalMeshComponent"});
+    std::vector<uintptr_t> f = ue::FindObjects(
+        {"/Script/Polaris.PolarisCharacterActor", "/Script/Engine.SkeletalMeshComponent",
+         "/Script/Engine.SkinnedMeshComponent", "/Script/Engine.SceneComponent", "/Script/Engine.StaticMeshComponent"});
     g_meshClass = f[1];
     int off = f[0] ? ue::ParamOffset(f[0], "PlayerNumber") : -1;
     g_playerNumberOffset = off;
-    char b[160];
-    snprintf(b, sizeof b, "PolarisCharacterActor.PlayerNumber at %#x, SkeletalMeshComponent %s", off,
-             g_meshClass ? "found" : "MISSING");
+    // Only for the log: their absence stops nothing.
+    g_props.asset = FirstOffset(f[2], {"SkinnedAsset", "SkeletalMesh"});
+    g_props.leader = FirstOffset(f[2], {"LeaderPoseComponent", "MasterPoseComponent"});
+    g_props.animMode = FirstOffset(f[1], {"AnimationMode"});
+    g_props.animInstance = FirstOffset(f[1], {"AnimScriptInstance"});
+    g_props.attachParent = FirstOffset(f[3], {"AttachParent"});
+    g_props.staticMesh = FirstOffset(f[4], {"StaticMesh"});
+    g_staticMeshClass = f[4];
+    char b[320];
+    snprintf(b, sizeof b,
+             "PolarisCharacterActor.PlayerNumber at %#x, SkeletalMeshComponent %s | for the component log: mesh "
+             "asset %#x, pose leader %#x, animation mode %#x, animation instance %#x, attach parent %#x, static mesh "
+             "%#x",
+             off, g_meshClass ? "found" : "MISSING", g_props.asset, g_props.leader, g_props.animMode,
+             g_props.animInstance, g_props.attachParent, g_props.staticMesh);
     report = b;
     return off > 0 && g_meshClass;
 }
@@ -92,20 +171,38 @@ void ScanComponents() {
     for (int s = 0; s < 2; ++s) {
         Actor a;
         if (!g_scanWanted[s].exchange(false) || !SideActor(s, a)) continue;
-        std::vector<uintptr_t> meshes;
+        std::vector<uintptr_t> meshes, rigid;  // the actor's own skeletal and static mesh components
+        struct Attached {
+            uintptr_t comp, from;  // a mesh of another actor, the fighter's component it hangs from
+            bool skeletal;
+        };
+        std::vector<Attached> attached;
         ue::ForEachObject([&](uintptr_t o) {
-            bool mine = false;  // the actor is in the outer chain (the component, a part of it...)
-            uintptr_t outer = RdOr<uintptr_t>(o + ue::kObjOuter, 0);
-            for (int k = 0; outer && k < 4 && !mine; ++k, outer = RdOr<uintptr_t>(outer + ue::kObjOuter, 0))
-                mine = outer == a.obj;
-            if (mine && ue::IsA(o, g_meshClass)) meshes.push_back(o);
+            const bool skeletal = ue::IsA(o, g_meshClass);
+            if (!skeletal && !(g_staticMeshClass && ue::IsA(o, g_staticMeshClass))) return;
+            if (OwnedBy(o, a.obj)) {
+                (skeletal ? meshes : rigid).push_back(o);
+            } else if (uintptr_t from = HangsFrom(o, a.obj)) {
+                attached.push_back({o, from, skeletal});
+            }
         });
         // The body's mesh first: the parts (shoes, face, hair...) share its skeleton, but a costume can hide or swap
         // them.
         std::stable_partition(meshes.begin(), meshes.end(), [](uintptr_t m) { return ue::ObjName(m) == "MasterMesh"; });
         std::string names;
         for (uintptr_t m : meshes) names += " " + ue::ObjName(m);
-        Log("COMPONENTS P%d (%s): %zu skeletal meshes:%s", s + 1, a.name.c_str(), meshes.size(), names.c_str());
+        Log("COMPONENTS P%d (%s): %zu skeletal meshes:%s; %zu static meshes; %zu meshes of other actors attached",
+            s + 1, a.name.c_str(), meshes.size(), names.c_str(), rigid.size(), attached.size());
+        for (uintptr_t m : meshes) Log("MESH P%d skeletal %s", s + 1, Describe(m, true).c_str());
+        for (uintptr_t m : rigid) Log("MESH P%d static %s", s + 1, Describe(m, false).c_str());
+        int logged = 0;
+        for (const Attached& at : attached) {
+            if (++logged > kMaxAttachedLogged) break;
+            uintptr_t owner = RdOr<uintptr_t>(at.comp + ue::kObjOuter, 0);
+            Log("ATTACHED P%d %s %s of %s (%s), hangs from %s", s + 1, at.skeletal ? "skeletal" : "static",
+                Describe(at.comp, at.skeletal).c_str(), NameOrDash(owner).c_str(),
+                Plausible(owner) ? ue::ClassName(owner).c_str() : "-", ue::ObjName(at.from).c_str());
+        }
     }
 }
 

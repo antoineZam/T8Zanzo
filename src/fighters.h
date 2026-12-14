@@ -22,7 +22,9 @@ std::vector<Actor> FindActors();
 // when the one holding it has not ticked for 200 ms (character change, new match).
 void OnActorEvent(uintptr_t actor);
 
-// Watch thread: logs the skeletal mesh components of a side's actor (body and costume parts) once it changes.
+// Watch thread: logs the skeletal mesh components of a side's actor (body and costume parts) once it changes, each
+// with its mesh asset, the mesh it takes its pose from and how it is animated, then the meshes of other actors
+// attached to it (customisation items): what an afterimage has to copy.
 void ScanComponents();
 
 }  // namespace zanzo::fighters
