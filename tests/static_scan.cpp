@@ -37,8 +37,5 @@ int wmain(int argc, wchar_t** argv) {
     printf("engine globals: %s\n  %s\n", g ? "found" : "NOT FOUND", r.c_str());
     uintptr_t root = game::FindRootStorage(m, r);
     printf("battle root: %s\n  %s\n", root ? "found" : "NOT FOUND", r.c_str());
-    FARPROC post = GetProcAddress(static_cast<HMODULE>(base), "?PostEvent@SoundEngine@AK@@YAIPEBD_KIP6AXW4AkCallbackType@@"
-                                                              "PEAUAkCallbackInfo@@@ZPEAXIPEAUAkExternalSourceInfo@@I@Z");
-    printf("Wwise PostEvent export: %s\n", post ? "found" : "not found (GetProcAddress needs a normally loaded module)");
     return safe && g && root ? 0 : 1;
 }
