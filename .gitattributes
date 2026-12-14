@@ -1,1 +1,6 @@
+# Text files are stored with LF; on checkout, batch files get CRLF (cmd needs it) and scripts keep LF (bash and
+# Python shebangs need it), whatever core.autocrlf says.
+* text=auto
 *.bat text eol=crlf
+*.sh text eol=lf
+*.py text eol=lf
