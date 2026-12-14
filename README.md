@@ -45,6 +45,13 @@ python tools\check_names.py ["...\Polaris-Win64-Shipping.exe"]
 It looks in the exe on disk for every class, function and property listed in `src/needs.cpp`. In game, `Zanzo.log`
 lists the same names found by reflection, with each function's parameters (`UNREAL` lines, at the first match).
 
+To look for what the game already has (for instance a native afterimage, before writing one), `tools/find_names.py`
+lists the names of the exe that contain some words, case ignored:
+
+```
+python tools\find_names.py afterimage zanzo ghost trail silhouette [--exe "...\Polaris-Win64-Shipping.exe"]
+```
+
 ## Try a development build
 Game closed: copy `build\Zanzo.asi` into `TEKKEN 8\Polaris\Binaries\Win64` (the Ultimate ASI Loader's
 `dinput8.dll` must be there, as MishimaSparks installs it). `Zanzo.ini` is written at the first start; `Zanzo.log`
@@ -61,6 +68,7 @@ Offline only until it has been tested online. It changes no byte of the game: on
 | `src/main.cpp` | start-up, match watch, game-thread callback |
 | `tests/` | tests run outside the game, listed in `tests/tests.txt`; `tests/testing.h` holds what they share |
 | `tools/check_names.py` | the names of `src/needs` in the game exe on disk |
+| `tools/find_names.py` | the names of the game exe that contain some words |
 | `tools/xcheck.sh` | the build and the checks without Visual Studio |
 | `.clang-format`, `.clang-tidy`, `ruff.toml`, `.editorconfig` | style and analysis settings |
 
