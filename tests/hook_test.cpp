@@ -1,7 +1,7 @@
 // Checks the vtable-slot hook on fake vtables in this exe's .rdata: the call goes through our hook, the callback
 // sees the object and the function, the original still runs, and a second install is refused as "already hooked".
 // A slot holding another module's code (another mod's hook) is chained after ours; a slot holding data is refused;
-// a slot written over by another mod is reported as lost.
+// a slot holding our own hook is refused; a slot written over by another mod is reported as lost.
 #include <windows.h>
 
 #include <cstdio>
@@ -33,6 +33,8 @@ extern const Fn kForeign[2];
 const Fn kForeign[2] = {&Other, nullptr};  // slot 1: another module's code, set in main
 extern const uintptr_t kData[2];
 const uintptr_t kData[2] = {1, 2};  // not zero: kept in .rdata; slot 1: data, set in main
+extern const Fn kCopy[2];
+const Fn kCopy[2] = {&Other, &Other};  // slot 1: our hook, copied there in main
 
 void WriteSlot(uintptr_t table, int slot, uintptr_t value) {
     auto* entry = reinterpret_cast<uintptr_t*>(VtableEntry(table, slot));
@@ -99,6 +101,12 @@ int wmain() {
     int stack = 0;
     bool refused = !hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(&stack), 0, r);
     check(refused, ("refused off .rdata: " + r).c_str());
+
+    // A slot that already holds our hook (copied from a hooked vtable): refused, ours would call itself forever.
+    uintptr_t ours = *reinterpret_cast<uintptr_t const volatile*>(&kVtable[1]);
+    WriteSlot(reinterpret_cast<uintptr_t>(kCopy), 1, ours);
+    check(!hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kCopy), 1, r),
+          ("our own hook in the slot refused: " + r).c_str());
 
     check(hook::Lost().empty(), "nothing lost");
     WriteSlot(reinterpret_cast<uintptr_t>(kVtable), 1,
