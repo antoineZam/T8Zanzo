@@ -9,6 +9,7 @@
 
 #include "fighters.h"
 #include "log.h"
+#include "materials.h"
 #include "mem.h"
 #include "settings.h"
 #include "ue.h"
@@ -94,6 +95,7 @@ struct Side {
     int next = 0;
     uint32_t lastFrame = 0, frames = 0, nextTap = 0;
     bool materialsLogged = false;  // GHOST_MATERIALS written for this side in this match
+    int trialLogged = -1;          // the ghost_material last said in the log (GHOST_MATERIAL)
 };
 struct State {
     uint32_t match = 0;
@@ -324,41 +326,6 @@ bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
     return CopyCustomData(copy, source, seen);
 }
 
-// ---- diagnosis: where the customisation's colours live (J1) -------------------------------------------------------
-// In game the copies share the fighter's meshes and MaterialInstanceDynamics, and their custom data is empty, yet
-// they show the meshes' own colours. These lines say what else differs between a fighter's component and its copy.
-
-// Types whose bytes are pointers or containers: they differ between any two objects and say nothing here.
-bool Pointerish(const std::string& type) {
-    static const char* const kTypes[] = {"ObjectProperty",
-                                         "WeakObjectProperty",
-                                         "SoftObjectProperty",
-                                         "LazyObjectProperty",
-                                         "ClassProperty",
-                                         "SoftClassProperty",
-                                         "InterfaceProperty",
-                                         "ArrayProperty",
-                                         "MapProperty",
-                                         "SetProperty",
-                                         "StrProperty",
-                                         "TextProperty",
-                                         "DelegateProperty",
-                                         "MulticastInlineDelegateProperty",
-                                         "MulticastSparseDelegateProperty"};
-    for (const char* t : kTypes)
-        if (type == t) return true;
-    return false;
-}
-
-// "3", "0.5", "1" (a bool's byte, which may hold several bools): a small value as text, "" for a larger one.
-std::string Small(const ue::Param& p, uintptr_t obj) {
-    char b[32] = "";
-    if (p.size == 4 && p.type == "IntProperty") snprintf(b, sizeof b, "%d", RdOr<int32_t>(obj + p.offset, 0));
-    if (p.size == 4 && p.type == "FloatProperty") snprintf(b, sizeof b, "%g", RdOr<float>(obj + p.offset, 0.0F));
-    if (p.size == 1) snprintf(b, sizeof b, "%u", RdOr<uint8_t>(obj + p.offset, 0));
-    return b;
-}
-
 // A long text in lines of at most kChunk characters, each with the prefix.
 void LogLong(const std::string& prefix, const std::string& text) {
     constexpr size_t kChunk = 3500;
@@ -368,38 +335,39 @@ void LogLong(const std::string& prefix, const std::string& text) {
     }
 }
 
-// GHOST_DIFF: the properties the source and its copy both have (declared by a class the copy also is) whose bytes
-// differ, with both values when small; and the properties of the source's own game classes (not /Script/Engine), with
-// the source's values. Pointers and containers are left out.
-void LogDifferences(int s, const std::string& what, uintptr_t source, uintptr_t copy) {
-    std::string chain, diff, own;
-    uintptr_t cls = RdOr<uintptr_t>(source + ue::kObjClass, 0);
-    for (int depth = 0; Plausible(cls) && depth < 32; ++depth, cls = RdOr<uintptr_t>(cls + ue::kStructSuper, 0)) {
-        const std::string name = ue::ObjName(cls), path = ue::PathName(cls);
-        chain += (depth ? " < " : "") + name;
-        const bool shared = ue::IsA(copy, cls);
-        const bool engine = path.rfind("/Script/Engine.", 0) == 0 || path.rfind("/Script/CoreUObject.", 0) == 0;
-        if (!shared && engine) continue;  // an engine class the copy is not (SkeletalMeshComponent): not compared
-        for (const ue::Param& p : ue::Params(cls)) {
-            if (p.offset <= 0 || p.size <= 0 || p.size > 256 || Pointerish(p.type)) continue;
-            uint8_t a[256], b[256];
-            if (!SafeCopy(a, source + p.offset, static_cast<size_t>(p.size))) continue;
-            if (shared) {
-                if (!SafeCopy(b, copy + p.offset, static_cast<size_t>(p.size)) ||
-                    memcmp(a, b, static_cast<size_t>(p.size)) == 0)
-                    continue;
-                const std::string va = Small(p, source), vb = Small(p, copy);
-                diff += " " + p.name + (va.empty() ? "" : "=" + va + "/" + vb) + ";";
-            } else {
-                const std::string va = Small(p, source);
-                own += " " + name + "." + p.name + " " + p.type + (va.empty() ? "" : "=" + va) + ";";
-            }
-        }
+// J2 trials: every slot of the copy takes the same material.
+bool SetAllMaterials(uintptr_t copy, uintptr_t material) {
+    ue::Parms n = g_numMaterials.proto;
+    if (!Run(g_numMaterials, copy, n)) return false;
+    int32_t count = 0;
+    if (!n.Get("ReturnValue", count) || count < 0 || count > kMaxSlots) return Fail(g_numMaterials.Name(), "no count");
+    for (int32_t i = 0; i < count; ++i) {
+        ue::Parms set = g_setMaterial.proto;
+        set.Set("ElementIndex", i, "IntProperty");
+        set.Set("Material", material, "ObjectProperty");
+        if (!Run(g_setMaterial, copy, set)) return false;
     }
-    char prefix[64];
-    snprintf(prefix, sizeof prefix, "GHOST_DIFF P%d ", s + 1);
-    LogLong(prefix, what + " (" + chain + "), source/copy:" + (diff.empty() ? " nothing differs" : diff) +
-                        (own.empty() ? "" : " | its game classes declare:" + own));
+    return true;
+}
+
+// The material ghost_material names (0 if none, not numbered or gone), said once in the log when the choice changes.
+uintptr_t TrialMaterial(Side& side, int s) {
+    const int pick = settings::Current().ghostMaterial;
+    uintptr_t material = 0;
+    std::string name;
+    const bool known = pick > 0 && materials::Candidate(pick, material, name);
+    const bool live = known && ue::IsLiveObject(material);
+    if (pick != side.trialLogged) {
+        side.trialLogged = pick;
+        if (pick == 0)
+            Log("GHOST_MATERIAL P%d the fighter's own materials", s + 1);
+        else if (live)
+            Log("GHOST_MATERIAL P%d #%d %s on every slot of the copies", s + 1, pick, name.c_str());
+        else
+            Log("GHOST_MATERIAL P%d #%d %s: the fighter's own materials instead", s + 1, pick,
+                known ? (name + " is no longer loaded").c_str() : "is not a number of this session's MAT_ lines");
+    }
+    return live ? material : 0;
 }
 
 // A copy of side s's fighter as it stands now: its meshes, their materials, its pose, where it is.
@@ -434,26 +402,33 @@ void Show(int s) {
         if (!Run1(g_setStaticMesh, c.rigid[i], "NewMesh", want)) return;
         c.rigidAssets[i] = want;
     }
-    // The materials at every copy: the game may set them after the match starts. The first copy of a side in a match
-    // writes what it copied (GHOST_MATERIALS).
-    std::string seen;
-    std::string* log = side.materialsLogged ? nullptr : &seen;
-    if (log) seen = "body";
-    if (!CopyMaterials(c.body, look.body, log)) return;
-    for (size_t i = 0; i < kMaxParts && i < look.parts.size(); ++i) {
-        if (log) seen += "; " + ue::ObjName(look.parts[i].component);
-        if (!ue::IsLiveObject(look.parts[i].component)) continue;
-        if (!CopyMaterials(c.parts[i], look.parts[i].component, log)) return;
-    }
-    for (size_t i = 0; i < kMaxRigid && i < look.rigid.size(); ++i) {
-        if (log) seen += "; " + ue::ObjName(look.rigid[i].component);
-        if (!ue::IsLiveObject(look.rigid[i].component)) continue;
-        if (!CopyMaterials(c.rigid[i], look.rigid[i].component, log)) return;
-    }
-    const bool firstOfMatch = log != nullptr;
-    if (firstOfMatch) {
-        side.materialsLogged = true;
-        LogLong("GHOST_MATERIALS P" + std::to_string(s + 1) + " ", seen);
+    if (const uintptr_t trial = TrialMaterial(side, s)) {  // J2: one material on every slot
+        if (!SetAllMaterials(c.body, trial)) return;
+        for (size_t i = 0; i < kMaxParts && i < look.parts.size(); ++i)
+            if (!SetAllMaterials(c.parts[i], trial)) return;
+        for (size_t i = 0; i < kMaxRigid && i < look.rigid.size(); ++i)
+            if (!SetAllMaterials(c.rigid[i], trial)) return;
+    } else {
+        // The fighter's materials at every copy: the game may set them after the match starts. The first copy of a
+        // side in a match writes what it copied (GHOST_MATERIALS).
+        std::string seen;
+        std::string* log = side.materialsLogged ? nullptr : &seen;
+        if (log) seen = "body";
+        if (!CopyMaterials(c.body, look.body, log)) return;
+        for (size_t i = 0; i < kMaxParts && i < look.parts.size(); ++i) {
+            if (log) seen += "; " + ue::ObjName(look.parts[i].component);
+            if (!ue::IsLiveObject(look.parts[i].component)) continue;
+            if (!CopyMaterials(c.parts[i], look.parts[i].component, log)) return;
+        }
+        for (size_t i = 0; i < kMaxRigid && i < look.rigid.size(); ++i) {
+            if (log) seen += "; " + ue::ObjName(look.rigid[i].component);
+            if (!ue::IsLiveObject(look.rigid[i].component)) continue;
+            if (!CopyMaterials(c.rigid[i], look.rigid[i].component, log)) return;
+        }
+        if (log) {
+            side.materialsLogged = true;
+            LogLong("GHOST_MATERIALS P" + std::to_string(s + 1) + " ", seen);
+        }
     }
     // The pose and the place: the body where the MasterMesh is, each rigid piece where its original is (they hang
     // from sockets of the fighter, not from the copy's bones).
@@ -467,13 +442,6 @@ void Show(int s) {
         if (!WorldOf(look.rigid[i].component, at) || !PlaceAt(c.rigid[i], at)) return;
     }
     if (!SetVisible(c.body, true)) return;
-    if (firstOfMatch) {  // the diagnosis, once the copy is complete
-        LogDifferences(s, "body " + ue::ObjName(look.body), look.body, c.body);
-        for (size_t i = 0; i < kMaxParts && i < look.parts.size(); ++i)
-            LogDifferences(s, "part " + ue::ObjName(look.parts[i].component), look.parts[i].component, c.parts[i]);
-        for (size_t i = 0; i < kMaxRigid && i < look.rigid.size(); ++i)
-            LogDifferences(s, "rigid " + ue::ObjName(look.rigid[i].component), look.rigid[i].component, c.rigid[i]);
-    }
     const int frames = settings::Current().ghostFrames;
     c.hideAt = side.frames + static_cast<uint32_t>(frames > 0 ? frames : 1);
     ++g_shown;

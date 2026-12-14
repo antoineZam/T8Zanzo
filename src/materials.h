@@ -7,9 +7,11 @@
 namespace zanzo::materials {
 
 // Watch thread, at each match start once the FField layout is known: logs the loaded translucent surface materials
-// not logged yet (MAT_BASE, numbered) and the instances made from them, with their parameter names (MAT_INSTANCE).
-// `report` sums it up.
+// not logged yet (MAT_BASE) and the instances made from them, with their parameter names (MAT_INSTANCE), each with a
+// number (one count for both, kept for the session). `report` sums it up.
 void LogInventory(std::string& report);
+// Any thread: the material numbered n in the log, and its name; false if no such number.
+bool Candidate(int n, uintptr_t& material, std::string& name);
 // Watch thread, every tick: logs the overlay material of each of the fighters' mesh components when it changes
 // (OVERLAY), and asks for an inventory of what was loaded meanwhile.
 void WatchOverlays();

@@ -14,6 +14,7 @@ struct Settings {
     bool logMoves = false;  // every move change of both sides in the log
     bool ghosts = true;     // J1: a frozen copy of the fighter on every sidestep tap
     int ghostFrames = 20;   // how long a copy stays, in frames
+    int ghostMaterial = 0;  // J2 trials: 0 = the fighter's materials, N = the material numbered N in Zanzo.log
 };
 
 // One key of the ini: its name, the member it sets (its type says how the value is read), the comment written

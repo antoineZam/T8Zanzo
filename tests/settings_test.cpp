@@ -18,7 +18,7 @@ int wmain() {
     std::string notes;
 
     settings::Settings s = settings::Parse(settings::DefaultText(), d, notes);
-    Check(notes.empty() && s.enabled && s.log && !s.logMoves && s.ghosts && s.ghostFrames == 20,
+    Check(notes.empty() && s.enabled && s.log && !s.logMoves && s.ghosts && s.ghostFrames == 20 && s.ghostMaterial == 0,
           "default text = defaults, no note" + notes);
 
     settings::Settings off = d;

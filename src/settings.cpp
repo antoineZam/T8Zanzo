@@ -36,6 +36,12 @@ const std::vector<Key>& Keys() {
          .help = "how long a copy stays, in frames (60 = one second)",
          .lo = 1,
          .hi = 600},
+        {.name = "ghost_material",
+         .member = &Settings::ghostMaterial,
+         .help = "0 = the copies keep the fighter's materials / N = every slot of the copies takes the material\n"
+                 "numbered N in Zanzo.log (MAT_BASE and MAT_INSTANCE lines): to try a ghost material while playing",
+         .lo = 0,
+         .hi = 100000},
     };
     return kKeys;
 }

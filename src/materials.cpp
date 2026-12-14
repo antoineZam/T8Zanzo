@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -28,7 +29,23 @@ std::set<uintptr_t> g_instances;                           // instances looked a
 std::set<uintptr_t> g_overlays;                            // overlay materials seen
 std::map<uintptr_t, uintptr_t> g_lastOverlay;              // component -> its overlay material last logged
 bool g_inventoryWanted = false;                            // a new overlay: inventory again at the next tick
-constexpr size_t kMaxLines = 400;                          // MAT_ lines per inventory
+constexpr size_t kMaxLines = 1500;                         // MAT_ lines per inventory
+
+// The numbered candidates, bases and instances (one count): the watch thread adds, any thread reads.
+struct Numbered {
+    uintptr_t material = 0;
+    std::string name;
+};
+std::mutex g_mu;
+std::map<int, Numbered> g_numbered;
+int g_nextNumber = 1;
+
+int Number(uintptr_t material) {
+    std::lock_guard<std::mutex> lock(g_mu);
+    const int n = g_nextNumber++;
+    g_numbered[n] = {material, ue::ObjName(material)};
+    return n;
+}
 
 const char* BlendName(int blend) {
     static const char* const kNames[] = {"Opaque",   "Masked",         "Translucent", "Additive",
@@ -127,7 +144,7 @@ void LogInventory(std::string& report) {
     });
     size_t lines = 0, newInstances = 0;
     for (uintptr_t b : bases) {
-        const int n = static_cast<int>(g_bases.size()) + 1;
+        const int n = Number(b);
         g_bases[b] = n;
         if (++lines <= kMaxLines)
             Log("MAT_BASE #%d %s blend=%s shading=%u", n, ue::ObjName(b).c_str(), BlendName(Blend(b)),
@@ -137,14 +154,24 @@ void LogInventory(std::string& report) {
         g_instances.insert(mi);
         if (!g_bases.contains(BaseOf(mi))) continue;  // made from an opaque or masked base
         ++newInstances;
+        const int n = Number(mi);
         if (++lines <= kMaxLines)
-            Log("MAT_INSTANCE %s | scalars [%s] | vectors [%s]", Describe(mi).c_str(),
+            Log("MAT_INSTANCE #%d %s | scalars [%s] | vectors [%s]", n, Describe(mi).c_str(),
                 Names(mi, g_scalars, g_scalarStride).c_str(), Names(mi, g_vectors, g_vectorStride).c_str());
     }
     char b[200];
     snprintf(b, sizeof b, "%zu translucent base material(s) (%zu new), %zu new instance(s) of them%s", g_bases.size(),
-             bases.size(), newInstances, lines > kMaxLines ? " (the log stops at 400 lines per inventory)" : "");
+             bases.size(), newInstances, lines > kMaxLines ? " (the log stops at 1500 lines per inventory)" : "");
     report = b;
+}
+
+bool Candidate(int n, uintptr_t& material, std::string& name) {
+    std::lock_guard<std::mutex> lock(g_mu);
+    auto it = g_numbered.find(n);
+    if (it == g_numbered.end()) return false;
+    material = it->second.material;
+    name = it->second.name;
+    return true;
 }
 
 void WatchOverlays() {
