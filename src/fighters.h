@@ -15,7 +15,10 @@ struct Actor {
 
 // Reflection lookups (watch thread, once): PlayerNumber's offset, the skeletal mesh component class.
 bool Init(std::string& report);
-// The live fighter actors (class BP_Character_*_C; not components, not class defaults). Watch thread.
+// The live fighter actors: objects of PolarisCharacterActor (BP_Character_XXX_C), not class defaults. Other classes
+// take the BP_Character_ prefix and are not fighters (BP_Character_DropItem_C, seen in game with its own vtable):
+// hooked, they would have PlayerNumber read where they have no such field. Empty if the class is not found. Watch
+// thread.
 std::vector<Actor> FindActors();
 
 // What tells two actors apart: the address, and the index and name the engine gave the object. The game can build a

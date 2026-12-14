@@ -16,7 +16,8 @@ namespace zanzo::fighters {
 namespace {
 
 std::atomic<int> g_playerNumberOffset{-1};
-uintptr_t g_meshClass = 0;  // watch thread only
+uintptr_t g_meshClass = 0;     // watch thread only
+uintptr_t g_fighterClass = 0;  // PolarisCharacterActor; watch thread only
 
 // Game thread writes, watch thread reads.
 std::mutex g_mu;
@@ -29,6 +30,12 @@ bool SideActor(int side, Actor& out) {
     std::lock_guard<std::mutex> lock(g_mu);
     out = g_side[side];
     return out.obj != 0;
+}
+
+// The fighters' native class, looked up until it is found (watch thread).
+uintptr_t FighterClass() {
+    if (!g_fighterClass) g_fighterClass = ue::FindObjects({"/Script/Polaris.PolarisCharacterActor"})[0];
+    return g_fighterClass;
 }
 
 }  // namespace
@@ -49,10 +56,9 @@ bool Init(std::string& report) {
         report = "the FField layout is not known yet (properties cannot be read)";
         return false;
     }
-    std::vector<uintptr_t> f =
-        ue::FindObjects({"/Script/Polaris.PolarisCharacterActor", "/Script/Engine.SkeletalMeshComponent"});
-    g_meshClass = f[1];
-    int off = f[0] ? ue::ParamOffset(f[0], "PlayerNumber") : -1;
+    uintptr_t fighter = FighterClass();
+    g_meshClass = ue::FindObjects({"/Script/Engine.SkeletalMeshComponent"})[0];
+    int off = fighter ? ue::ParamOffset(fighter, "PlayerNumber") : -1;
     g_playerNumberOffset = off;
     char b[160];
     snprintf(b, sizeof b, "PolarisCharacterActor.PlayerNumber at %#x, SkeletalMeshComponent %s", off,
@@ -63,11 +69,12 @@ bool Init(std::string& report) {
 
 std::vector<Actor> FindActors() {
     std::vector<Actor> out;
+    const uintptr_t fighter = FighterClass();
+    if (!fighter) return out;
     ue::ForEachObject([&](uintptr_t o) {
-        std::string cls = ue::ClassName(o);
-        if (!cls.starts_with("BP_Character_") || cls.find("_Component") != std::string::npos) return;
+        if (!ue::IsA(o, fighter)) return;
         std::string name = ue::ObjName(o);
-        if (!name.starts_with("Default__")) out.push_back({o, name, cls});
+        if (!name.starts_with("Default__")) out.push_back({o, name, ue::ClassName(o)});
     });
     return out;
 }

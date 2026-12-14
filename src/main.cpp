@@ -101,7 +101,9 @@ void WaitForMishimaSparks(uintptr_t vtable) {
 }
 
 void SetupMatch() {
-    for (const fighters::Actor& a : fighters::FindActors()) {
+    const std::vector<fighters::Actor> actors = fighters::FindActors();
+    if (actors.empty()) Log("FIGHTER none: no PolarisCharacterActor found (tried again at the next match)");
+    for (const fighters::Actor& a : actors) {
         uintptr_t vt = RdOr<uintptr_t>(a.obj, 0);
         WaitForMishimaSparks(vt);
         std::string r;
