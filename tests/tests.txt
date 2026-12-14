@@ -1,5 +1,6 @@
 # The tests run outside the game: tests/<name>.cpp, built with the sources after the colon. build.bat test builds
 # and runs them, tools/xcheck.sh compiles them. Exit code 0 = passed, 77 = skipped (static_scan without the game).
+mem_test: src/mem.cpp
 hook_test: src/hook.cpp src/mem.cpp
 rollback_test: src/track.cpp src/mem.cpp src/log.cpp
 datacheck_test: src/track.cpp src/mem.cpp src/log.cpp
