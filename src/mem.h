@@ -50,6 +50,8 @@ T RdOr(uintptr_t a, T fallback) {
     T v;
     return Rd(a, v) ? v : fallback;
 }
+// The address of a vtable's entry number `slot`.
+inline uintptr_t VtableEntry(uintptr_t vtable, int slot) { return vtable + static_cast<uintptr_t>(slot) * sizeof(uintptr_t); }
 // A user-mode address that could be a pointer (not null, not the first 64 KiB, below the 47-bit limit).
 inline bool Plausible(uintptr_t a) { return a >= 0x10000 && a < 0x7FFFFFFFFFFFull; }
 

@@ -77,7 +77,7 @@ uint64_t Faults() { return g_faults; }
 bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string& report) {
     std::lock_guard<std::mutex> lock(g_installMu);
     char buf[300];
-    uintptr_t entry = vtable + slot * 8, current;
+    uintptr_t entry = VtableEntry(vtable, slot), current;
     int n = g_count.load();
     for (int i = 0; i < n; ++i)
         if (g_vtables[i] == vtable) {
@@ -131,7 +131,7 @@ bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string
 
 std::string SlotModule(const Module& exe, uintptr_t vtable, int slot) {
     uintptr_t current;
-    if (!Rd(vtable + slot * 8, current)) return "?";
+    if (!Rd(VtableEntry(vtable, slot), current)) return "?";
     if (exe.InSection(current, ".text")) return "";
     HMODULE m = ModuleAt(current);
     return m ? ModuleName(m) : "?";

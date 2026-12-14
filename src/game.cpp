@@ -55,7 +55,7 @@ bool Players(uintptr_t rootStorage, const Offsets& o, uintptr_t out[2]) {
         bool ok = true;
         for (int side = 0; side < 2 && ok; ++side) {
             uint32_t move;
-            out[side] = RdOr<uintptr_t>(root + o.playerSlots + side * 8, 0);
+            out[side] = RdOr<uintptr_t>(root + o.playerSlots + static_cast<uintptr_t>(side) * 8, 0);
             ok = Plausible(out[side]) && Rd(out[side] + o.move, move) && move < 0x10000;
         }
         if (ok) return true;

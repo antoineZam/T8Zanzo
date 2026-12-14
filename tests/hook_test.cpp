@@ -24,7 +24,7 @@ void __fastcall Original(void* self, void* fn, void* parms) {
     g_seenParms = parms;
     ++g_originalRuns;
 }
-void __fastcall Other(void*, void*, void*) {}
+void __fastcall Other(void* /*self*/, void* /*function*/, void* /*parms*/) {}
 
 using Fn = void(__fastcall*)(void*, void*, void*);
 extern const Fn kVtable[3];
@@ -34,8 +34,8 @@ const Fn kForeign[2] = {&Other, nullptr};  // slot 1: another module's code, set
 extern const uintptr_t kData[2];
 const uintptr_t kData[2] = {1, 2};  // not zero: kept in .rdata; slot 1: data, set in main
 
-void WriteSlot(const void* table, int slot, uintptr_t value) {
-    uintptr_t* entry = reinterpret_cast<uintptr_t*>(reinterpret_cast<uintptr_t>(table) + slot * 8);
+void WriteSlot(uintptr_t table, int slot, uintptr_t value) {
+    auto* entry = reinterpret_cast<uintptr_t*>(VtableEntry(table, slot));
     DWORD old;
     VirtualProtect(entry, 8, PAGE_READWRITE, &old);
     *reinterpret_cast<volatile uintptr_t*>(entry) = value;
@@ -101,13 +101,13 @@ int wmain() {
     check(refused, ("refused off .rdata: " + r).c_str());
 
     check(hook::Lost().empty(), "nothing lost");
-    WriteSlot(kVtable, 1, reinterpret_cast<uintptr_t>(&Other));  // another mod writes its own hook over ours
+    WriteSlot(reinterpret_cast<uintptr_t>(kVtable), 1, reinterpret_cast<uintptr_t>(&Other));  // another mod writes its own hook over ours
     std::string lost = hook::Lost();
     check(!lost.empty(), ("written over: lost:" + lost).c_str());
 
     // Another mod's hook (here: code of kernel32) in the slot: ours goes in front of it.
     uintptr_t foreign = reinterpret_cast<uintptr_t>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "Sleep"));
-    WriteSlot(kForeign, 1, foreign);
+    WriteSlot(reinterpret_cast<uintptr_t>(kForeign), 1, foreign);
     std::string held = hook::SlotModule(self, reinterpret_cast<uintptr_t>(kForeign), 1);
     check(_stricmp(held.c_str(), "kernel32.dll") == 0, ("slot module before: " + held).c_str());
     bool chained = hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kForeign), 1, r);
@@ -115,7 +115,7 @@ int wmain() {
     check(*reinterpret_cast<uintptr_t const volatile*>(&kForeign[1]) != foreign, "its slot now holds ours");
     check(hook::SlotModule(self, reinterpret_cast<uintptr_t>(kVtable), 1).empty(), "slot module of the game's code: \"\"");
 
-    WriteSlot(kData, 1, reinterpret_cast<uintptr_t>(&kData[0]));  // data, not code
+    WriteSlot(reinterpret_cast<uintptr_t>(kData), 1, reinterpret_cast<uintptr_t>(&kData[0]));  // data, not code
     check(!hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(kData), 1, r), ("data in the slot refused: " + r).c_str());
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails ? 1 : 0;

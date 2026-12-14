@@ -79,8 +79,8 @@ double Number(const std::string& key, const std::string& v, double lo, double hi
     return x;
 }
 
-void Publish(Settings s) {
-    const Settings* p = new Settings(std::move(s));
+void Publish(const Settings& s) {
+    const Settings* p = new Settings(s);
     g_all.push_back(p);
     g_current = p;
 }

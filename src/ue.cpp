@@ -33,8 +33,9 @@ std::vector<uintptr_t> Vote(const Module& exe, const char* pattern, int dispOffs
             if (exe.Contains(t)) ++count[t + adjust];
         }
     std::vector<std::pair<int, uintptr_t>> sorted;
+    sorted.reserve(count.size());
     for (auto& kv : count) sorted.push_back({kv.second, kv.first});
-    std::sort(sorted.begin(), sorted.end(), [](auto& a, auto& b) { return a.first > b.first; });
+    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     std::vector<uintptr_t> out;
     for (auto& s : sorted) {
         out.push_back(s.second);
@@ -48,12 +49,12 @@ bool CheckNames(uintptr_t pool, int& shift) {
     uintptr_t block0;
     uint16_t hdr;
     char text[16] = {};
-    if (!Rd(pool + 0x10, block0) || !Rd(block0, hdr) || !SafeCopy(text, block0 + 2, 4) || memcmp(text, "None", 4))
+    if (!Rd(pool + 0x10, block0) || !Rd(block0, hdr) || !SafeCopy(text, block0 + 2, 4) || memcmp(text, "None", 4) != 0)
         return false;
     for (int s : {6, 1}) {
         if ((hdr >> s) != 4 || (hdr & 1)) continue;
         uint16_t hdr2;
-        if (!Rd(block0 + 6, hdr2) || (hdr2 >> s) != 12 || !SafeCopy(text, block0 + 8, 12) || memcmp(text, "ByteProperty", 12))
+        if (!Rd(block0 + 6, hdr2) || (hdr2 >> s) != 12 || !SafeCopy(text, block0 + 8, 12) || memcmp(text, "ByteProperty", 12) != 0)
             continue;
         shift = s;
         return true;
@@ -85,7 +86,7 @@ bool CheckObjects(uintptr_t arr, int& itemSize, std::string& why) {
         for (int i = 1; i <= 32; ++i) {
             uintptr_t obj;
             int32_t idx;
-            if (Rd(chunk0 + i * size, obj) && Rd(obj + kObjIndex, idx) && idx == i) ++good;
+            if (Rd(chunk0 + static_cast<uintptr_t>(i) * size, obj) && Rd(obj + kObjIndex, idx) && idx == i) ++good;
         }
         if (good >= 30) {
             itemSize = size;
@@ -139,27 +140,27 @@ int32_t NumObjects() { return E.objects ? RdOr<int32_t>(E.objects + 0x24, 0) : 0
 uintptr_t ObjectAt(int32_t index) {
     if (!E.objects || index < 0) return 0;
     uintptr_t chunks = RdOr<uintptr_t>(E.objects + 0x10, 0);
-    uintptr_t chunk = RdOr<uintptr_t>(chunks + (index / 0x10000) * 8, 0);
+    uintptr_t chunk = RdOr<uintptr_t>(chunks + static_cast<uintptr_t>(index / 0x10000) * 8, 0);
     if (!chunk) return 0;
-    return RdOr<uintptr_t>(chunk + (index % 0x10000) * E.itemSize, 0);
+    return RdOr<uintptr_t>(chunk + static_cast<uintptr_t>(index % 0x10000) * E.itemSize, 0);
 }
 
 bool NameOf(uint32_t comparisonIndex, uint32_t number, std::string& out) {
     uint32_t block = comparisonIndex >> 16, offset = (comparisonIndex & 0xFFFF) * 2;
     uintptr_t blockPtr;
     uint16_t hdr;
-    if (!E.names || block >= 8192 || !Rd(E.names + 0x10 + block * 8, blockPtr) || !Rd(blockPtr + offset, hdr))
+    if (!E.names || block >= 8192 || !Rd(E.names + 0x10 + static_cast<uintptr_t>(block) * 8, blockPtr) || !Rd(blockPtr + offset, hdr))
         return false;
     uint32_t len = hdr >> E.nameLenShift;
     if (len == 0 || len > 1024) return false;
     if (hdr & 1) {  // wide entry
         std::wstring w(len, L'\0');
-        if (!SafeCopy(&w[0], blockPtr + offset + 2, len * 2)) return false;
+        if (!SafeCopy(w.data(), blockPtr + offset + 2, size_t{len} * 2)) return false;
         out.clear();
         for (wchar_t c : w) out.push_back(c < 128 ? static_cast<char>(c) : '?');
     } else {
         out.resize(len);
-        if (!SafeCopy(&out[0], blockPtr + offset + 2, len)) return false;
+        if (!SafeCopy(out.data(), blockPtr + offset + 2, len)) return false;
     }
     if (number) out += "_" + std::to_string(number - 1);
     return true;
@@ -193,6 +194,7 @@ std::string PathName(uintptr_t obj) {
 std::vector<uintptr_t> FindObjects(const std::vector<std::string>& paths) {
     std::vector<uintptr_t> found(paths.size(), 0);
     std::vector<std::string> leaves;
+    leaves.reserve(paths.size());
     for (const std::string& p : paths) leaves.push_back(p.substr(p.find_last_of(".:") + 1));
     int32_t n = NumObjects();
     size_t left = paths.size();
@@ -219,12 +221,12 @@ bool FindProcessEvent(const Module& exe, std::string& report) {
     // ProcessEvent tests Function->FunctionFlags & FUNC_Native (0x400), then & FUNC_HasOutParms (0x400000).
     for (int slot = 0; slot < 200; ++slot) {
         uintptr_t f;
-        if (!Rd(vt + slot * 8, f) || !exe.InSection(f, ".text")) break;
+        if (!Rd(VtableEntry(vt, slot), f) || !exe.InSection(f, ".text")) break;
         if (!Scan(f, 0x400, "F7 ?? B0 00 00 00 00 04 00 00", 1).empty() &&
             !Scan(f, 0xF00, "F7 ?? B0 00 00 00 00 00 40 00", 1).empty()) {
             E.peSlot = slot;
             E.processEvent = f;
-            report = "vtable slot " + std::to_string(slot) + " (offset " + Hex(slot * 8) + "), rva " + Hex(exe.Rva(f));
+            report = "vtable slot " + std::to_string(slot) + " (offset " + Hex(VtableEntry(0, slot)) + "), rva " + Hex(exe.Rva(f));
             return true;
         }
     }

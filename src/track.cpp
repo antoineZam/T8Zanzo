@@ -50,7 +50,7 @@ DataVerdict Judge(const DataCheck& c) {
 }
 
 std::string Describe(const DataCheck& c) {
-    auto pct = [](uint64_t a, uint64_t b) { return b ? 100.0 * a / b : 0.0; };
+    auto pct = [](uint64_t a, uint64_t b) { return b ? 100.0 * static_cast<double>(a) / static_cast<double>(b) : 0.0; };
     char b[200];
     snprintf(b, sizeof b, "frame +1 on %.1f%% of %llu steps, move frame 1-2 on %.1f%% of %llu move changes, "
              "move frame +1 on %.1f%% of %llu frames in a move", pct(c.stepsByOne, c.steps),
@@ -165,7 +165,7 @@ void Tracker::LogStatsAndReset() {
             Log("STATS %s P%d frames_seen=%llu of %llu (%.2f%%) in %llu round(s), gaps=%llu max_gap=%u, "
                 "move_changes=%llu, rollbacks=%llu max_rollback=%u",
                 tag_, side + 1, static_cast<unsigned long long>(frames), static_cast<unsigned long long>(span),
-                span ? 100.0 * frames / span : 0.0, static_cast<unsigned long long>(s.rounds.load() + 1),
+                span ? 100.0 * static_cast<double>(frames) / static_cast<double>(span) : 0.0, static_cast<unsigned long long>(s.rounds.load() + 1),
                 static_cast<unsigned long long>(s.skips.load()), s.maxGap.load(),
                 static_cast<unsigned long long>(s.moves.load()), static_cast<unsigned long long>(s.rollbacks.load()),
                 s.maxRollback.load());

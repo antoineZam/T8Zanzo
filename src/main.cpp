@@ -202,7 +202,7 @@ void WatchMatches() {
     }
 }
 
-DWORD WINAPI MainThread(LPVOID) {
+DWORD WINAPI MainThread(LPVOID /*parameter*/) {
     LogInit(g_self);
     std::string r;
     settings::Load(ModDir() + ModStem() + L".ini", r);  // written with the defaults if missing
@@ -252,7 +252,7 @@ DWORD WINAPI MainThread(LPVOID) {
 
 }  // namespace
 
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_self = module;
         DisableThreadLibraryCalls(module);
