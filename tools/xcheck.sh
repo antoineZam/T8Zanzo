@@ -14,10 +14,10 @@ cc=(clang++ --target=x86_64-w64-mingw32 -fms-extensions -std=c++20 -O1 -Wall -We
     -isystem "$gcc/include/c++" -isystem "$gcc/include/c++/x86_64-w64-mingw32" -isystem /usr/x86_64-w64-mingw32/include
     -fuse-ld=lld -L"$gcc" -L/usr/x86_64-w64-mingw32/lib -static -nostdlib++ -lstdc++)
 "${cc[@]}" -shared src/*.cpp -o "$out/Zanzo.asi"
-"${cc[@]}" -municode tests/static_scan.cpp src/mem.cpp src/ue.cpp src/game.cpp -o "$out/static_scan.exe"
-"${cc[@]}" tests/hook_test.cpp src/hook.cpp src/mem.cpp -o "$out/hook_test.exe"
-"${cc[@]}" tests/rollback_test.cpp src/track.cpp src/mem.cpp src/log.cpp -o "$out/rollback_test.exe"
-"${cc[@]}" tests/datacheck_test.cpp src/track.cpp src/mem.cpp src/log.cpp -o "$out/datacheck_test.exe"
-"${cc[@]}" tests/settings_test.cpp src/settings.cpp -o "$out/settings_test.exe"
+while IFS=: read -r name sources; do  # the tests of tests/tests.txt
+    [[ -z $name || $name == \#* ]] && continue
+    # shellcheck disable=SC2086  # $sources is a list of files
+    "${cc[@]}" -municode "tests/$name.cpp" $sources -o "$out/$name.exe"
+done < tests/tests.txt
 python3 -c "import ast, sys; [ast.parse(open(p).read(), p) for p in sys.argv[1:]]" tools/*.py
 echo "compiled: $(ls "$out" | tr '\n' ' ')"

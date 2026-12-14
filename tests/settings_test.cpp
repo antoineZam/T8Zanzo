@@ -11,7 +11,7 @@
 
 using namespace zanzo;
 
-int main() {
+int wmain() {
     int fails = 0;
     auto check = [&](bool ok, const std::string& what) {
         printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());

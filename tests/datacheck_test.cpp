@@ -47,7 +47,7 @@ track::DataCheck Play(int frames, int len, F mf) {
 
 }  // namespace
 
-int main() {
+int wmain() {
     auto right = [](uint32_t inMove, int) { return inMove; };
     track::DataCheck c = Play(1200, 20, right);
     printf("     right data: %s\n", track::Describe(c).c_str());

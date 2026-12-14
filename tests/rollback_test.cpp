@@ -32,7 +32,7 @@ void Check(bool ok, const char* what) {
 
 }  // namespace
 
-int main() {
+int wmain() {
     FakePlayer p1, p2;
     const uintptr_t players[2] = {reinterpret_cast<uintptr_t>(p1.mem), reinterpret_cast<uintptr_t>(p2.mem)};
     const game::Offsets o;

@@ -60,7 +60,7 @@ void CallSlot1(Object* o, void* fn, void* parms) {
 
 }  // namespace
 
-int main() {
+int wmain() {
     Module self;
     LoadModule(GetModuleHandleW(nullptr), self);
     Object obj{kVtable};

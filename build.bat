@@ -1,9 +1,8 @@
 @echo off
 rem Builds build\Zanzo.asi with the Visual Studio C++ build tools (2019 or later, x64).
 rem   build.bat        the mod
-rem   build.bat test   also the tests, then runs them: build\static_scan.exe (the load-time pattern scans on the game
-rem                    exe on disk), build\hook_test.exe (the vtable hook), build\rollback_test.exe (rollbacks),
-rem                    build\datacheck_test.exe (the player data check of the safe mode), build\settings_test.exe (Zanzo.ini)
+rem   build.bat test   also the tests listed in tests\tests.txt, then runs them (static_scan reads the game exe on
+rem                    disk, and is skipped when the game is not installed)
 setlocal
 cd /d "%~dp0"
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -24,23 +23,20 @@ cl %CFLAGS% /Fo:build\obj\ /Fd:build\obj\ src\*.cpp build\obj\Zanzo.res /LD /Fe:
 echo built %CD%\build\Zanzo.asi
 if /i not "%~1"=="test" exit /b 0
 if not exist build\test mkdir build\test
-cl %CFLAGS% /Fo:build\test\ /Fd:build\test\ tests\static_scan.cpp src\mem.cpp src\ue.cpp src\game.cpp ^
-   /Fe:build\static_scan.exe /link %LFLAGS% kernel32.lib || exit /b 1
-cl %CFLAGS% /Fo:build\test\ /Fd:build\test\ tests\hook_test.cpp src\hook.cpp src\mem.cpp ^
-   /Fe:build\hook_test.exe /link %LFLAGS% kernel32.lib || exit /b 1
-cl %CFLAGS% /Fo:build\test\ /Fd:build\test\ tests\rollback_test.cpp src\track.cpp src\mem.cpp src\log.cpp ^
-   /Fe:build\rollback_test.exe /link %LFLAGS% kernel32.lib || exit /b 1
-cl %CFLAGS% /Fo:build\test\ /Fd:build\test\ tests\datacheck_test.cpp src\track.cpp src\mem.cpp src\log.cpp ^
-   /Fe:build\datacheck_test.exe /link %LFLAGS% kernel32.lib || exit /b 1
-cl %CFLAGS% /Fo:build\test\ /Fd:build\test\ tests\settings_test.cpp src\settings.cpp ^
-   /Fe:build\settings_test.exe /link %LFLAGS% kernel32.lib || exit /b 1
+for /f "usebackq eol=# tokens=1,* delims=: " %%a in ("tests\tests.txt") do (
+   cl %CFLAGS% /Fo:build\test\ /Fd:build\test\ tests\%%a.cpp %%b /Fe:build\%%a.exe /link %LFLAGS% kernel32.lib || exit /b 1
+)
 echo built the tests in %CD%\build
 set "FAILED="
-for %%t in (hook_test rollback_test datacheck_test settings_test) do (
-   echo --- %%t
-   build\%%t.exe || set "FAILED=1"
-)
-echo --- static_scan
-build\static_scan.exe || set "FAILED=1"
+for /f "usebackq eol=# tokens=1 delims=: " %%a in ("tests\tests.txt") do call :run %%a
 if defined FAILED (echo TESTS FAILED & exit /b 1)
 echo all tests passed
+exit /b 0
+
+rem One test: 0 passed, 77 skipped, anything else failed.
+:run
+echo --- %1
+build\%1.exe
+set "RC=%ERRORLEVEL%"
+if "%RC%"=="77" (echo %1 skipped) else if not "%RC%"=="0" set "FAILED=1"
+exit /b 0
