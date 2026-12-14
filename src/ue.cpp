@@ -15,6 +15,7 @@ Engine E;
 
 namespace {
 
+constexpr int kMaxFields = 4096;  // properties of one struct, class or function: more means a list that loops
 std::vector<uintptr_t> g_objectCandidates, g_nameCandidates;  // by votes, most first
 
 std::string Hex(uintptr_t v) {
@@ -267,7 +268,9 @@ std::vector<Param> Params(uintptr_t func) {
     std::vector<Param> out;
     if (!E.fieldName) return out;
     uintptr_t f = RdOr<uintptr_t>(func + kStructChildProps, 0);
-    for (int guard = 0; Plausible(f) && guard < 64; ++guard, f = RdOr<uintptr_t>(f + E.fieldNext, 0)) {
+    // A class can declare well over 64 properties (seen in game: PrimitiveComponent's CustomPrimitiveData lies past
+    // them); the guard only stops a list that loops.
+    for (int guard = 0; Plausible(f) && guard < kMaxFields; ++guard, f = RdOr<uintptr_t>(f + E.fieldNext, 0)) {
         Param p;
         uint32_t name[2], typeName[2];
         uintptr_t cls = RdOr<uintptr_t>(f + 0x08, 0);  // FFieldClass*, its FName first
