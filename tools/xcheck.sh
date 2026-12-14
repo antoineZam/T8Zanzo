@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 out=${1:-/tmp/zanzo-xcheck}
 mkdir -p "$out"
 gcc=$(ls -d /usr/lib/gcc/x86_64-w64-mingw32/*-win32 | tail -1)
-cc=(clang++ --target=x86_64-w64-mingw32 -fms-extensions -std=c++17 -O1 -Wall -Wextra -Werror
+cc=(clang++ --target=x86_64-w64-mingw32 -fms-extensions -std=c++20 -O1 -Wall -Wextra -Werror
     -Wno-unused-command-line-argument -Wno-missing-field-initializers -Wno-cast-function-type
     -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DNOMINMAX -DNDEBUG
     -isystem "$gcc/include/c++" -isystem "$gcc/include/c++/x86_64-w64-mingw32" -isystem /usr/x86_64-w64-mingw32/include
