@@ -31,8 +31,9 @@ int wmain(int argc, wchar_t** argv) {
         printf("cannot read the PE headers\n");
         return 2;
     }
+    const char* build = game::BuildName(m);
     printf("stamp %#x, image size %#llx, build %s\n", m.stamp, static_cast<unsigned long long>(m.size),
-           *game::BuildName(m) ? game::BuildName(m) : "unknown");
+           *build ? build : "unknown");
     char probe[8];
     bool safe = !SafeCopy(probe, 0x7FFF00000000ull, sizeof probe) && SafeCopy(probe, m.base, sizeof probe);
     printf("safe reads: %s\n", safe ? "ok (unmapped address refused, mapped one read)" : "BROKEN");

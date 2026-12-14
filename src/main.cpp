@@ -35,9 +35,10 @@ unsigned long long U(uintptr_t a) { return static_cast<unsigned long long>(a); }
 std::string PathText(HMODULE m) { return Ascii(ModulePath(m)); }
 
 void LogGameAndLoaders() {
+    const char* build = game::BuildName(g_exe);
     Log("GAME exe=%s pid=%lu base=%#llx image_size=%#llx stamp=%#x build=%s", PathText(nullptr).c_str(),
         GetCurrentProcessId(), U(g_exe.base), U(g_exe.size), g_exe.stamp,
-        *game::BuildName(g_exe) ? game::BuildName(g_exe) : "unknown (not one this version was made on)");
+        *build ? build : "unknown (not one this version was made on)");
     if (HMODULE loader = GetModuleHandleW(L"dinput8.dll"))
         Log("ASI_LOADER %s version %s", PathText(loader).c_str(), ModuleVersion(loader).c_str());
     else
