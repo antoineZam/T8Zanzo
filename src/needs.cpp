@@ -1,0 +1,150 @@
+#include "needs.h"
+
+#include <cstdio>
+#include <cstring>
+
+#include "log.h"
+#include "mem.h"
+#include "ue.h"
+
+namespace zanzo::needs {
+
+// One entry per line: tools/check_names.py reads them as they are written here.
+const std::vector<Need>& All() {
+    static const std::vector<Need> kNeeds = {
+        // J1: a host actor and a pool of posed meshes
+        {"/Script/Engine.Actor", "J1", false, "class of the ghosts' host actor", nullptr},
+        {"/Script/Engine.SkeletalMeshActor", "J1", true, "host actor if a plain Actor cannot be spawned (REN-1)", nullptr},
+        {"/Script/Engine.GameplayStatics", "J1", false, "static library: spawning the host actor", nullptr},
+        {"/Script/Engine.GameplayStatics:BeginDeferredActorSpawnFromClass", "J1", false, "spawn the host actor", nullptr},
+        {"/Script/Engine.GameplayStatics:FinishSpawningActor", "J1", false, "finish spawning the host actor", nullptr},
+        {"/Script/Engine.Actor:AddComponentByClass", "J1", false, "add the ghosts' mesh components", nullptr},
+        {"/Script/Engine.Actor:FinishAddComponent", "J1", true, "finish a deferred component", nullptr},
+        {"/Script/Engine.Actor:K2_DestroyActor", "J1", false, "destroy the host when the match ends", nullptr},
+        {"/Script/Engine.ActorComponent:K2_DestroyComponent", "J1", true, "destroy one ghost component", nullptr},
+        {"/Script/Engine.PoseableMeshComponent", "J1", false, "class of a ghost: a mesh posed bone by bone", nullptr},
+        {"/Script/Engine.PoseableMeshComponent:CopyPoseFromSkeletalComponent", "J1", false, "freeze the fighter's pose",
+         nullptr},
+        {"/Script/Engine.SkinnedMeshComponent:SetSkinnedAssetAndUpdate", "J1", false, "give a ghost the fighter's mesh",
+         "/Script/Engine.SkinnedMeshComponent:SetSkeletalMesh"},
+        {"/Script/Engine.SkinnedMeshComponent:SetSkeletalMesh", "J1", true, "the same, engine 5.0 name", nullptr},
+        {"/Script/Engine.SkinnedMeshComponent:GetSkinnedAsset", "J1", false, "read the fighter's mesh",
+         "/Script/Engine.SkinnedMeshComponent@SkinnedAsset"},
+        {"/Script/Engine.SkinnedMeshComponent@SkinnedAsset", "J1", true, "the same, read as a property", nullptr},
+        {"/Script/Engine.SkinnedMeshComponent:SetLeaderPoseComponent", "J1", false, "costume parts follow the ghost's pose",
+         "/Script/Engine.SkinnedMeshComponent:SetMasterPoseComponent"},
+        {"/Script/Engine.SkinnedMeshComponent:SetMasterPoseComponent", "J1", true, "the same, engine 5.0 name", nullptr},
+        {"/Script/Engine.SceneComponent:K2_GetComponentToWorld", "J1", false, "where the fighter's mesh is", nullptr},
+        {"/Script/Engine.SceneComponent:K2_SetWorldTransform", "J1", false, "put a ghost there", nullptr},
+        {"/Script/Engine.SceneComponent:SetVisibility", "J1", false, "show / hide a ghost", nullptr},
+        {"/Script/Engine.SceneComponent:SetHiddenInGame", "J1", true, "show / hide a ghost (other flag)", nullptr},
+        {"/Script/Engine.Actor:SetActorHiddenInGame", "J1", true, "hide every ghost at once", nullptr},
+        {"/Script/Engine.PrimitiveComponent:SetCastShadow", "J1", false, "ghosts cast no shadow", nullptr},
+        {"/Script/Engine.PrimitiveComponent:SetCollisionEnabled", "J1", false, "ghosts collide with nothing", nullptr},
+        {"/Script/Polaris.PolarisMasterSkeletalMeshComponent", "J1", false, "class of the fighter's MasterMesh", nullptr},
+        // J2: the ghost material
+        {"/Script/Engine.Material", "J2", false, "materials of the game (inventory)", nullptr},
+        {"/Script/Engine.MaterialInstanceConstant", "J2", false, "material instances of the game (inventory)", nullptr},
+        {"/Script/Engine.MaterialInstanceDynamic", "J2", false, "the ghost's own material", nullptr},
+        {"/Script/Engine.PrimitiveComponent:GetNumMaterials", "J2", false, "how many materials a ghost part has", nullptr},
+        {"/Script/Engine.PrimitiveComponent:SetMaterial", "J2", false, "put the ghost material on a part", nullptr},
+        {"/Script/Engine.KismetMaterialLibrary:CreateDynamicMaterialInstance", "J2", false,
+         "a dynamic material from a material of the game", "/Script/Engine.PrimitiveComponent:CreateDynamicMaterialInstance"},
+        {"/Script/Engine.PrimitiveComponent:CreateDynamicMaterialInstance", "J2", true, "the same, on a component", nullptr},
+        {"/Script/Engine.MaterialInstanceDynamic:SetVectorParameterValue", "J2", false, "colour of the ghost", nullptr},
+        {"/Script/Engine.MaterialInstanceDynamic:SetScalarParameterValue", "J2", false, "opacity, fade", nullptr},
+        {"/Script/Engine.MeshComponent:SetScalarParameterValueOnMaterials", "J2", true, "fade every part at once", nullptr},
+        {"/Script/Engine.MeshComponent:SetVectorParameterValueOnMaterials", "J2", true, "colour every part at once", nullptr},
+        {"/Script/Engine.MeshComponent:SetOverlayMaterial", "J2", true, "overlay material (engine 5.1 and later)", nullptr},
+        {"/Script/Engine.MeshComponent@OverlayMaterial", "J2", true, "overlay material the game sets (Heat, Rage)", nullptr},
+        {"/Script/Engine.PrimitiveComponent:SetTranslucentSortPriority", "J2", true, "draw order of the ghosts", nullptr},
+        {"/Script/Engine.KismetSystemLibrary:LoadAsset_Blocking", "J2", true, "load a material by path (pak fallback)",
+         nullptr},
+        // J3-J4: positions, sound, particle fallback
+        {"/Script/Engine.Actor@RootComponent", "J3", false, "the fighter's root component", nullptr},
+        {"/Script/Engine.SceneComponent@RelativeLocation", "J3", false, "fighter position", "/Script/Engine.Actor:K2_GetActorLocation"},
+        {"/Script/Engine.SceneComponent@RelativeRotation", "J3", false, "fighter facing", "/Script/Engine.Actor:K2_GetActorRotation"},
+        {"/Script/Engine.Actor:K2_GetActorLocation", "J3", true, "fighter position, by a call", nullptr},
+        {"/Script/Engine.Actor:K2_GetActorRotation", "J3", true, "fighter facing, by a call", nullptr},
+        {"/Script/AkAudio.AkGameplayStatics:PostEventByName", "J4", false, "the evade sound", nullptr},
+        {"/Script/Niagara.NiagaraFunctionLibrary:SpawnSystemAtLocation", "J4", true, "particles if no ghost can be drawn",
+         nullptr},
+    };
+    return kNeeds;
+}
+
+namespace {
+
+struct Split {
+    std::string object;  // the class or function path FindObjects takes
+    std::string property;  // after '@', else empty
+};
+Split SplitPath(const char* path) {
+    std::string p(path);
+    size_t at = p.find('@');
+    if (at == std::string::npos) return {p, ""};
+    return {p.substr(0, at), p.substr(at + 1)};
+}
+
+std::string Describe(uintptr_t fn) {
+    uint32_t flags = RdOr<uint32_t>(fn + ue::kFuncFlags, 0);
+    uint16_t size = RdOr<uint16_t>(fn + ue::kFuncParmsSize, 0);
+    char b[80];
+    snprintf(b, sizeof b, " (%s, %u bytes of parameters):", flags & ue::FUNC_Native ? "native" : "script", size);
+    std::string out = b;
+    std::vector<ue::Param> params = ue::Params(fn);
+    for (const ue::Param& p : params) {
+        snprintf(b, sizeof b, " %s %s @%#x %d;", p.name.c_str(), p.type.c_str(), p.offset, p.size);
+        out += b;
+    }
+    if (params.empty()) out += " none";
+    return out;
+}
+
+}  // namespace
+
+bool LogInventory(std::string& summary) {
+    const std::vector<Need>& all = All();
+    std::vector<std::string> paths;
+    for (const Need& n : all) paths.push_back(SplitPath(n.path).object);
+    std::vector<uintptr_t> objs = ue::FindObjects(paths);
+    std::vector<bool> found(all.size());
+    for (size_t i = 0; i < all.size(); ++i) {
+        Split s = SplitPath(all[i].path);
+        found[i] = objs[i] && (s.property.empty() || ue::ParamOffset(objs[i], s.property.c_str()) >= 0);
+    }
+    auto foundPath = [&](const char* path) {
+        for (size_t j = 0; j < all.size(); ++j)
+            if (strcmp(all[j].path, path) == 0) return static_cast<bool>(found[j]);
+        return false;
+    };
+    int ok = 0;
+    bool usable = true;
+    std::string missing;
+    for (size_t i = 0; i < all.size(); ++i) {
+        const Need& n = all[i];
+        Split s = SplitPath(n.path);
+        std::string detail;
+        if (found[i]) {
+            ++ok;
+            if (!s.property.empty())
+                detail = " at " + std::to_string(ue::ParamOffset(objs[i], s.property.c_str()));
+            else if (s.object.find(':') != std::string::npos)
+                detail = Describe(objs[i]);
+        } else {
+            bool altOk = n.alt && foundPath(n.alt);
+            if (!n.optional && !altOk) usable = false;
+            missing += std::string(missing.empty() ? " " : ", ") + n.path;
+            detail = n.alt ? std::string(" -> alternative ") + n.alt + (altOk ? " there" : " MISSING too")
+                           : (n.optional ? " (optional)" : " (REQUIRED)");
+        }
+        Log("UNREAL %-7s %s %s%s | %s", found[i] ? "ok" : "MISSING", n.milestone, n.path, detail.c_str(), n.use);
+    }
+    char b[120];
+    snprintf(b, sizeof b, "%d/%zu found, %s", ok, all.size(),
+             usable ? "every required one or its alternative there" : "A REQUIRED ONE IS MISSING");
+    summary = b + (missing.empty() ? std::string() : " | missing:" + missing);
+    return usable;
+}
+
+}  // namespace zanzo::needs

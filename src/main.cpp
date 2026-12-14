@@ -14,6 +14,7 @@
 #include "hook.h"
 #include "log.h"
 #include "mem.h"
+#include "needs.h"
 #include "settings.h"
 #include "track.h"
 #include "ue.h"
@@ -135,7 +136,7 @@ void SetupMatch() {
     }
     // Reflection first: reading a class's or a function's properties needs the FField layout. Whatever failed is
     // tried again at the next match.
-    static bool layoutOk = false, fightersOk = false;
+    static bool layoutOk = false, fightersOk = false, inventoried = false;
     std::string r;
     if (!layoutOk) {
         uintptr_t fn = ue::FindObjects({"/Script/Niagara.NiagaraFunctionLibrary:SpawnSystemAttached"})[0];
@@ -147,6 +148,11 @@ void SetupMatch() {
     if (!fightersOk) {
         fightersOk = fighters::Init(r);
         Log("FIGHTERS_INIT %s %s", fightersOk ? "ok:" : "FAILED (tried again at the next match):", r.c_str());
+    }
+    if (!inventoried) {  // the classes, functions and properties of the next milestones (J0)
+        inventoried = true;
+        needs::LogInventory(r);
+        Log("UNREAL_INVENTORY %s", r.c_str());
     }
 }
 
