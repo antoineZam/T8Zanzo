@@ -111,15 +111,6 @@ std::vector<uintptr_t> Scan(uintptr_t start, size_t size, const char* pattern, s
     return hits;
 }
 
-std::vector<std::pair<size_t, uintptr_t>> Qwords(uintptr_t start, size_t size) {
-    std::vector<std::pair<size_t, uintptr_t>> out;
-    uintptr_t chunk[0x40];
-    for (size_t off = 0; off < size; off += sizeof chunk)
-        if (SafeCopy(chunk, start + off, sizeof chunk))
-            for (size_t i = 0; i < 0x40; ++i) out.push_back({off + i * 8, chunk[i]});
-    return out;
-}
-
 uintptr_t RipTarget(uintptr_t instr, int dispOffset, int length) {
     int32_t disp;
     if (!Rd(instr + dispOffset, disp)) return 0;

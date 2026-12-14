@@ -190,11 +190,6 @@ std::string PathName(uintptr_t obj) {
     return out;
 }
 
-bool IsLiveObject(uintptr_t obj) {
-    int32_t idx;
-    return Plausible(obj) && Rd(obj + kObjIndex, idx) && ObjectAt(idx) == obj;
-}
-
 std::vector<uintptr_t> FindObjects(const std::vector<std::string>& paths) {
     std::vector<uintptr_t> found(paths.size(), 0);
     std::vector<std::string> leaves;
@@ -287,81 +282,11 @@ int ParamOffset(uintptr_t func, const char* name) {
     return -1;
 }
 
-namespace {
-
-uintptr_t ItemOf(uintptr_t obj) {
-    int32_t idx;
-    if (!Rd(obj + kObjIndex, idx) || idx < 0 || ObjectAt(idx) != obj) return 0;
-    uintptr_t chunks = RdOr<uintptr_t>(E.objects + 0x10, 0);
-    uintptr_t chunk = RdOr<uintptr_t>(chunks + (idx / 0x10000) * 8, 0);
-    return chunk ? chunk + (idx % 0x10000) * E.itemSize : 0;
-}
-
-using ProcessEventFn = void(__fastcall*)(uintptr_t obj, uintptr_t func, void* parms);
-
-bool CallRaw(ProcessEventFn pe, uintptr_t obj, uintptr_t func, void* parms) {
-    __try {
-        pe(obj, func, parms);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
-}  // namespace
-
-bool FindName(const char* text, FName& out) {
-    if (!E.names) return false;
-    const size_t kBlockBytes = 0x20000;  // FNameEntryAllocator: 64 Ki entries with a 2-byte stride per block
-    size_t want = strlen(text);
-    uint32_t current = RdOr<uint32_t>(E.names + 0x8, ~0u), cursor = RdOr<uint32_t>(E.names + 0xC, 0);
-    if (current >= 8192) return false;
-    std::vector<uint8_t> block(kBlockBytes);
-    for (uint32_t b = 0; b <= current; ++b) {
-        uintptr_t base = RdOr<uintptr_t>(E.names + 0x10 + b * 8, 0);
-        size_t limit = b == current ? cursor : kBlockBytes;
-        if (!base || limit > kBlockBytes || !SafeCopy(block.data(), base, limit)) continue;
-        for (size_t off = 0; off + 2 <= limit;) {
-            uint16_t hdr;
-            memcpy(&hdr, &block[off], 2);
-            uint32_t len = hdr >> E.nameLenShift;
-            if (!len) break;  // the rest of the block is unused
-            bool wide = hdr & 1;
-            size_t bytes = len * (wide ? 2 : 1);
-            if (!wide && len == want && off + 2 + bytes <= limit &&
-                _strnicmp(reinterpret_cast<const char*>(&block[off + 2]), text, len) == 0) {
-                out.comparisonIndex = (b << 16) | static_cast<uint32_t>(off >> 1);
-                out.number = 0;
-                return true;
-            }
-            off = (off + 2 + bytes + 1) & ~size_t(1);
-        }
-    }
-    return false;
-}
-
 bool IsA(uintptr_t obj, uintptr_t cls) {
     uintptr_t c = RdOr<uintptr_t>(obj + kObjClass, 0);
     for (int i = 0; c && i < 32; ++i, c = RdOr<uintptr_t>(c + kStructSuper, 0))
         if (c == cls) return true;
     return false;
-}
-
-bool AddToRoot(uintptr_t obj) {
-    uintptr_t item = ItemOf(obj);
-    if (!item) return false;
-    InterlockedOr(reinterpret_cast<volatile LONG*>(item + 8), kRootSet);
-    return true;
-}
-
-int32_t ItemFlags(uintptr_t obj) {
-    uintptr_t item = ItemOf(obj);
-    return item ? RdOr<int32_t>(item + 8, 0) : 0;
-}
-
-bool Call(uintptr_t obj, uintptr_t func, void* parms) {
-    if (!E.processEvent || !obj || !func) return false;
-    return CallRaw(reinterpret_cast<ProcessEventFn>(E.processEvent), obj, func, parms);
 }
 
 }  // namespace zanzo::ue

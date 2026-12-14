@@ -46,8 +46,4 @@ std::vector<uintptr_t> Scan(uintptr_t start, size_t size, const char* pattern, s
 // Target of a rip-relative operand: the instruction at `instr`, its disp32 at +dispOffset, its length.
 uintptr_t RipTarget(uintptr_t instr, int dispOffset, int length);
 
-// The qwords of [start, start + size) as (offset from start, value), read 0x200 bytes at a time: an unreadable
-// piece is skipped.
-std::vector<std::pair<size_t, uintptr_t>> Qwords(uintptr_t start, size_t size);
-
 }  // namespace zanzo

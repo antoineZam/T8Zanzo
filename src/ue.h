@@ -12,10 +12,9 @@ namespace zanzo::ue {
 // UObject: vtable 0x00, ObjectFlags 0x08, InternalIndex 0x0C, ClassPrivate 0x10, NamePrivate 0x18, OuterPrivate 0x20.
 constexpr int kObjFlags = 0x08, kObjIndex = 0x0C, kObjClass = 0x10, kObjName = 0x18, kObjOuter = 0x20;
 // UStruct::SuperStruct, ChildProperties (FField list); UFunction fields (checked against ProcessEvent's code: 0xB0).
-constexpr int kStructSuper = 0x40, kStructChildProps = 0x50, kStructSize = 0x58;
+constexpr int kStructSuper = 0x40, kStructChildProps = 0x50;
 constexpr uint32_t RF_ClassDefaultObject = 0x10, RF_ArchetypeObject = 0x20;
-constexpr int32_t kRootSet = 1 << 30;  // EInternalObjectFlags::RootSet in FUObjectItem::Flags
-constexpr int kFuncFlags = 0xB0, kFuncNumParms = 0xB4, kFuncParmsSize = 0xB6, kFuncRetOffset = 0xB8, kFuncNative = 0xD8;
+constexpr int kFuncFlags = 0xB0, kFuncParmsSize = 0xB6;
 constexpr uint32_t FUNC_Native = 0x400;
 
 struct Engine {
@@ -45,7 +44,6 @@ bool NameOf(uint32_t comparisonIndex, uint32_t number, std::string& out);
 std::string ObjName(uintptr_t obj);
 std::string ClassName(uintptr_t obj);
 std::string PathName(uintptr_t obj);  // /Script/Niagara.NiagaraFunctionLibrary:SpawnSystemAttached
-bool IsLiveObject(uintptr_t obj);     // its InternalIndex points back to it in GUObjectArray
 
 // Several objects by full path name, in one pass over GUObjectArray (0 = not found).
 std::vector<uintptr_t> FindObjects(const std::vector<std::string>& paths);
@@ -57,20 +55,7 @@ struct Param {
 std::vector<Param> Params(uintptr_t func);  // needs FindFieldLayout first
 int ParamOffset(uintptr_t func, const char* name);  // -1 if the function has no such parameter
 
-struct FName {
-    uint32_t comparisonIndex = 0, number = 0;
-};
-// The FName of a text already in the name pool (case-insensitive, number 0), by reading the whole pool: slow, for
-// the watch thread. False if the pool does not hold it.
-bool FindName(const char* text, FName& out);
-
 // obj's class is cls or derives from it (SuperStruct chain).
 bool IsA(uintptr_t obj, uintptr_t cls);
-// Keeps obj from being garbage collected (UObject::AddToRoot: the RootSet flag of its FUObjectItem).
-bool AddToRoot(uintptr_t obj);
-int32_t ItemFlags(uintptr_t obj);
-
-// UObject::ProcessEvent(obj, func, parms) on the calling thread (the game thread). False if it faulted.
-bool Call(uintptr_t obj, uintptr_t func, void* parms);
 
 }  // namespace zanzo::ue
