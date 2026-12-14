@@ -12,12 +12,9 @@ namespace {
 
 using ProcessEventFn = void(__fastcall*)(void* self, void* function, void* parms);
 
-struct Patched {
-    uintptr_t vtable;
-    ProcessEventFn original;
-};
 constexpr int kMax = 16;
-Patched g_patched[kMax];
+uintptr_t g_vtables[kMax], g_entries[kMax];
+std::atomic<ProcessEventFn> g_originals[kMax];  // what each slot held: the game's function or another mod's hook
 std::atomic<int> g_count{0};
 std::atomic<Callback> g_callback{nullptr};
 std::atomic<uint64_t> g_calls{0}, g_faults{0};
@@ -27,8 +24,8 @@ ProcessEventFn OriginalFor(void* self) {
     uintptr_t vt = RdOr<uintptr_t>(reinterpret_cast<uintptr_t>(self), 0);
     int n = g_count.load(std::memory_order_acquire);
     for (int i = 0; i < n; ++i)
-        if (g_patched[i].vtable == vt) return g_patched[i].original;
-    return g_patched[0].original;  // cannot happen: only objects using a patched vtable land here
+        if (g_vtables[i] == vt) return g_originals[i].load(std::memory_order_acquire);
+    return g_originals[0].load(std::memory_order_acquire);  // cannot happen: only patched vtables land here
 }
 
 void RunCallback(Callback cb, void* self, void* function, void* parms) {
@@ -46,6 +43,41 @@ void __fastcall Hook(void* self, void* function, void* parms) {
     original(self, function, parms);
 }
 
+uintptr_t Ours() { return reinterpret_cast<uintptr_t>(&Hook); }
+
+HMODULE ModuleAt(uintptr_t a) {
+    HMODULE m = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(a), &m))
+        return nullptr;
+    return m;
+}
+
+bool IsCode(uintptr_t a) {
+    MEMORY_BASIC_INFORMATION mbi;
+    if (!VirtualQuery(reinterpret_cast<void*>(a), &mbi, sizeof mbi)) return false;
+    return mbi.State == MEM_COMMIT &&
+           (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+}
+
+std::string FileName(HMODULE m) {
+    wchar_t p[MAX_PATH] = {};
+    if (!m || !GetModuleFileNameW(m, p, MAX_PATH)) return "?";
+    std::wstring w(p);
+    w = w.substr(w.find_last_of(L"\\/") + 1);
+    std::string s;
+    for (wchar_t c : w) s.push_back(c < 128 ? static_cast<char>(c) : '?');
+    return s;
+}
+
+// "Some.asi+0x1a2b0": where a code address is.
+std::string Where(uintptr_t a) {
+    HMODULE m = ModuleAt(a);
+    char b[40];
+    snprintf(b, sizeof b, "+%#llx", static_cast<unsigned long long>(m ? a - reinterpret_cast<uintptr_t>(m) : a));
+    return FileName(m) + b;
+}
+
 }  // namespace
 
 void SetCallback(Callback cb) { g_callback = cb; }
@@ -54,16 +86,22 @@ uint64_t Faults() { return g_faults; }
 
 bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string& report) {
     std::lock_guard<std::mutex> lock(g_installMu);
-    char buf[200];
+    char buf[300];
     uintptr_t entry = vtable + slot * 8, current;
     int n = g_count.load();
     for (int i = 0; i < n; ++i)
-        if (g_patched[i].vtable == vtable) {
+        if (g_vtables[i] == vtable) {
             report = "already hooked";
             return true;
         }
-    if (!exe.InSection(vtable, ".rdata") || !Rd(entry, current) || !exe.InSection(current, ".text")) {
+    if (!exe.InSection(vtable, ".rdata") || !Rd(entry, current)) {
         report = "not a vtable of the game exe";
+        return false;
+    }
+    // The game's own function, or another loaded module's hook (never ours: that would call itself).
+    bool game = exe.InSection(current, ".text");
+    if (current == Ours() || (!game && (!IsCode(current) || !ModuleAt(current) || ModuleAt(current) == ModuleAt(Ours())))) {
+        report = "the slot holds neither the game's code nor another loaded module's (" + Where(current) + ")";
         return false;
     }
     if (n >= kMax) {
@@ -71,7 +109,9 @@ bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string
         return false;
     }
     // The table entry first (the hook looks the original up there), then the slot.
-    g_patched[n] = {vtable, reinterpret_cast<ProcessEventFn>(current)};
+    g_vtables[n] = vtable;
+    g_entries[n] = entry;
+    g_originals[n].store(reinterpret_cast<ProcessEventFn>(current), std::memory_order_release);
     g_count.store(n + 1, std::memory_order_release);
     DWORD old;
     if (!VirtualProtect(reinterpret_cast<void*>(entry), 8, PAGE_READWRITE, &old)) {
@@ -80,12 +120,44 @@ bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string
         report = buf;
         return false;
     }
-    InterlockedExchangePointer(reinterpret_cast<void**>(entry), reinterpret_cast<void*>(&Hook));
+    // Only if the slot still holds what was read: another mod hooking at the same moment is not overwritten.
+    void* before = InterlockedCompareExchangePointer(reinterpret_cast<void* volatile*>(entry),
+                                                     reinterpret_cast<void*>(Ours()), reinterpret_cast<void*>(current));
     VirtualProtect(reinterpret_cast<void*>(entry), 8, old, &old);
-    snprintf(buf, sizeof buf, "vtable rva %#llx slot %d: original rva %#llx -> ours",
-             static_cast<unsigned long long>(exe.Rva(vtable)), slot, static_cast<unsigned long long>(exe.Rva(current)));
+    if (before != reinterpret_cast<void*>(current)) {
+        g_count.store(n);
+        report = "the slot changed while hooking (now " + Where(reinterpret_cast<uintptr_t>(before)) + "): not hooked";
+        return false;
+    }
+    if (game)
+        snprintf(buf, sizeof buf, "vtable rva %#llx slot %d: original rva %#llx -> ours",
+                 static_cast<unsigned long long>(exe.Rva(vtable)), slot, static_cast<unsigned long long>(exe.Rva(current)));
+    else
+        snprintf(buf, sizeof buf, "vtable rva %#llx slot %d: held by %s -> ours, which calls it",
+                 static_cast<unsigned long long>(exe.Rva(vtable)), slot, Where(current).c_str());
     report = buf;
     return true;
+}
+
+std::string SlotModule(const Module& exe, uintptr_t vtable, int slot) {
+    uintptr_t current;
+    if (!Rd(vtable + slot * 8, current)) return "?";
+    if (exe.InSection(current, ".text")) return "";
+    HMODULE m = ModuleAt(current);
+    return m ? FileName(m) : "?";
+}
+
+std::string Lost() {
+    std::string out;
+    int n = g_count.load(std::memory_order_acquire);
+    for (int i = 0; i < n; ++i) {
+        uintptr_t current;
+        if (!Rd(g_entries[i], current) || current == Ours()) continue;
+        char b[40];
+        snprintf(b, sizeof b, "vtable %#llx", static_cast<unsigned long long>(g_vtables[i]));
+        out += std::string(out.empty() ? "" : ", ") + b + " now holds " + Where(current);
+    }
+    return out;
 }
 
 }  // namespace zanzo::hook
