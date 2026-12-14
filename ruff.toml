@@ -1,0 +1,15 @@
+# Python tools of the repository (tools/*.py): ruff check, with mypy --strict alongside (tools/xcheck.sh).
+line-length = 120
+target-version = "py38"
+
+[lint]
+select = ["ALL"]
+ignore = [
+    "COM812",   # trailing commas: left to the formatter
+    "CPY001",   # no copyright header in each file: the licence is LICENSE
+    "D203",     # one of the two incompatible blank-line rules for class docstrings
+    "D213",     # one of the two incompatible first-line rules for multi-line docstrings
+    "INP001",   # tools/ is a folder of scripts, not a package
+    "PLR2004",  # PE header offsets are numbers by nature
+    "T201",     # the scripts report by printing
+]
