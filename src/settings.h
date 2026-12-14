@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <variant>
 #include <vector>
 
 // Zanzo.ini, next to the .asi. Written with the defaults when missing; re-read when saved. A key missing from the
@@ -13,14 +14,14 @@ struct Settings {
     bool logMoves = false;  // every move change of both sides in the log
 };
 
-// One key of the ini: its name, the comment above it in the default ini, and the member it sets (one of them).
+// One key of the ini: its name, the member it sets (its type says how the value is read), the comment written
+// above it in the default ini, and the range of a number (a switch is 0 or 1).
 struct Key {
+    using Member = std::variant<bool Settings::*, int Settings::*, float Settings::*>;
     const char* name;
-    const char* help;                  // comment lines written above the key ('\n' between lines)
-    const char* section;               // starts a section of the default ini when not null
-    bool Settings::*flag = nullptr;    // 0 or 1
-    int Settings::*whole = nullptr;    // a whole number in [lo, hi]
-    float Settings::*real = nullptr;   // a number in [lo, hi]
+    Member member;
+    const char* help;               // comment lines ('\n' between lines)
+    const char* section = nullptr;  // starts a section of the default ini
     double lo = 0, hi = 1;
 };
 const std::vector<Key>& Keys();

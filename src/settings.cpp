@@ -10,27 +10,19 @@
 #include <map>
 #include <mutex>
 #include <sstream>
+#include <type_traits>
 
 namespace zanzo::settings {
 
-namespace {
-
-Key Flag(const char* name, bool Settings::*m, const char* help, const char* section = nullptr) {
-    Key k{name, help, section};
-    k.flag = m;
-    return k;
-}
-
-}  // namespace
-
 const std::vector<Key>& Keys() {
     static const std::vector<Key> kKeys = {
-        Flag("enabled", &Settings::enabled, "1 = on / 0 = the whole mod off"),
-        Flag("log", &Settings::log,
-             "1 = write Zanzo.log next to Zanzo.asi: what the mod finds in the game and what it decides, to\n"
-             "understand a problem or report it / 0 = no log",
-             "LOG"),
-        Flag("log_moves", &Settings::logMoves, "with log = 1: every move change of both sides too"),
+        {.name = "enabled", .member = &Settings::enabled, .help = "1 = on / 0 = the whole mod off"},
+        {.name = "log",
+         .member = &Settings::log,
+         .help = "1 = write Zanzo.log next to Zanzo.asi: what the mod finds in the game and what it decides, to\n"
+                 "understand a problem or report it / 0 = no log",
+         .section = "LOG"},
+        {.name = "log_moves", .member = &Settings::logMoves, .help = "with log = 1: every move change of both sides too"},
     };
     return kKeys;
 }
@@ -55,10 +47,13 @@ std::string Num(double x) {
 }
 
 std::string ValueText(const Key& k, const Settings& s) {
-    if (k.flag) return s.*k.flag ? "1" : "0";
-    if (k.whole) return std::to_string(s.*k.whole);
-    if (k.real) return Num(s.*k.real);
-    return "";
+    return std::visit(
+        [&](auto member) {
+            using T = std::remove_cvref_t<decltype(s.*member)>;
+            if constexpr (std::is_floating_point_v<T>) return Num(s.*member);
+            else return std::to_string(static_cast<int>(s.*member));
+        },
+        k.member);
 }
 
 // A number: clamped into [lo, hi]; a value that is not a number keeps `keep` (the value in force). What was changed
@@ -144,9 +139,13 @@ Settings Parse(const std::string& text, const Settings& previous, std::string& n
             notes += " " + key + ": unknown key, ignored;";
             continue;
         }
-        if (k->flag) s.*k->flag = Number(key, value, 0, 1, previous.*k->flag, true, notes) != 0;
-        if (k->whole) s.*k->whole = static_cast<int>(Number(key, value, k->lo, k->hi, previous.*k->whole, true, notes));
-        if (k->real) s.*k->real = static_cast<float>(Number(key, value, k->lo, k->hi, previous.*k->real, false, notes));
+        std::visit(
+            [&](auto member) {
+                using T = std::remove_cvref_t<decltype(s.*member)>;
+                double kept = static_cast<double>(previous.*member);
+                s.*member = static_cast<T>(Number(key, value, k->lo, k->hi, kept, std::is_integral_v<T>, notes));
+            },
+            k->member);
     }
     return s;
 }
