@@ -109,6 +109,7 @@ void SetupMatch() {
         Log("FIGHTER %s (%s) = %#llx vtable_rva=%#llx hook: %s%s", a.name.c_str(), a.cls.c_str(), U(a.obj), Rva(vt),
             ok ? "" : "FAILED ", r.c_str());
     }
+    fighters::RescanAll();  // the match's own components, not those seen at character select
     // Reflection first: reading a class's or a function's properties needs the FField layout. Whatever failed is
     // tried again at the next match.
     static bool layoutOk = false, fightersOk = false, inventoried = false;

@@ -22,8 +22,7 @@ uintptr_t g_meshClass = 0;  // watch thread only
 std::mutex g_mu;
 Actor g_side[2];
 // Game thread only.
-uintptr_t g_holder[2];
-ULONGLONG g_lastSeen[2];
+Holder g_holder[2];
 std::atomic<bool> g_scanWanted[2];
 
 bool SideActor(int side, Actor& out) {
@@ -33,6 +32,17 @@ bool SideActor(int side, Actor& out) {
 }
 
 }  // namespace
+
+Holder::Seen Holder::See(const Identity& id, uint64_t nowMs) {
+    if (id == id_) {
+        lastSeen_ = nowMs;
+        return Seen::Holder;
+    }
+    if (id_.obj && id.obj != id_.obj && nowMs - lastSeen_ < kHoldMs) return Seen::Busy;  // the holder still ticks
+    id_ = id;
+    lastSeen_ = nowMs;
+    return Seen::Taken;
+}
 
 bool Init(std::string& report) {
     if (!ue::E.fieldName) {
@@ -66,19 +76,14 @@ void OnActorEvent(uintptr_t actor) {
     int off = g_playerNumberOffset.load(std::memory_order_relaxed);
     uint32_t flags;
     int32_t side;
+    Identity id;
+    id.obj = actor;
     if (off <= 0 || !Rd(actor + ue::kObjFlags, flags) ||
         (flags & (ue::RF_ClassDefaultObject | ue::RF_ArchetypeObject)) || !Rd(actor + off, side) || side < 0 ||
-        side > 1)
+        side > 1 || !Rd(actor + ue::kObjIndex, id.index) || !Rd(actor + ue::kObjName, id.name))
         return;
-    ULONGLONG now = GetTickCount64();
-    if (actor == g_holder[side]) {
-        g_lastSeen[side] = now;
-        return;
-    }
-    if (g_holder[side] && now - g_lastSeen[side] < 200) return;  // the current one still ticks
+    if (g_holder[side].See(id, GetTickCount64()) != Holder::Seen::Taken) return;
     Actor a{actor, ue::ObjName(actor), ue::ClassName(actor)};
-    g_holder[side] = actor;
-    g_lastSeen[side] = now;
     {
         std::lock_guard<std::mutex> lock(g_mu);
         g_side[side] = a;
@@ -107,6 +112,10 @@ void ScanComponents() {
         for (uintptr_t m : meshes) names += " " + ue::ObjName(m);
         Log("COMPONENTS P%d (%s): %zu skeletal meshes:%s", s + 1, a.name.c_str(), meshes.size(), names.c_str());
     }
+}
+
+void RescanAll() {
+    for (std::atomic<bool>& wanted : g_scanWanted) wanted = true;
 }
 
 }  // namespace zanzo::fighters

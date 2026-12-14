@@ -18,11 +18,35 @@ bool Init(std::string& report);
 // The live fighter actors (class BP_Character_*_C; not components, not class defaults). Watch thread.
 std::vector<Actor> FindActors();
 
-// Game thread, on every hooked ProcessEvent: the actor's PlayerNumber gives its side. A new actor takes a side
-// when the one holding it has not ticked for 200 ms (character change, new match).
+// What tells two actors apart: the address, and the index and name the engine gave the object. The game can build a
+// new actor where a destroyed one was (seen between character select and the match): same address, new object.
+struct Identity {
+    uintptr_t obj = 0;
+    int32_t index = -1;  // InternalIndex
+    uint64_t name = 0;   // FName: comparison index and number
+    bool operator==(const Identity&) const = default;
+};
+
+// The actor holding a side. Another actor takes the side when the holder has not ticked for kHoldMs (character
+// change, new match), or at once when it was built at the holder's address (the holder is gone).
+class Holder {
+   public:
+    static constexpr uint64_t kHoldMs = 200;
+    enum class Seen : uint8_t { Holder, Busy, Taken };
+    Seen See(const Identity& id, uint64_t nowMs);
+
+   private:
+    Identity id_;
+    uint64_t lastSeen_ = 0;
+};
+
+// Game thread, on every hooked ProcessEvent: the actor's PlayerNumber gives its side, a Holder per side who holds it.
 void OnActorEvent(uintptr_t actor);
 
 // Watch thread: logs the skeletal mesh components of a side's actor (body and costume parts) once it changes.
 void ScanComponents();
+// Watch thread, at the start of a match: both sides' components again at the next ScanComponents (an actor taken at
+// character select may still have been building its costume parts).
+void RescanAll();
 
 }  // namespace zanzo::fighters

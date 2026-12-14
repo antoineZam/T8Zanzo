@@ -10,7 +10,8 @@ namespace zanzo::track {
 
 // Input word: low nibble = directions relative to the side the fighter faces, buttons above it.
 constexpr uint32_t UP = 0x1, DOWN = 0x2, BACK = 0x4, FORWARD = 0x8, DIRECTIONS = 0xF;
-constexpr uint32_t BUTTON_2 = 0x8000, BUTTON_3 = 0x1000;
+// Buttons, as seen in game: 1 = 0x4000 (2026-12-14), 2 = 0x8000, 3 = 0x1000 (2026-12-09); 4 not measured yet.
+constexpr uint32_t BUTTON_1 = 0x4000, BUTTON_2 = 0x8000, BUTTON_3 = 0x1000;
 
 // The last 16 input words, newest first.
 struct History {

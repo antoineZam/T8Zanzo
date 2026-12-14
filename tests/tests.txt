@@ -4,5 +4,7 @@ mem_test: src/mem.cpp
 hook_test: src/hook.cpp src/mem.cpp
 rollback_test: src/track.cpp src/mem.cpp src/log.cpp
 datacheck_test: src/track.cpp src/mem.cpp src/log.cpp
+inputs_test: src/track.cpp src/mem.cpp src/log.cpp
 settings_test: src/settings.cpp
+fighters_test: src/fighters.cpp src/ue.cpp src/mem.cpp src/log.cpp
 static_scan: src/mem.cpp src/ue.cpp src/game.cpp
