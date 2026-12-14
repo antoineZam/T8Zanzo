@@ -58,6 +58,14 @@ void ForEachObject(Visit&& visit) {
 }
 bool NameOf(uint32_t comparisonIndex, uint32_t number, std::string& out);
 std::string ObjName(uintptr_t obj);
+
+// An FName as a game function takes it (8 bytes: comparison index, number).
+struct FName {
+    uint32_t comparisonIndex = 0, number = 0;
+};
+// The FName of a text already in the name pool (case-insensitive, number 0), by reading the whole pool: slow, for
+// the watch thread. False if the pool does not hold it.
+bool FindName(const char* text, FName& out);
 std::string ClassName(uintptr_t obj);
 std::string PathName(uintptr_t obj);  // /Script/Niagara.NiagaraFunctionLibrary:SpawnSystemAttached
 

@@ -38,10 +38,26 @@ const std::vector<Key>& Keys() {
          .hi = 600},
         {.name = "ghost_material",
          .member = &Settings::ghostMaterial,
-         .help = "0 = the copies keep the fighter's materials / N = every slot of the copies takes the material\n"
-                 "numbered N in Zanzo.log (MAT_BASE and MAT_INSTANCE lines): to try a ghost material while playing",
-         .lo = 0,
+         .help = "0 = the ghost material (translucent, tinted, fading) / -1 = the copies keep the fighter's own\n"
+                 "materials / N = the material numbered N in Zanzo.log (MAT_BASE and MAT_INSTANCE lines) instead of\n"
+                 "the ghost's: to try another one while playing",
+         .lo = -1,
          .hi = 100000},
+        {.name = "ghost_red",
+         .member = &Settings::ghostRed,
+         .help = "the ghost's colour: red, green and blue, 0 to 1 (above 1: brighter)",
+         .lo = 0,
+         .hi = 20},
+        {.name = "ghost_green", .member = &Settings::ghostGreen, .help = "", .lo = 0, .hi = 20},
+        {.name = "ghost_blue", .member = &Settings::ghostBlue, .help = "", .lo = 0, .hi = 20},
+        {.name = "ghost_opacity",
+         .member = &Settings::ghostOpacity,
+         .help = "the ghost's opacity when it appears, 0 (invisible) to 1",
+         .lo = 0,
+         .hi = 1},
+        {.name = "ghost_fade",
+         .member = &Settings::ghostFade,
+         .help = "1 = the ghost fades out over ghost_frames / 0 = it stays as it is, then goes"},
     };
     return kKeys;
 }

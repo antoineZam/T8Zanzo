@@ -170,6 +170,36 @@ bool NameOf(uint32_t comparisonIndex, uint32_t number, std::string& out) {
     return true;
 }
 
+bool FindName(const char* text, FName& out) {
+    if (!E.names) return false;
+    const size_t kBlockBytes = 0x20000;  // FNameEntryAllocator: 64 Ki entries with a 2-byte stride per block
+    const size_t want = strlen(text);
+    const uint32_t current = RdOr<uint32_t>(E.names + 0x8, ~0U), cursor = RdOr<uint32_t>(E.names + 0xC, 0);
+    if (current >= 8192) return false;
+    std::vector<uint8_t> block(kBlockBytes);
+    for (uint32_t b = 0; b <= current; ++b) {
+        const uintptr_t base = RdOr<uintptr_t>(E.names + 0x10 + static_cast<uintptr_t>(b) * 8, 0);
+        const size_t limit = b == current ? cursor : kBlockBytes;
+        if (!base || limit > kBlockBytes || !SafeCopy(block.data(), base, limit)) continue;
+        for (size_t off = 0; off + 2 <= limit;) {
+            uint16_t hdr;
+            memcpy(&hdr, &block[off], 2);
+            const uint32_t len = hdr >> E.nameLenShift;
+            if (!len) break;  // the rest of the block is unused
+            const bool wide = hdr & 1;
+            const size_t bytes = size_t{len} * (wide ? 2 : 1);
+            if (!wide && len == want && off + 2 + bytes <= limit &&
+                _strnicmp(reinterpret_cast<const char*>(&block[off + 2]), text, len) == 0) {
+                out.comparisonIndex = (b << 16) | static_cast<uint32_t>(off >> 1);
+                out.number = 0;
+                return true;
+            }
+            off = (off + 2 + bytes + 1) & ~size_t{1};
+        }
+    }
+    return false;
+}
+
 std::string ObjName(uintptr_t obj) {
     uint32_t name[2];
     std::string s;

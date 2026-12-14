@@ -240,6 +240,17 @@ void LogInventory(std::string& report) {
     report = b;
 }
 
+bool Named(const char* name, uintptr_t& material, int& number) {
+    std::lock_guard<std::mutex> lock(g_mu);
+    for (const auto& [n, entry] : g_numbered)
+        if (entry.name == name) {
+            material = entry.material;
+            number = n;
+            return true;
+        }
+    return false;
+}
+
 bool Candidate(int n, uintptr_t& material, std::string& name) {
     std::lock_guard<std::mutex> lock(g_mu);
     auto it = g_numbered.find(n);
