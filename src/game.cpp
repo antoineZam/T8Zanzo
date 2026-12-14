@@ -84,11 +84,7 @@ MatchClock::Event MatchClock::See(bool players, uint32_t frame) {
     }
     const uint32_t before = last_;
     last_ = frame;
-    if (frame == 0) {
-        running_ = false;
-        return Event::None;
-    }
-    if (running_ || frame == before) return Event::None;
+    if (running_ || frame == 0 || frame == before) return Event::None;
     running_ = true;
     return Event::Started;
 }

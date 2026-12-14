@@ -24,9 +24,10 @@ uintptr_t FindRootStorage(const Module& exe, std::string& how);
 bool Players(uintptr_t rootStorage, const Offsets& o, uintptr_t out[2]);
 
 // A match's start and end, from what the watch thread sees every 100 ms: the players (there from the loading screen
-// on) and P1's frame counter. The match runs once the counter moves: a counter left over from the screen before is
-// not a start (seen in game: 417 during the loading, then 0, then 1). It stops when the counter is 0 or the players
-// are gone; a pause (the counter stands still) does not stop it.
+// on) and P1's frame counter. The match starts once the counter moves: a counter left over from the screen before is
+// not a start (seen in game: 417 or 429 during the loading, then 0, then 1). It starts once, and ends only when the
+// players are gone: P1's counter starts again many times in a match and is sometimes seen at 0 (seen in game: a
+// second start 46 s into a match), and a pause holds it still.
 class MatchClock {
    public:
     enum class Event : uint8_t { None, Found, Started, Left };
