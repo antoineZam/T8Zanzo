@@ -73,5 +73,11 @@ int ParamOffset(uintptr_t func, const char* name);  // -1 if the function has no
 
 // obj's class is cls or derives from it (SuperStruct chain).
 bool IsA(uintptr_t obj, uintptr_t cls);
+// obj is a live object: its InternalIndex points back to it in GUObjectArray (an object destroyed since is not).
+bool IsLiveObject(uintptr_t obj);
+
+// UObject::ProcessEvent(obj, func, parms) on the calling thread, which must be the game thread: from the hook's
+// callback (a ProcessEvent this causes on a hooked object does not run the callback again). False if it faulted.
+bool Call(uintptr_t obj, uintptr_t func, void* parms);
 
 }  // namespace zanzo::ue

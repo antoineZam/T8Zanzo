@@ -37,10 +37,19 @@ void RunCallback(Callback cb, void* self, void* function, void* parms) {
     }
 }
 
+// The callback running on this thread: the game calls it makes (ue::Call) can come back through a hooked slot, and
+// those go straight to the original.
+thread_local int t_inCallback = 0;
+
 void __fastcall Hook(void* self, void* function, void* parms) {
     ProcessEventFn original = OriginalFor(self);
     ++g_calls;
-    if (Callback cb = g_callback.load(std::memory_order_acquire)) RunCallback(cb, self, function, parms);
+    Callback cb = g_callback.load(std::memory_order_acquire);
+    if (cb && t_inCallback == 0) {
+        ++t_inCallback;
+        RunCallback(cb, self, function, parms);
+        --t_inCallback;
+    }
     original(self, function, parms);
 }
 

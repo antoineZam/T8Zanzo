@@ -292,4 +292,29 @@ bool IsA(uintptr_t obj, uintptr_t cls) {
     return false;
 }
 
+bool IsLiveObject(uintptr_t obj) {
+    int32_t idx;
+    return Plausible(obj) && Rd(obj + kObjIndex, idx) && ObjectAt(idx) == obj;
+}
+
+namespace {
+
+using ProcessEventFn = void(__fastcall*)(uintptr_t obj, uintptr_t func, void* parms);
+
+bool CallRaw(ProcessEventFn pe, uintptr_t obj, uintptr_t func, void* parms) {
+    __try {
+        pe(obj, func, parms);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+}  // namespace
+
+bool Call(uintptr_t obj, uintptr_t func, void* parms) {
+    if (!E.processEvent || !obj || !func) return false;
+    return CallRaw(reinterpret_cast<ProcessEventFn>(E.processEvent), obj, func, parms);
+}
+
 }  // namespace zanzo::ue
