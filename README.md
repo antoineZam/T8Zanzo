@@ -1,0 +1,49 @@
+# Zanzo
+
+A native mod for TEKKEN 8: when an attack whiffs **because you sidestepped it**, an afterimage of your fighter
+(残像, *zanzō*) stays a fraction of a second where the attack was aimed, with a sound. Nothing shows when an attack
+misses for another reason (range, crouching, backdash), and nothing changes in the gameplay.
+
+> **Status: in development, not playable yet.** Milestone J0: the engine layer is in place (the mod loads, finds
+> the engine and the battle, hooks the fighters and logs both sides every frame). No afterimage yet.
+
+Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
+(`dinput8.dll`). It does not need T8VFX or T8Mods, and works next to
+[MishimaSparks](https://github.com/antoineZam/T8_VFXMods), whose engine layer it reuses (MishimaSparks 0.5.0,
+`T8_VFXMods` commit `0ec1f66`).
+
+## Milestones
+| | Goal | State |
+|---|---|---|
+| J0 | Preparation: engine layer, names of the Unreal functions to call, test moves | in progress |
+| J1 | Spike: a frozen copy of the fighter on every sidestep (no detection) | — |
+| J2 | Ghost material: translucent, tinted, fading | — |
+| J3 | Measure the evade (positions, active frames, contact) and prove the rule outside the mod | — |
+| J4 | The real mod: evade detection, afterimages, sound, settings | — |
+| J5 | Test matrix, performance, release | — |
+
+## Build
+Visual Studio Build Tools 2019 or later with the C++ x64 tools.
+
+```
+build.bat          build\Zanzo.asi
+build.bat test     the mod, the tests, then runs them (static_scan reads the game exe on disk)
+```
+
+## Try a development build
+Game closed: copy `build\Zanzo.asi` into `TEKKEN 8\Polaris\Binaries\Win64` (the Ultimate ASI Loader's
+`dinput8.dll` must be there, as MishimaSparks installs it). `Zanzo.ini` is written at the first start; `Zanzo.log`
+says what the mod found and did. Remove `Zanzo.asi` (and its `.ini` / `.log`) to uninstall.
+
+Offline only until it has been tested online. It changes no byte of the game: one entry of a vtable in memory.
+
+## Layout
+| Path | |
+|---|---|
+| `src/log`, `mem`, `ue`, `game`, `hook`, `fighters`, `track` | engine layer from MishimaSparks: log, safe memory reads, Unreal objects / names / reflection / `ProcessEvent`, battle data, vtable hook, fighter actors, per-frame tracking with rollbacks |
+| `src/settings` | `Zanzo.ini`, re-read when saved |
+| `src/main.cpp` | start-up, match watch, game-thread callback |
+| `tests/` | tests run outside the game (`build.bat test`) |
+
+## Licence
+MIT. Not affiliated with Bandai Namco, T8VFX or its author.
