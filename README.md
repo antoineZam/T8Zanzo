@@ -30,6 +30,15 @@ build.bat          build\Zanzo.asi
 build.bat test     the mod, the tests, then runs them (static_scan reads the game exe on disk)
 ```
 
+Before a milestone that calls new engine functions, check that the game has them (Python 3.8+, nothing to install):
+
+```
+python tools\check_names.py ["...\Polaris-Win64-Shipping.exe"]
+```
+
+It looks in the exe on disk for every class, function and property listed in `src/needs.cpp`. In game, `Zanzo.log`
+lists the same names found by reflection, with each function's parameters (`UNREAL` lines, at the first match).
+
 ## Try a development build
 Game closed: copy `build\Zanzo.asi` into `TEKKEN 8\Polaris\Binaries\Win64` (the Ultimate ASI Loader's
 `dinput8.dll` must be there, as MishimaSparks installs it). `Zanzo.ini` is written at the first start; `Zanzo.log`
@@ -42,8 +51,10 @@ Offline only until it has been tested online. It changes no byte of the game: on
 |---|---|
 | `src/log`, `mem`, `ue`, `game`, `hook`, `fighters`, `track` | engine layer from MishimaSparks: log, safe memory reads, Unreal objects / names / reflection / `ProcessEvent`, battle data, vtable hook, fighter actors, per-frame tracking with rollbacks |
 | `src/settings` | `Zanzo.ini`, re-read when saved |
+| `src/needs` | the Unreal names the next milestones use, logged at the first match |
 | `src/main.cpp` | start-up, match watch, game-thread callback |
 | `tests/` | tests run outside the game (`build.bat test`) |
+| `tools/check_names.py` | the names of `src/needs` in the game exe on disk |
 
 ## Licence
 MIT. Not affiliated with Bandai Namco, T8VFX or its author.
