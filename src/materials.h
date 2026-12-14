@@ -12,8 +12,13 @@ namespace zanzo::materials {
 void LogInventory(std::string& report);
 // Any thread: the material numbered n in the log, and its name; false if no such number.
 bool Candidate(int n, uintptr_t& material, std::string& name);
+// Watch thread, at each match start: logs the base materials drawn on the game's animated meshes and not logged yet,
+// with their blend mode and an example (SKEL_BASE): those are built for animated meshes, unlike the effect materials
+// the J2 trials put on the copies (drawn grey and opaque).
+void LogSkinnedMaterials(std::string& report);
 // Watch thread, every tick: logs the overlay material of each of the fighters' mesh components when it changes
-// (OVERLAY), and asks for an inventory of what was loaded meanwhile.
+// (OVERLAY), and asks for an inventory of what was loaded meanwhile; for a new fighter, the parameter names of the
+// material instances it draws (SKEL_PARAMS).
 void WatchOverlays();
 
 }  // namespace zanzo::materials

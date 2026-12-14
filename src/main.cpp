@@ -142,6 +142,8 @@ void SetupMatch() {
     }
     materials::LogInventory(r);  // J2 study: what was loaded with this match
     Log("MATERIALS_INVENTORY %s", r.c_str());
+    materials::LogSkinnedMaterials(r);  // and what the game draws on animated meshes
+    Log("SKEL_MATERIALS %s", r.c_str());
 }
 
 // The player data check, once it has enough frames: on a known build it is only logged; on an unknown one the

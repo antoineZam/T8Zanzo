@@ -53,12 +53,29 @@ const char* BlendName(int blend) {
     return blend >= 0 && blend < 7 ? kNames[blend] : "?";
 }
 
+// Materials on animated meshes (the J2 trials showed the game's effect materials are not built for them). Watch
+// thread only.
+uintptr_t g_skinnedClass = 0, g_skeletalMeshClass = 0;
+int g_componentAsset = -1, g_overrides = -1, g_meshMaterials = -1, g_skeletalMaterialStride = 0;
+std::set<uintptr_t> g_skinnedBases;      // bases logged as drawn on an animated mesh
+std::set<uintptr_t> g_paramsLogged;      // instances whose parameter names were logged
+std::set<uintptr_t> g_midParentsLogged;  // parents of which one MID's parameter names were logged
+uintptr_t g_lookActor[2] = {};           // the fighter whose materials' parameters were last logged, per side
+
 bool Init() {
     if (g_init) return true;
     const std::vector<uintptr_t> f = ue::FindObjects(
         {"/Script/Engine.Material", "/Script/Engine.MaterialInstance", "/Script/Engine.ScalarParameterValue",
-         "/Script/Engine.VectorParameterValue", "/Script/Engine.MeshComponent"});
+         "/Script/Engine.VectorParameterValue", "/Script/Engine.MeshComponent", "/Script/Engine.SkinnedMeshComponent",
+         "/Script/Engine.SkeletalMesh", "/Script/Engine.SkeletalMaterial"});
     if (!f[0] || !f[1]) return false;
+    g_skinnedClass = f[5];
+    g_skeletalMeshClass = f[6];
+    g_componentAsset = f[5] ? ue::ParamOffset(f[5], "SkinnedAsset") : -1;
+    g_overrides = f[4] ? ue::ParamOffset(f[4], "OverrideMaterials") : -1;
+    g_meshMaterials = f[6] ? ue::ParamOffset(f[6], "Materials") : -1;
+    g_skeletalMaterialStride = f[7] ? RdOr<int32_t>(f[7] + ue::kStructSize, 0) : 0;
+    if (g_skeletalMaterialStride < 8 || g_skeletalMaterialStride > 256) g_skeletalMaterialStride = 0;
     g_materialClass = f[0];
     g_instanceClass = f[1];
     g_blendMode = ue::ParamOffset(f[0], "BlendMode");
@@ -89,14 +106,15 @@ uintptr_t BaseOf(uintptr_t m) {
     return 0;
 }
 
-// "Opacity, Color, ...": the parameter names in an instance's scalar or vector values (the name leads each entry).
-std::string Names(uintptr_t mi, int offset, int stride) {
+// "Opacity, Color, ...": the parameter names in an instance's scalar or vector values (the name leads each entry), the
+// first `most` of them.
+std::string Names(uintptr_t mi, int offset, int stride, int32_t most = 48) {
     if (offset <= 0 || stride <= 0) return "?";
     const uintptr_t data = RdOr<uintptr_t>(mi + offset, 0);
     const int32_t n = RdOr<int32_t>(mi + offset + 8, 0);
     if (n <= 0 || !Plausible(data)) return "";
     std::string out;
-    for (int32_t i = 0; i < n && i < 48; ++i) {
+    for (int32_t i = 0; i < n && i < most; ++i) {
         uint32_t name[2];
         std::string s;
         if (!SafeCopy(name, data + static_cast<uintptr_t>(i) * static_cast<uintptr_t>(stride), sizeof name) ||
@@ -104,8 +122,65 @@ std::string Names(uintptr_t mi, int offset, int stride) {
             s = "?";
         out += (i ? ", " : "") + s;
     }
-    if (n > 48) out += ", ...";
+    if (n > most) out += ", ...";
     return out;
+}
+
+// A long line cut in pieces the log takes (4096 bytes a line).
+void LogLong(const char* prefix, const std::string& text) {
+    constexpr size_t kChunk = 3500;
+    for (size_t at = 0; at == 0 || at < text.size(); at += kChunk)
+        Log("%s%s%s", prefix, at ? "(more) " : "", text.substr(at, kChunk).c_str());
+}
+
+// The materials a mesh component draws, slot by slot: its override where it has one, else its skeletal mesh's own.
+std::vector<uintptr_t> MaterialsOf(uintptr_t component) {
+    std::vector<uintptr_t> out;
+    const uintptr_t overrides = g_overrides > 0 ? RdOr<uintptr_t>(component + g_overrides, 0) : 0;
+    const int32_t numOverrides = g_overrides > 0 ? RdOr<int32_t>(component + g_overrides + 8, 0) : 0;
+    uintptr_t own = 0;
+    int32_t numOwn = 0;
+    const uintptr_t asset = g_componentAsset > 0 ? RdOr<uintptr_t>(component + g_componentAsset, 0) : 0;
+    if (Plausible(asset) && g_skeletalMeshClass && ue::IsA(asset, g_skeletalMeshClass) && g_meshMaterials > 0 &&
+        g_skeletalMaterialStride) {
+        own = RdOr<uintptr_t>(asset + g_meshMaterials, 0);
+        numOwn = RdOr<int32_t>(asset + g_meshMaterials + 8, 0);
+    }
+    const int32_t n = numOverrides > numOwn ? numOverrides : numOwn;
+    for (int32_t i = 0; i < n && i < 64; ++i) {
+        uintptr_t m = 0;
+        if (i < numOverrides && Plausible(overrides)) m = RdOr<uintptr_t>(overrides + static_cast<uintptr_t>(i) * 8, 0);
+        if (!m && i < numOwn && Plausible(own))
+            m = RdOr<uintptr_t>(own + static_cast<uintptr_t>(i) * static_cast<uintptr_t>(g_skeletalMaterialStride), 0);
+        if (Plausible(m)) out.push_back(m);
+    }
+    return out;
+}
+
+// SKEL_PARAMS: every parameter name of the material instances a fighter draws (its MIDs and what they are made
+// from), once per instance; a MID only once per parent, as the fighter has dozens on the same one. To find a fade
+// (dither, opacity) and a glow among the costume's own materials, which are built for animated meshes.
+void LogFighterParams(int s, const fighters::Look& look) {
+    std::vector<uintptr_t> components{look.body};
+    for (const fighters::Look::Part& p : look.parts) components.push_back(p.component);
+    for (const fighters::Look::Part& p : look.rigid) components.push_back(p.component);
+    char prefix[32];
+    snprintf(prefix, sizeof prefix, "SKEL_PARAMS P%d ", s + 1);
+    for (uintptr_t c : components) {
+        if (!ue::IsLiveObject(c)) continue;
+        for (uintptr_t m : MaterialsOf(c)) {
+            for (int depth = 0; Plausible(m) && depth < 8 && !ue::IsA(m, g_materialClass); ++depth) {
+                const uintptr_t parent = RdOr<uintptr_t>(m + g_parent, 0);
+                const bool dynamic = ue::ClassName(m) == "MaterialInstanceDynamic";
+                if (dynamic ? g_midParentsLogged.insert(parent).second : g_paramsLogged.insert(m).second)
+                    LogLong(prefix, ue::ObjName(c) + ": " + ue::ObjName(m) + " (" + ue::ClassName(m) + ") < " +
+                                        (Plausible(parent) ? ue::ObjName(parent) : "-") + " | scalars [" +
+                                        Names(m, g_scalars, g_scalarStride, 256) + "] | vectors [" +
+                                        Names(m, g_vectors, g_vectorStride, 256) + "]");
+                m = parent;
+            }
+        }
+    }
 }
 
 // "MI_x (MaterialInstanceConstant) < MI_y < M_z, Translucent": a material and what it is made from.
@@ -174,11 +249,55 @@ bool Candidate(int n, uintptr_t& material, std::string& name) {
     return true;
 }
 
+void LogSkinnedMaterials(std::string& report) {
+    if (!Init() || !g_skinnedClass) {
+        report = "the material or mesh classes or their properties were not found";
+        return;
+    }
+    struct Use {
+        int slots = 0;
+        std::string example;
+    };
+    std::map<uintptr_t, Use> uses;  // base material -> where it is drawn
+    ue::ForEachObject([&](uintptr_t o) {
+        if (!ue::IsA(o, g_skinnedClass)) return;
+        const std::string name = ue::ObjName(o);
+        const uintptr_t owner = RdOr<uintptr_t>(o + ue::kObjOuter, 0);
+        if (name.starts_with("Default__") || (Plausible(owner) && ue::ClassName(owner) == "Actor"))
+            return;  // a class default, or one of Zanzo's copies (their host is a plain Actor)
+        for (uintptr_t m : MaterialsOf(o)) {
+            const uintptr_t base = BaseOf(m);
+            if (!base) continue;
+            Use& u = uses[base];
+            if (u.slots++ == 0)
+                u.example = ue::ObjName(m) + " on " + name + " of " + (Plausible(owner) ? ue::ObjName(owner) : "-");
+        }
+    });
+    size_t logged = 0, seeThrough = 0;
+    for (const auto& [base, u] : uses) {
+        const uint8_t blend = Blend(base);
+        if (blend != 0) ++seeThrough;
+        if (!g_skinnedBases.insert(base).second) continue;
+        ++logged;
+        Log("SKEL_BASE %s blend=%s slots=%d e.g. %s", ue::ObjName(base).c_str(), BlendName(blend), u.slots,
+            u.example.c_str());
+    }
+    char b[160];
+    snprintf(b, sizeof b, "%zu base material(s) drawn on animated meshes, %zu of them not opaque; %zu new", uses.size(),
+             seeThrough, logged);
+    report = b;
+}
+
 void WatchOverlays() {
-    if (!g_init || g_overlay <= 0) return;
+    if (!g_init) return;
     for (int s = 0; s < 2; ++s) {
         fighters::Look look;
         if (!fighters::LookOf(s, look)) continue;
+        if (look.body && look.actor != g_lookActor[s]) {  // a new fighter on this side: its materials' parameters
+            g_lookActor[s] = look.actor;
+            LogFighterParams(s, look);
+        }
+        if (g_overlay <= 0) continue;
         std::vector<uintptr_t> components{look.body};
         for (const fighters::Look::Part& p : look.parts) components.push_back(p.component);
         for (const fighters::Look::Part& p : look.rigid) components.push_back(p.component);
