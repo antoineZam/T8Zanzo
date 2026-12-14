@@ -46,7 +46,9 @@ class Holder {
 // Game thread, on every hooked ProcessEvent: the actor's PlayerNumber gives its side, a Holder per side who holds it.
 void OnActorEvent(uintptr_t actor);
 
-// Watch thread: logs the skeletal mesh components of a side's actor (body and costume parts) once it changes.
+// Watch thread: logs the skeletal mesh components of a side's actor (body and costume parts) once it changes, each
+// with its mesh asset, the mesh it takes its pose from and how it is animated, then the meshes of other actors
+// attached to it (customisation items): what an afterimage has to copy.
 void ScanComponents();
 // Watch thread, at the start of a match: both sides' components again at the next ScanComponents (an actor taken at
 // character select may still have been building its costume parts).
