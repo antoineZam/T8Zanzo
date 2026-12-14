@@ -32,7 +32,7 @@ const Fn kVtable[3] = {&Other, &Original, &Other};  // const: placed in .rdata
 extern const Fn kForeign[2];
 const Fn kForeign[2] = {&Other, nullptr};  // slot 1: another module's code, set in main
 extern const uintptr_t kData[2];
-const uintptr_t kData[2] = {0, 0};  // slot 1: data, set in main
+const uintptr_t kData[2] = {1, 2};  // not zero: kept in .rdata; slot 1: data, set in main
 
 void WriteSlot(const void* table, int slot, uintptr_t value) {
     uintptr_t* entry = reinterpret_cast<uintptr_t*>(reinterpret_cast<uintptr_t>(table) + slot * 8);
