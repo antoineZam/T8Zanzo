@@ -1,0 +1,174 @@
+#include "evade.h"
+
+#include <cmath>
+#include <cstdio>
+#include <numbers>
+
+namespace zanzo::evade {
+
+namespace {
+
+struct Vec {
+    double x = 0, y = 0;
+};
+
+Vec Between(const Fighter& from, const Fighter& to) { return {to.x - from.x, to.y - from.y}; }
+double Length(Vec v) { return std::hypot(v.x, v.y); }
+Vec Facing(double yawDegrees) {
+    const double r = yawDegrees * std::numbers::pi / 180.0;
+    return {std::cos(r), std::sin(r)};
+}
+
+// The angle between the axis and the direction, in degrees from 0 to 180 (0 when either has no length).
+float Angle(Vec axis, Vec to) {
+    const double la = Length(axis), lt = Length(to);
+    if (la <= 0 || lt <= 0) return 0;
+    const double cross = axis.x * to.y - axis.y * to.x, dot = axis.x * to.x + axis.y * to.y;
+    return static_cast<float>(std::atan2(std::fabs(cross), dot) * 180.0 / std::numbers::pi);
+}
+
+bool IsAttack(const Fighter& a) {
+    return a.attack != Attack::None && a.activeStart > 0 && a.activeEnd >= a.activeStart;
+}
+
+}  // namespace
+
+const char* Name(Reason r) {
+    switch (r) {
+        case Reason::Evaded:
+            return "evaded";
+        case Reason::Throw:
+            return "throw";
+        case Reason::Homing:
+            return "homing";
+        case Reason::Hit:
+            return "hit";
+        case Reason::Blocked:
+            return "blocked";
+        case Reason::NotStepping:
+            return "not_stepping";
+        case Reason::OutOfRange:
+            return "out_of_range";
+        case Reason::NotInLine:
+            return "not_in_line";
+        case Reason::StillInLine:
+            return "still_in_line";
+    }
+    return "?";
+}
+
+std::string Describe(const Verdict& v) {
+    char b[200];
+    char step[48] = "no step";
+    if (v.stepLead >= 0) snprintf(step, sizeof step, "step %d frames before", v.stepLead);
+    snprintf(b, sizeof b, "%s move %u active %u-%u: distance %.0f, angle %.0f -> %.0f, %s -> %s",
+             v.reason == Reason::Evaded ? "EVADE" : "NO_EVADE", v.move, v.activeStart, v.activeEnd, v.distance,
+             v.angleAtStart, v.angleAtActive, step,
+             v.reason == Reason::Evaded ? (v.just ? "JUST" : "evaded") : Name(v.reason));
+    return b;
+}
+
+void Judge::Open(const Fighter& a, const Fighter& d) {
+    at_ = Attempt{};
+    at_.on = true;
+    at_.openedAt = frames_;
+    at_.move = a.move;
+    at_.lastFrame = a.moveFrame;
+    at_.startA = a;
+    at_.startD = d;
+    at_.v.move = a.move;
+    at_.v.activeStart = a.activeStart;
+    at_.v.activeEnd = a.activeEnd;
+    // The axis the move is thrown along: where A faces, or else the line to D, when it starts.
+    at_.v.angleAtStart = a.facingKnown ? Angle(Facing(a.yaw), Between(a, d)) : 0;
+}
+
+void Judge::Activate(const Fighter& a, const Fighter& d) {
+    at_.active = true;
+    at_.activatedAt = frames_;
+    const Vec toD = Between(a, d);
+    at_.v.distance = static_cast<float>(Length(toD));
+    // Where the hitboxes go: where A faces now (a tracking move may have turned it), or else the axis of the start.
+    const Vec axis = a.facingKnown ? Facing(a.yaw) : Between(at_.startA, at_.startD);
+    at_.v.angleAtActive = Angle(axis, toD);
+    at_.v.stepLead = d.step != Step::None && stepSince_ ? static_cast<int>(frames_ - *stepSince_) : -1;
+}
+
+std::optional<Verdict> Judge::Close() {
+    Verdict v = at_.v;
+    const Fighter& a = at_.startA;
+    if (a.attack == Attack::Throw)
+        v.reason = Reason::Throw;
+    else if (a.tracking == Tracking::Homing)
+        v.reason = Reason::Homing;
+    else if (at_.contact == Contact::Hit)
+        v.reason = Reason::Hit;
+    else if (at_.contact == Contact::Blocked)
+        v.reason = Reason::Blocked;
+    else if (v.stepLead < 0)
+        v.reason = Reason::NotStepping;
+    else if (rules_.maxDistance > 0 && v.distance > rules_.maxDistance)
+        v.reason = Reason::OutOfRange;
+    else if (v.angleAtStart > rules_.startAngle)
+        v.reason = Reason::NotInLine;
+    else if (v.angleAtActive < rules_.evadeAngle)
+        v.reason = Reason::StillInLine;
+    else
+        v.reason = Reason::Evaded;
+    v.just = v.reason == Reason::Evaded && static_cast<uint32_t>(v.stepLead) <= rules_.justWindow;
+    at_.decided = true;
+    at_.decidedAt = frames_;
+    return v;
+}
+
+std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
+    ++frames_;
+    if (d.step == Step::None)
+        stepSince_.reset();
+    else if (!stepSince_)
+        stepSince_ = frames_;
+
+    std::optional<Verdict> out;
+    if (at_.on && (a.move != at_.move || a.moveFrame < at_.lastFrame)) {  // A's move changed, or started again
+        if (at_.active && !at_.decided) out = Close();                    // ended inside its window: decided now
+        at_ = Attempt{};                                                  // ended before it: nothing to say
+    }
+    if (!at_.on && IsAttack(a)) Open(a, d);
+    if (!at_.on) return out;
+    at_.lastFrame = a.moveFrame;
+    if (at_.decided) return out;
+    if (!at_.active && a.moveFrame >= at_.v.activeStart) Activate(a, d);
+    if (!at_.active) return out;
+    if (d.contact != at_.contact && (d.contact == Contact::Hit || at_.contact == Contact::None)) {
+        at_.contact = d.contact;  // a hit wins over a block
+        at_.contactAt = frames_;
+    }
+    if (a.moveFrame > at_.v.activeEnd) out = Close();  // the window is over (what D shows now counts too)
+    return out;
+}
+
+bool Judge::Rewind(uint32_t frames) {
+    const uint64_t to = frames_ > frames ? frames_ - frames : 0;  // the last frame kept
+    frames_ = to;
+    if (stepSince_ && *stepSince_ > to) stepSince_.reset();
+    if (!at_.on) return false;
+    if (at_.openedAt > to) {  // the move started in the frames undone
+        const bool withdrawn = at_.decided;
+        at_ = Attempt{};
+        return withdrawn;
+    }
+    bool withdrawn = false;
+    if (at_.decided && at_.decidedAt > to) {
+        at_.decided = false;
+        withdrawn = true;
+    }
+    if (at_.active && at_.activatedAt > to) at_.active = false;
+    if (at_.contactAt > to) {
+        at_.contact = Contact::None;
+        at_.contactAt = 0;
+    }
+    at_.lastFrame = 0;  // the replayed frames of the move are not a new start
+    return withdrawn;
+}
+
+}  // namespace zanzo::evade

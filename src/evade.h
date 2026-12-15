@@ -1,0 +1,104 @@
+#pragma once
+#include <cstdint>
+#include <optional>
+#include <string>
+
+// Whether an attack whiffed because the defender sidestepped it: the rule of the design (C1 to C6, the "just" tier).
+// Pure logic, no Windows and no game: it is fed, frame by frame, what the player data says of the attacker A and the
+// defender D, and gives a verdict once A's active window is over. Its tests run outside the game, on Linux too. What
+// it is fed is what J3 reads in the player data (see the vault note on the detection research): the move and its
+// frame, the move's active window, the attack's kind, how it tracks, whether D sidesteps, whether it touched D, and
+// where both stand. The thresholds come from J3's measurements.
+namespace zanzo::evade {
+
+// The attacker's move, as the player data classes it.
+enum class Attack : uint8_t { None, High, Mid, Low, SpecialMid, Unblockable, Throw };
+// How the move follows its target: homing moves catch a sidestep, so they never count.
+enum class Tracking : uint8_t { Unknown, Linear, Homing };
+// What the defender's legs are doing: a sidestep, or the sidewalk that may follow it.
+enum class Step : uint8_t { None, Sidestep, Sidewalk };
+// What the attack did to the defender (the defender's hit outcome).
+enum class Contact : uint8_t { None, Blocked, Hit };
+
+// One fighter at one game frame.
+struct Fighter {
+    uint32_t move = 0;                        // move id
+    uint32_t moveFrame = 0;                   // frame of that move, 1 for its first
+    uint32_t activeStart = 0, activeEnd = 0;  // the move's active window, in frames of the move (0: no hitbox)
+    Attack attack = Attack::None;
+    Tracking tracking = Tracking::Unknown;
+    Step step = Step::None;
+    Contact contact = Contact::None;
+    float x = 0, y = 0;        // where it stands, on the floor plane
+    float yaw = 0;             // where it faces, in degrees
+    bool facingKnown = false;  // yaw was read; without it the attack's axis is the line A-D when the move starts
+};
+
+// The thresholds. Defaults are careful placeholders until J3 measures them (precision before recall).
+struct Rules {
+    float maxDistance = 0;    // C5: D farther than this at the first active frame: out of range (0: not checked)
+    float startAngle = 15;    // C6: D at most this many degrees off A's axis when the move starts
+    float evadeAngle = 25;    // C6: and at least this many at the first active frame
+    uint32_t justWindow = 6;  // the step began at most this many frames before the first active frame: "just"
+};
+
+// Why: an evade, or the first condition that failed.
+enum class Reason : uint8_t {
+    Evaded,
+    Throw,        // C1: a throw (homing in TEKKEN 8)
+    Homing,       // C1: the move follows D
+    Hit,          // C3: it touched D
+    Blocked,      // C3: D blocked it
+    NotStepping,  // C4: D was not sidestepping at the first active frame
+    OutOfRange,   // C5
+    NotInLine,    // C6: D was already off the axis when the move started
+    StillInLine,  // C6: D was still on the axis at the first active frame
+};
+const char* Name(Reason r);
+
+struct Verdict {
+    Reason reason = Reason::Evaded;
+    bool just = false;  // an evade whose step began at most Rules::justWindow frames before the first active frame
+    uint32_t move = 0, activeStart = 0, activeEnd = 0;
+    float distance = 0;                         // A-D at the first active frame
+    float angleAtStart = 0, angleAtActive = 0;  // D off A's axis, in degrees
+    int stepLead = -1;                          // frames from D's step start to the first active frame; -1: no step
+};
+// "EVADE move 1452 active 12-14: distance 112, angle 4 -> 31, step 4 frames before -> JUST", or "NO_EVADE ...: hit".
+std::string Describe(const Verdict& v);
+
+// One direction of the match: A attacking D (two of them for a match). Feed it every game frame, in order.
+class Judge {
+   public:
+    explicit Judge(const Rules& rules = {}) : rules_(rules) {}
+    void SetRules(const Rules& rules) { rules_ = rules; }
+
+    // A and D at this frame. A verdict on the frame A's active window is over (its move went past the window, or
+    // changed after the window began); nothing otherwise, and nothing for a move that is not an attack or that ends
+    // before its first active frame.
+    std::optional<Verdict> Feed(const Fighter& a, const Fighter& d);
+    // A rollback of `frames` frames: the frames to come replay them. What was seen in the frames undone is forgotten
+    // (the move's start, its first active frame, a contact, D's step, a verdict); what came before them stays. True
+    // if a verdict given in the frames undone is withdrawn: its ghost goes, the replay decides again.
+    bool Rewind(uint32_t frames);
+
+   private:
+    struct Attempt {
+        bool on = false, active = false, decided = false;  // active: its first active frame was seen
+        uint32_t move = 0, lastFrame = 0;
+        uint64_t openedAt = 0, activatedAt = 0, contactAt = 0, decidedAt = 0;  // when, in frames fed
+        Fighter startA, startD;
+        Verdict v;
+        Contact contact = Contact::None;
+    };
+    std::optional<Verdict> Close();
+    void Open(const Fighter& a, const Fighter& d);
+    void Activate(const Fighter& a, const Fighter& d);
+
+    Rules rules_;
+    Attempt at_;
+    uint64_t frames_ = 0;                // frames fed
+    std::optional<uint64_t> stepSince_;  // frame D's current step began
+};
+
+}  // namespace zanzo::evade
