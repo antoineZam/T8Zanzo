@@ -80,7 +80,7 @@ struct Reader {
     }
 };
 
-bool Same(const uint32_t* a, const std::vector<uint32_t>& b) { return memcmp(a, b.data(), kWords * 4) == 0; }
+bool Same(const uint32_t* a, const std::vector<uint32_t>& b) { return memcmp(a, b.data(), size_t{kWords} * 4) == 0; }
 
 // The same "random" numbers at every run (xorshift): a failure can be played again.
 uint32_t Random(uint32_t& state) {
@@ -151,8 +151,8 @@ int Run() {
     Check(!rd.Next(f) && rd.at == out.size(), "the end of the file");
     // A frame: 12 bytes, 116 a side, then its runs: 4 bytes a run and 4 a word. Runs of P1 | P2: frame 1: 8 + 8 | 8;
     // frame 2: 8 | 20 (100 to 103) + 8 + 8; frame 3: none; frame 4: none | 8 + 20 + 8 + 8; frame 5: 16 | 44.
-    constexpr size_t kRuns = 24 + 44 + 0 + 44 + 60;
-    Check(out.size() == recfile::kHeaderSize + 5 * (12 + 2 * 116) + kRuns,
+    constexpr size_t kFrame = 12 + 2 * 116, kRuns = 24 + 44 + 0 + 44 + 60;
+    Check(out.size() == recfile::kHeaderSize + 5 * kFrame + kRuns,
           "the file holds nothing more: " + std::to_string(out.size()) + " bytes");
 
     // A hundred frames of random changes, some words in runs, read back word for word.
