@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -18,17 +19,22 @@ struct Settings {
     float ghostRed = 0.25F, ghostGreen = 0.6F, ghostBlue = 1.0F;  // the ghost's colour
     float ghostOpacity = 0.6F;                                    // the ghost's opacity when it appears
     bool ghostFade = true;                                        // its opacity goes down to 0 over ghost_frames
+    // What the ghost material is made of, by name (Zanzo.log: MAT_ and SKEL_ lines), to try a base while playing.
+    std::string ghostBase = "MI_Eye_Blur_AO";     // the material the ghost is built on (ghost_material = 0)
+    std::string ghostColorParams = "Blur color";  // its colour parameters, set to the ghost's colour
+    std::string ghostOpacityParams = "Opacity";   // its opacity parameters, faded from ghost_opacity to 0
+    std::string ghostScalars;                     // other parameters set once: "Name = value, Name = value"
 };
 
 // One key of the ini: its name, the member it sets (its type says how the value is read), the comment written
 // above it in the default ini, and the range of a number (a switch is 0 or 1).
 struct Key {
-    using Member = std::variant<bool Settings::*, int Settings::*, float Settings::*>;
+    using Member = std::variant<bool Settings::*, int Settings::*, float Settings::*, std::string Settings::*>;
     const char* name;
     Member member;
     const char* help;               // comment lines ('\n' between lines)
     const char* section = nullptr;  // starts a section of the default ini
-    double lo = 0, hi = 1;
+    double lo = 0, hi = 1;          // a text: hi is its longest length
 };
 const std::vector<Key>& Keys();
 
@@ -43,5 +49,11 @@ bool ReloadIfChanged(std::string& report);
 std::string DefaultText();
 Settings Parse(const std::string& text, const Settings& previous, std::string& notes);
 std::string Summary(const Settings& s);
+
+// The names of a list ("Blur color, Opacity"), trimmed, the empty ones left out.
+std::vector<std::string> Names(const std::string& list);
+// The pairs of a list ("BaseTexTilingU = 0, ColorBoost = 2.5"); false, with the reason in `notes`, if one is not
+// a name, '=' and a finite number.
+bool NamedValues(const std::string& list, std::vector<std::pair<std::string, float>>& out, std::string& notes);
 
 }  // namespace zanzo::settings

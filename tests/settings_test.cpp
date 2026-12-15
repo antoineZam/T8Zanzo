@@ -1,11 +1,14 @@
 // Checks Zanzo.ini: the default text reads back as the defaults, a value that cannot be used keeps the one in force,
-// a number out of range is clamped, an unknown key is reported, Load writes the file when it is missing and refuses
-// one over 64 KiB (its report saying only what it did), and ReloadIfChanged reads it again once saved.
+// a number out of range is clamped, an unknown key is reported, the ghost material's names and lists are read, Load
+// writes the file when it is missing and refuses one over 64 KiB (its report saying only what it did), and
+// ReloadIfChanged reads it again once saved.
 #include <windows.h>
 
 #include <cstdio>
 #include <fstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "../src/settings.h"
 #include "testing.h"
@@ -45,6 +48,41 @@ int wmain() {
     notes.clear();
     s = settings::Parse("", off, notes);
     Check(s.log && notes.empty(), "a key missing from the file takes its default");
+
+    // The ghost material by name: texts kept as written (trimmed), lists read item by item.
+    Check(d.ghostBase == "MI_Eye_Blur_AO" && d.ghostColorParams == "Blur color" && d.ghostOpacityParams == "Opacity" &&
+              d.ghostScalars.empty(),
+          "the ghost material's defaults: the eye shadow's base, its colour and opacity");
+    notes.clear();
+    s = settings::Parse(
+        "ghost_base = M_EF_Ant_Trail_TL\nghost_color_params = BaseTexColor, BaseTex2Color\n"
+        "ghost_opacity_params = ALPHA\nghost_scalars = BaseTexTilingU = 0, BaseTexTilingV=0 , ColorBoost = 2.5\n",
+        d, notes);
+    std::vector<std::pair<std::string, float>> pairs;
+    std::string why;
+    Check(notes.empty() && s.ghostBase == "M_EF_Ant_Trail_TL" &&
+              settings::Names(s.ghostColorParams) == std::vector<std::string>{"BaseTexColor", "BaseTex2Color"} &&
+              settings::Names(s.ghostOpacityParams) == std::vector<std::string>{"ALPHA"} &&
+              settings::NamedValues(s.ghostScalars, pairs, why) && pairs.size() == 3 &&
+              pairs[0].first == "BaseTexTilingU" && pairs[0].second == 0.0F && pairs[1].first == "BaseTexTilingV" &&
+              pairs[2].first == "ColorBoost" && pairs[2].second == 2.5F,
+          "a trail base, two colour parameters, three other parameters:" + notes + why);
+    Check(settings::Names(" , a ,, b c ,") == std::vector<std::string>{"a", "b c"} && settings::Names("").empty(),
+          "a list's empty items are left out, a name may hold a space");
+    notes.clear();
+    s = settings::Parse("ghost_scalars = ALPHA = x, Tiling = 0\nghost_opacity_params =\n", d, notes);
+    Check(s.ghostScalars == d.ghostScalars && s.ghostOpacityParams.empty() &&
+              notes.find("'ALPHA = x' is not Name = number") != std::string::npos,
+          "a bad pair keeps the list in force, an empty list is allowed:" + notes);
+    Check(!settings::NamedValues("A = nan", pairs, why) && !settings::NamedValues("= 1", pairs, why) &&
+              !settings::NamedValues("A 1", pairs, why) && pairs.empty(),
+          "not a number, no name, no '=': refused, nothing kept");
+    notes.clear();
+    s = settings::Parse("ghost_base = " + std::string(300, 'M') + "\n", d, notes);
+    Check(s.ghostBase == d.ghostBase && notes.find("longer than 200") != std::string::npos,
+          "a name longer than any is refused:" + notes);
+    Check(settings::Summary(d).find("ghost_color_params 'Blur color'") != std::string::npos,
+          "the summary quotes the texts");
 
     wchar_t tmp[MAX_PATH];
     GetTempPathW(MAX_PATH, tmp);
