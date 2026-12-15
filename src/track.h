@@ -57,6 +57,13 @@ class Tracker {
     bool Sample(const uintptr_t players[2], const game::Offsets& o);
     // A side's inputs, newest first, frames played again after a rollback counted once (owning thread).
     const History& Inputs(int side) const { return side_[side].hist; }
+    // A side at the last Sample (owning thread): whether it showed a new frame (false: the same frame again, or it
+    // could not be read), and the frame counter, move and move frame read at its newest frame. Read here once for
+    // every reader of the frame.
+    bool Fresh(int side) const { return side_[side].fresh; }
+    uint32_t Frame(int side) const { return side_[side].frame; }
+    uint32_t Move(int side) const { return side_[side].move; }
+    uint32_t MoveFrame(int side) const { return side_[side].moveFrame; }
     // Every move change in the log (as probe.py shows them), or not.
     void SetLogMoves(bool on) { logMoves_ = on; }
     // Coverage of the match that just ended (any thread); the owning thread forgets it at its next Sample.
@@ -69,6 +76,7 @@ class Tracker {
         uintptr_t player = 0;
         uint32_t frame = 0, move = 0, moveFrame = 0;
         bool seen = false;
+        bool fresh = false;  // a new frame at the last Sample
         History hist;
         uint32_t moveAt[32] = {}, frameAt[32] = {};  // the move of each recent frame (index frame % 32)
         // The match so far (several rounds): counters, and the frames spanned by the rounds before this one.
