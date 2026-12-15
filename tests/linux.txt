@@ -2,3 +2,4 @@
 # so a session or a CI runner without Windows checks what they check. One name per line.
 evade_test
 echo_test
+recfile_test

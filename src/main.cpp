@@ -17,7 +17,9 @@
 #include "mem.h"
 #include "moves.h"
 #include "needs.h"
+#include "recorder.h"
 #include "settings.h"
+#include "state.h"
 #include "track.h"
 #include "ue.h"
 #include "version.h"
@@ -89,6 +91,8 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
     if (game::Players(g_rootStorage, g_off, players) && g_tracker.Sample(players, g_off)) {
         ghosts::OnFrame(players, g_off, g_tracker, g_gameCallsAllowed);
         moves::OnFrame(players, g_off);  // J3 study: with log_moves, the move record behind each move (MOVE_REC)
+        recorder::OnFrame(players);      // J3 study: with record, both player structs into a file
+        state::OnFrame(players, g_off);  // with log_state, the evade rule's fields of both sides (STATE)
     }
 }
 
@@ -121,7 +125,7 @@ void SetupMatch() {
     fighters::RescanAll();  // the match's own components, not those seen at character select
     // Reflection first: reading a class's or a function's properties needs the FField layout. Whatever failed is
     // tried again at the next match.
-    static bool layoutOk = false, fightersOk = false, inventoried = false;
+    static bool layoutOk = false, fightersOk = false, posesOk = false, inventoried = false;
     std::string r;
     if (!layoutOk) {
         uintptr_t fn = ue::FindObjects({"/Script/Niagara.NiagaraFunctionLibrary:SpawnSystemAttached"})[0];
@@ -133,6 +137,10 @@ void SetupMatch() {
     if (!fightersOk) {
         fightersOk = fighters::Init(r);
         Log("FIGHTERS_INIT %s %s", fightersOk ? "ok:" : "FAILED (tried again at the next match):", r.c_str());
+    }
+    if (fightersOk && !posesOk) {  // J3 study: where the fighters are, for the recordings
+        posesOk = recorder::FindPoses(r);
+        Log("RECORD_POSES %s", r.c_str());
     }
     if (fightersOk && !g_ghostsOk) {
         g_ghostsOk = ghosts::Init(r);
@@ -212,6 +220,7 @@ void WatchMatches() {
         }
         fighters::ScanComponents();
         materials::WatchOverlays();  // J2 study
+        recorder::Pump();            // J3 study: a recording started, written, stopped as Zanzo.ini says
         uintptr_t players[2] = {};
         bool now = game::Players(g_rootStorage, g_off, players);
         uint32_t frame = now ? RdOr<uint32_t>(players[0] + g_off.frame, 0) : 0;
@@ -251,6 +260,7 @@ DWORD WINAPI MainThread(LPVOID /*parameter*/) {
     }
     g_exeLoaded = true;
     LogGameAndLoaders();
+    recorder::Init(g_exe, g_off);
     g_knownBuild = *game::BuildName(g_exe) != 0;
     g_gameCallsAllowed = g_knownBuild;
     if (!g_knownBuild)

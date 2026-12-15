@@ -1,5 +1,6 @@
 // Checks the memory and module helpers: the pattern scan (wildcards, a cap on hits; a malformed pattern finds
-// nothing and returns), rip-relative targets, safe reads, this exe's PE headers, module names, paths and versions.
+// nothing and returns), rip-relative targets, safe reads, how far memory can be read, this exe's PE headers, module
+// names, paths and versions.
 #include <windows.h>
 
 #include <algorithm>
@@ -35,6 +36,20 @@ int wmain() {
     Check(!Rd(0x10, v), "an address in the first 64 KiB is refused");
     Check(!Rd(0x7FFF00000000ull, v), "an unmapped address is refused");
     Check(Rd(start + 1, v) && (v & 0xFFFFFF) == 0x058B48, "a mapped address is read");
+
+    // Two pages, the second one not readable: what ReadableBytes says of each part.
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    const size_t page = si.dwPageSize;
+    auto* two = static_cast<uint8_t*>(VirtualAlloc(nullptr, 2 * page, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    DWORD old = 0;
+    const bool made = two && VirtualProtect(two + page, page, PAGE_NOACCESS, &old);
+    const auto at = reinterpret_cast<uintptr_t>(two);
+    Check(made && ReadableBytes(at, 2 * page) == page && ReadableBytes(at + 16, 64) == 64 &&
+              ReadableBytes(at + page - 8, 64) == 8 && ReadableBytes(at + page, 64) == 0,
+          "readable bytes: up to the page that cannot be read, none from it");
+    Check(ReadableBytes(0x10, 64) == 0, "readable bytes: none in the first 64 KiB");
+    if (two) VirtualFree(two, 0, MEM_RELEASE);
 
     Module exe;
     Check(LoadModule(GetModuleHandleW(nullptr), exe) && exe.Find(".text") && exe.InSection(start, ".rdata"),
