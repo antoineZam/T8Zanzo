@@ -8,4 +8,7 @@ inputs_test: src/track.cpp src/mem.cpp src/log.cpp
 settings_test: src/settings.cpp
 fighters_test: src/fighters.cpp src/ue.cpp src/mem.cpp src/log.cpp
 match_test: src/game.cpp src/mem.cpp
+parms_test: src/ue.cpp src/mem.cpp
 static_scan: src/mem.cpp src/ue.cpp src/game.cpp
+evade_test: src/evade.cpp
+moves_test: src/moves.cpp src/mem.cpp src/log.cpp src/settings.cpp

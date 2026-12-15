@@ -10,7 +10,8 @@
 // and it calls the game's function.
 namespace zanzo::hook {
 
-// Called on the game thread for every ProcessEvent on an object of a hooked class, before the original runs.
+// Called on the game thread for every ProcessEvent on an object of a hooked class, before the original runs. Not
+// while it already runs on the thread: a ProcessEvent it causes (a game function it calls) only runs the original.
 using Callback = void (*)(uintptr_t self, uintptr_t function, uintptr_t parms);
 void SetCallback(Callback cb);
 

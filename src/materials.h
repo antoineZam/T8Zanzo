@@ -1,0 +1,29 @@
+#pragma once
+#include <string>
+
+// J2 study, logging only: the materials a ghost could use. A packaged game draws a material on an animated mesh only
+// if it was built for one, so the candidates are the translucent materials the game has loaded and the overlay
+// materials it sets on the fighters itself (Heat, Rage...).
+namespace zanzo::materials {
+
+// Watch thread, at each match start once the FField layout is known: logs the loaded translucent surface materials
+// not logged yet (MAT_BASE) and the instances made from them, with their parameter names (MAT_INSTANCE), each with a
+// number (one count for both, kept for the session). `report` sums it up.
+void LogInventory(std::string& report);
+// Any thread: the material numbered n in the log, and its name; false if no such number.
+bool Candidate(int n, uintptr_t& material, std::string& name);
+// Any thread: the first numbered material with that name, and its number; false if none is (or not yet).
+bool Named(const char* name, uintptr_t& material, int& number);
+// Watch thread: a loaded material or material instance with that name: the numbered one if there is one (`number`
+// its number), otherwise any (`number` 0), by a pass over all objects; 0 if none is loaded.
+uintptr_t Find(const std::string& name, int& number);
+// Watch thread, at each match start: logs the base materials drawn on the game's animated meshes and not logged yet,
+// with their blend mode and an example (SKEL_BASE): those are built for animated meshes, unlike the effect materials
+// the J2 trials put on the copies (drawn grey and opaque).
+void LogSkinnedMaterials(std::string& report);
+// Watch thread, every tick: logs the overlay material of each of the fighters' mesh components when it changes
+// (OVERLAY), and asks for an inventory of what was loaded meanwhile; for a new fighter, the parameter names of the
+// material instances it draws (SKEL_PARAMS).
+void WatchOverlays();
+
+}  // namespace zanzo::materials

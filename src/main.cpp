@@ -10,9 +10,12 @@
 
 #include "fighters.h"
 #include "game.h"
+#include "ghosts.h"
 #include "hook.h"
 #include "log.h"
+#include "materials.h"
 #include "mem.h"
+#include "moves.h"
 #include "needs.h"
 #include "settings.h"
 #include "track.h"
@@ -50,6 +53,7 @@ void LogGameAndLoaders() {
 std::atomic<bool> g_gameCallsAllowed{false};
 bool g_knownBuild = false;
 bool g_exeLoaded = false;  // g_exe read (its build can be logged)
+bool g_ghostsOk = false;   // ghosts::Init done (watch thread)
 HMODULE g_mishimaSparks = nullptr;
 
 // The other mods that work on the fighters: MishimaSparks (same hook slot as ours), T8VFX's T8Mods.
@@ -82,7 +86,10 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
     fighters::OnActorEvent(self);
     if (!settings::Current().enabled) return;
     uintptr_t players[2];
-    if (game::Players(g_rootStorage, g_off, players)) g_tracker.Sample(players, g_off);
+    if (game::Players(g_rootStorage, g_off, players) && g_tracker.Sample(players, g_off)) {
+        ghosts::OnFrame(players, g_off, g_tracker, g_gameCallsAllowed);
+        moves::OnFrame(players, g_off);  // J3 study: with log_moves, the move record behind each move (MOVE_REC)
+    }
 }
 
 // ---- watch thread ---------------------------------------------------------------------------------------------
@@ -101,7 +108,9 @@ void WaitForMishimaSparks(uintptr_t vtable) {
 }
 
 void SetupMatch() {
-    for (const fighters::Actor& a : fighters::FindActors()) {
+    const std::vector<fighters::Actor> actors = fighters::FindActors();
+    if (actors.empty()) Log("FIGHTER none: no PolarisCharacterActor found (tried again at the next match)");
+    for (const fighters::Actor& a : actors) {
         uintptr_t vt = RdOr<uintptr_t>(a.obj, 0);
         WaitForMishimaSparks(vt);
         std::string r;
@@ -125,11 +134,23 @@ void SetupMatch() {
         fightersOk = fighters::Init(r);
         Log("FIGHTERS_INIT %s %s", fightersOk ? "ok:" : "FAILED (tried again at the next match):", r.c_str());
     }
+    if (fightersOk && !g_ghostsOk) {
+        g_ghostsOk = ghosts::Init(r);
+        Log("GHOSTS_INIT %s %s", g_ghostsOk ? "ok:" : "FAILED (no copy; tried again at the next match):", r.c_str());
+    } else if (g_ghostsOk) {  // the match's fighters loaded their materials: names the settings give may be there now
+        ghosts::ResolveLook(r);
+        Log("GHOST_PARAMS %s", r.c_str());
+    }
+    if (g_ghostsOk) ghosts::NewMatch();
     if (!inventoried) {  // the classes, functions and properties of the next milestones (J0)
         inventoried = true;
         needs::LogInventory(r);
         Log("UNREAL_INVENTORY %s", r.c_str());
     }
+    materials::LogInventory(r);  // J2 study: what was loaded with this match
+    Log("MATERIALS_INVENTORY %s", r.c_str());
+    materials::LogSkinnedMaterials(r);  // and what the game draws on animated meshes
+    Log("SKEL_MATERIALS %s", r.c_str());
 }
 
 // The player data check, once it has enough frames: on a known build it is only logged; on an unknown one the
@@ -176,6 +197,10 @@ void WatchMatches() {
                 LogEnable(false);
             }
             g_tracker.SetLogMoves(settings::Current().logMoves);
+            if (g_ghostsOk) {  // the ghost material's parameters as the settings now name them
+                ghosts::ResolveLook(r);
+                Log("GHOST_PARAMS %s", r.c_str());
+            }
         }
         if (std::string lostNow = hook::Lost(); lostNow != lost) {
             lost = lostNow;
@@ -186,6 +211,7 @@ void WatchMatches() {
                     lost.c_str());
         }
         fighters::ScanComponents();
+        materials::WatchOverlays();  // J2 study
         uintptr_t players[2] = {};
         bool now = game::Players(g_rootStorage, g_off, players);
         uint32_t frame = now ? RdOr<uint32_t>(players[0] + g_off.frame, 0) : 0;
@@ -204,6 +230,7 @@ void WatchMatches() {
                 Log("MATCH_LEFT hook_calls=%llu hook_faults=%llu", static_cast<unsigned long long>(hook::Calls()),
                     static_cast<unsigned long long>(hook::Faults()));
                 g_tracker.LogStatsAndReset();
+                Log("GHOSTS %s", ghosts::MatchLeft().c_str());
                 break;
             case game::MatchClock::Event::None:
                 break;

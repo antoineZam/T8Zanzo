@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <utility>
 
 namespace zanzo::ue {
 
@@ -14,6 +15,7 @@ Engine E;
 
 namespace {
 
+constexpr int kMaxFields = 4096;  // properties of one struct, class or function: more means a list that loops
 std::vector<uintptr_t> g_objectCandidates, g_nameCandidates;  // by votes, most first
 
 std::string Hex(uintptr_t v) {
@@ -168,6 +170,36 @@ bool NameOf(uint32_t comparisonIndex, uint32_t number, std::string& out) {
     return true;
 }
 
+bool FindName(const char* text, FName& out) {
+    if (!E.names) return false;
+    const size_t kBlockBytes = 0x20000;  // FNameEntryAllocator: 64 Ki entries with a 2-byte stride per block
+    const size_t want = strlen(text);
+    const uint32_t current = RdOr<uint32_t>(E.names + 0x8, ~0U), cursor = RdOr<uint32_t>(E.names + 0xC, 0);
+    if (current >= 8192) return false;
+    std::vector<uint8_t> block(kBlockBytes);
+    for (uint32_t b = 0; b <= current; ++b) {
+        const uintptr_t base = RdOr<uintptr_t>(E.names + 0x10 + static_cast<uintptr_t>(b) * 8, 0);
+        const size_t limit = b == current ? cursor : kBlockBytes;
+        if (!base || limit > kBlockBytes || !SafeCopy(block.data(), base, limit)) continue;
+        for (size_t off = 0; off + 2 <= limit;) {
+            uint16_t hdr;
+            memcpy(&hdr, &block[off], 2);
+            const uint32_t len = hdr >> E.nameLenShift;
+            if (!len) break;  // the rest of the block is unused
+            const bool wide = hdr & 1;
+            const size_t bytes = size_t{len} * (wide ? 2 : 1);
+            if (!wide && len == want && off + 2 + bytes <= limit &&
+                _strnicmp(reinterpret_cast<const char*>(&block[off + 2]), text, len) == 0) {
+                out.comparisonIndex = (b << 16) | static_cast<uint32_t>(off >> 1);
+                out.number = 0;
+                return true;
+            }
+            off = (off + 2 + bytes + 1) & ~size_t{1};
+        }
+    }
+    return false;
+}
+
 std::string ObjName(uintptr_t obj) {
     uint32_t name[2];
     std::string s;
@@ -266,7 +298,9 @@ std::vector<Param> Params(uintptr_t func) {
     std::vector<Param> out;
     if (!E.fieldName) return out;
     uintptr_t f = RdOr<uintptr_t>(func + kStructChildProps, 0);
-    for (int guard = 0; Plausible(f) && guard < 64; ++guard, f = RdOr<uintptr_t>(f + E.fieldNext, 0)) {
+    // A class can declare well over 64 properties (seen in game: PrimitiveComponent's CustomPrimitiveData lies past
+    // them); the guard only stops a list that loops.
+    for (int guard = 0; Plausible(f) && guard < kMaxFields; ++guard, f = RdOr<uintptr_t>(f + E.fieldNext, 0)) {
         Param p;
         uint32_t name[2], typeName[2];
         uintptr_t cls = RdOr<uintptr_t>(f + 0x08, 0);  // FFieldClass*, its FName first
@@ -285,11 +319,88 @@ int ParamOffset(uintptr_t func, const char* name) {
     return -1;
 }
 
+Parms::Parms(std::vector<Param> params, size_t size) : params_(std::move(params)), buf_(size, 0) {}
+
+Parms Parms::For(uintptr_t func) {
+    if (!func) {
+        Parms none({}, 0);
+        none.Fail("(function)", "not found");
+        return none;
+    }
+    return {Params(func), RdOr<uint16_t>(func + kFuncParmsSize, 0)};
+}
+
+const Param* Parms::Find(const char* name) const {
+    for (const Param& p : params_)
+        if (p.name == name) return &p;
+    return nullptr;
+}
+
+void Parms::Fail(const char* name, const std::string& why) {
+    errors_ += std::string(errors_.empty() ? "" : "; ") + name + ": " + why;
+}
+
+bool Parms::Put(const char* name, const void* src, size_t size, const char* type) {
+    const Param* p = Find(name);
+    if (!p) {
+        Fail(name, "no such parameter");
+        return false;
+    }
+    if (static_cast<size_t>(p->size) != size) {
+        Fail(name, std::to_string(size) + " bytes given, " + std::to_string(p->size) + " expected");
+        return false;
+    }
+    if (type && p->type != type) {
+        Fail(name, p->type + ", not " + type);
+        return false;
+    }
+    if (p->offset < 0 || static_cast<size_t>(p->offset) + size > buf_.size()) {
+        Fail(name, "outside the " + std::to_string(buf_.size()) + "-byte buffer");
+        return false;
+    }
+    memcpy(buf_.data() + p->offset, src, size);
+    return true;
+}
+
+bool Parms::Take(const char* name, void* dst, size_t size) const {
+    const Param* p = Find(name);
+    if (!p || static_cast<size_t>(p->size) != size || p->offset < 0 ||
+        static_cast<size_t>(p->offset) + size > buf_.size())
+        return false;
+    memcpy(dst, buf_.data() + p->offset, size);
+    return true;
+}
+
 bool IsA(uintptr_t obj, uintptr_t cls) {
     uintptr_t c = RdOr<uintptr_t>(obj + kObjClass, 0);
     for (int i = 0; c && i < 32; ++i, c = RdOr<uintptr_t>(c + kStructSuper, 0))
         if (c == cls) return true;
     return false;
+}
+
+bool IsLiveObject(uintptr_t obj) {
+    int32_t idx;
+    return Plausible(obj) && Rd(obj + kObjIndex, idx) && ObjectAt(idx) == obj;
+}
+
+namespace {
+
+using ProcessEventFn = void(__fastcall*)(uintptr_t obj, uintptr_t func, void* parms);
+
+bool CallRaw(ProcessEventFn pe, uintptr_t obj, uintptr_t func, void* parms) {
+    __try {
+        pe(obj, func, parms);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+}  // namespace
+
+bool Call(uintptr_t obj, uintptr_t func, void* parms) {
+    if (!E.processEvent || !obj || !func) return false;
+    return CallRaw(reinterpret_cast<ProcessEventFn>(E.processEvent), obj, func, parms);
 }
 
 }  // namespace zanzo::ue

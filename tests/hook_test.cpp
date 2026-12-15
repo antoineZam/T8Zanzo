@@ -1,7 +1,8 @@
 // Checks the vtable-slot hook on fake vtables in this exe's .rdata: the call goes through our hook, the callback
 // sees the object and the function, the original still runs, and a second install is refused as "already hooked".
 // A slot holding another module's code (another mod's hook) is chained after ours; a slot holding data is refused;
-// a slot holding our own hook is refused; a slot written over by another mod is reported as lost.
+// a slot holding our own hook is refused; a slot written over by another mod is reported as lost. A call that comes
+// back through the slot while the callback runs (a game function it calls) runs the original only.
 #include <windows.h>
 
 #include <cstdio>
@@ -91,9 +92,23 @@ int wmain() {
     CallSlot1(&obj, nullptr, nullptr);
     Check(g_callbackRuns == 2 && g_originalRuns == 2, "still one hook after the second install");
 
+    // A callback whose game call comes back through the hooked slot (as a ProcessEvent it causes on a fighter): the
+    // call that comes back runs the original only, not the callback again.
+    hook::SetCallback([](uintptr_t self, uintptr_t, uintptr_t) {
+        ++g_callbackRuns;
+        CallSlot1(reinterpret_cast<Object*>(self), nullptr, nullptr);
+    });
+    CallSlot1(&obj, nullptr, nullptr);
+    Check(g_callbackRuns == 3 && g_originalRuns == 4, "a call from the callback back through the slot: original only");
+    CallSlot1(&obj, nullptr, nullptr);
+    Check(g_callbackRuns == 4 && g_originalRuns == 6, "the next call runs the callback again");
+
     hook::SetCallback([](uintptr_t, uintptr_t, uintptr_t) { *reinterpret_cast<volatile int*>(0x10) = 1; });  // faults
     CallSlot1(&obj, nullptr, nullptr);
-    Check(g_originalRuns == 3 && hook::Faults() == 1, "a faulting callback is stopped, the original still runs");
+    Check(g_originalRuns == 7 && hook::Faults() == 1, "a faulting callback is stopped, the original still runs");
+    hook::SetCallback(&Callback);
+    CallSlot1(&obj, nullptr, nullptr);
+    Check(g_callbackRuns == 5, "after a fault, the callback runs again");
 
     int stack = 0;
     bool refused = !hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(&stack), 0, r);

@@ -5,7 +5,7 @@
 #define ZZ_VERSION_MAJOR 0
 #define ZZ_VERSION_MINOR 1
 #define ZZ_VERSION_PATCH 0
-#define ZZ_STAGE "J0: MishimaSparks' engine layer, hooked and logging both sides; no afterimage yet"
+#define ZZ_STAGE "J1 (in progress): a frozen copy of the fighter on every sidestep tap, no evade check yet"
 
 #define ZZ_STRINGIFY_(x) #x
 #define ZZ_STRINGIFY(x) ZZ_STRINGIFY_(x)

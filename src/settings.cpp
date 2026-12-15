@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cmath>
@@ -26,6 +27,57 @@ const std::vector<Key>& Keys() {
         {.name = "log_moves",
          .member = &Settings::logMoves,
          .help = "with log = 1: every move change of both sides too"},
+        {.name = "ghosts",
+         .member = &Settings::ghosts,
+         .help = "1 = a frozen copy of the fighter where it stood, on every sidestep tap (test version: no evade\n"
+                 "check yet, a jump or a crouch shows one too) / 0 = none",
+         .section = "AFTERIMAGES"},
+        {.name = "ghost_frames",
+         .member = &Settings::ghostFrames,
+         .help = "how long a copy stays, in frames (60 = one second)",
+         .lo = 1,
+         .hi = 600},
+        {.name = "ghost_material",
+         .member = &Settings::ghostMaterial,
+         .help = "0 = the ghost material (translucent, tinted, fading) / -1 = the copies keep the fighter's own\n"
+                 "materials / N = the material numbered N in Zanzo.log (MAT_BASE and MAT_INSTANCE lines) instead of\n"
+                 "the ghost's: to try another one while playing",
+         .lo = -1,
+         .hi = 100000},
+        {.name = "ghost_red",
+         .member = &Settings::ghostRed,
+         .help = "the ghost's colour: red, green and blue, 0 to 1 (above 1: brighter)",
+         .lo = 0,
+         .hi = 20},
+        {.name = "ghost_green", .member = &Settings::ghostGreen, .help = "", .lo = 0, .hi = 20},
+        {.name = "ghost_blue", .member = &Settings::ghostBlue, .help = "", .lo = 0, .hi = 20},
+        {.name = "ghost_opacity",
+         .member = &Settings::ghostOpacity,
+         .help = "the ghost's opacity when it appears, 0 (invisible) to 1",
+         .lo = 0,
+         .hi = 1},
+        {.name = "ghost_fade",
+         .member = &Settings::ghostFade,
+         .help = "1 = the ghost fades out over ghost_frames / 0 = it stays as it is, then goes"},
+        {.name = "ghost_base",
+         .member = &Settings::ghostBase,
+         .help = "the material the ghost is built on (ghost_material = 0), by its name in Zanzo.log (MAT_BASE,\n"
+                 "MAT_INSTANCE, SKEL_BASE lines). It must be loaded: the fighters of the match bring theirs",
+         .section = "GHOST MATERIAL",
+         .hi = 200},
+        {.name = "ghost_color_params",
+         .member = &Settings::ghostColorParams,
+         .help = "the base's colour parameters, given the ghost's colour (several: separated by commas)",
+         .hi = 400},
+        {.name = "ghost_opacity_params",
+         .member = &Settings::ghostOpacityParams,
+         .help = "the base's opacity parameters, from ghost_opacity down to 0 (several: separated by commas)",
+         .hi = 400},
+        {.name = "ghost_scalars",
+         .member = &Settings::ghostScalars,
+         .help = "other parameters of the base, set when the ghost appears: Name = value, Name = value\n"
+                 "(e.g. BaseTexTilingU = 0, BaseTexTilingV = 0 for a uniform colour); empty = none",
+         .hi = 1000},
     };
     return kKeys;
 }
@@ -53,7 +105,9 @@ std::string ValueText(const Key& k, const Settings& s) {
     return std::visit(
         [&](auto member) {
             using T = std::remove_cvref_t<decltype(s.*member)>;
-            if constexpr (std::is_floating_point_v<T>)
+            if constexpr (std::is_same_v<T, std::string>)
+                return s.*member;
+            else if constexpr (std::is_floating_point_v<T>)
                 return Num(s.*member);
             else
                 return std::to_string(static_cast<int>(s.*member));
@@ -77,6 +131,29 @@ double Number(const std::string& key, const std::string& v, double lo, double hi
         return c;
     }
     return x;
+}
+
+// A text: kept as written (trimmed) if it fits in `longest` characters and holds no control character; otherwise
+// `keep`. A list of pairs (ghost_scalars) must also read as one.
+std::string Text(const std::string& key, const std::string& v, size_t longest, const std::string& keep,
+                 std::string& notes) {
+    const bool control =
+        std::any_of(v.begin(), v.end(), [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; });
+    if (v.size() > longest || control) {
+        notes += " " + key + ": " +
+                 (control ? "a control character" : "longer than " + Num(static_cast<double>(longest))) +
+                 ", the value in force kept;";
+        return keep;
+    }
+    if (key == "ghost_scalars") {
+        std::vector<std::pair<std::string, float>> pairs;
+        std::string why;
+        if (!NamedValues(v, pairs, why)) {
+            notes += " " + key + " = " + v + ":" + why + " the value in force kept;";
+            return keep;
+        }
+    }
+    return v;
 }
 
 void Publish(const Settings& s) {
@@ -151,18 +228,53 @@ Settings Parse(const std::string& text, const Settings& previous, std::string& n
         std::visit(
             [&](auto member) {
                 using T = std::remove_cvref_t<decltype(s.*member)>;
-                double kept = static_cast<double>(previous.*member);
-                s.*member = static_cast<T>(Number(key, value, k->lo, k->hi, kept, std::is_integral_v<T>, notes));
+                if constexpr (std::is_same_v<T, std::string>) {
+                    s.*member = Text(key, value, static_cast<size_t>(k->hi), previous.*member, notes);
+                } else {
+                    double kept = static_cast<double>(previous.*member);
+                    s.*member = static_cast<T>(Number(key, value, k->lo, k->hi, kept, std::is_integral_v<T>, notes));
+                }
             },
             k->member);
     }
     return s;
 }
 
+std::vector<std::string> Names(const std::string& list) {
+    std::vector<std::string> out;
+    std::istringstream in(list);
+    std::string item;
+    while (std::getline(in, item, ','))
+        if (std::string name = Trim(item); !name.empty()) out.push_back(name);
+    return out;
+}
+
+bool NamedValues(const std::string& list, std::vector<std::pair<std::string, float>>& out, std::string& notes) {
+    out.clear();
+    for (const std::string& item : Names(list)) {
+        const size_t eq = item.find('=');
+        const std::string name = eq == std::string::npos ? "" : Trim(item.substr(0, eq));
+        const std::string number = eq == std::string::npos ? "" : Trim(item.substr(eq + 1));
+        char* end = nullptr;
+        const double x = strtod(number.c_str(), &end);
+        if (name.empty() || number.empty() || end == nullptr || *end != '\0' || !std::isfinite(x) ||
+            std::abs(x) > 1e9) {
+            notes += " '" + item + "' is not Name = number;";
+            out.clear();
+            return false;
+        }
+        out.emplace_back(name, static_cast<float>(x));
+    }
+    return true;
+}
+
 std::string Summary(const Settings& s) {
     std::string out = s.enabled ? "on" : "ALL OFF";
     for (const Key& k : Keys())
-        if (std::string(k.name) != "enabled") out += "; " + std::string(k.name) + " " + ValueText(k, s);
+        if (std::string(k.name) != "enabled") {
+            const bool text = std::holds_alternative<std::string Settings::*>(k.member);
+            out += "; " + std::string(k.name) + " " + (text ? "'" + ValueText(k, s) + "'" : ValueText(k, s));
+        }
     return out;
 }
 

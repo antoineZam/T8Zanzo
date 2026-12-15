@@ -13,7 +13,7 @@ namespace zanzo::ue {
 // UObject: vtable 0x00, ObjectFlags 0x08, InternalIndex 0x0C, ClassPrivate 0x10, NamePrivate 0x18, OuterPrivate 0x20.
 constexpr int kObjFlags = 0x08, kObjIndex = 0x0C, kObjClass = 0x10, kObjName = 0x18, kObjOuter = 0x20;
 // UStruct::SuperStruct, ChildProperties (FField list); UFunction fields (checked against ProcessEvent's code: 0xB0).
-constexpr int kStructSuper = 0x40, kStructChildProps = 0x50;
+constexpr int kStructSuper = 0x40, kStructChildProps = 0x50, kStructSize = 0x58;  // UStruct::PropertiesSize
 constexpr uint32_t RF_ClassDefaultObject = 0x10, RF_ArchetypeObject = 0x20;
 constexpr int kFuncFlags = 0xB0, kFuncParmsSize = 0xB6;
 constexpr uint32_t FUNC_Native = 0x400;
@@ -58,6 +58,14 @@ void ForEachObject(Visit&& visit) {
 }
 bool NameOf(uint32_t comparisonIndex, uint32_t number, std::string& out);
 std::string ObjName(uintptr_t obj);
+
+// An FName as a game function takes it (8 bytes: comparison index, number).
+struct FName {
+    uint32_t comparisonIndex = 0, number = 0;
+};
+// The FName of a text already in the name pool (case-insensitive, number 0), by reading the whole pool: slow, for
+// the watch thread. False if the pool does not hold it.
+bool FindName(const char* text, FName& out);
 std::string ClassName(uintptr_t obj);
 std::string PathName(uintptr_t obj);  // /Script/Niagara.NiagaraFunctionLibrary:SpawnSystemAttached
 
@@ -71,7 +79,49 @@ struct Param {
 std::vector<Param> Params(uintptr_t func);          // needs FindFieldLayout first
 int ParamOffset(uintptr_t func, const char* name);  // -1 if the function has no such parameter
 
+// A function's parameters for a Call: a zeroed buffer of the size the function takes, each value put by name at its
+// parameter's offset once its size (and its type, when given) is the one reflection says. What could not be set is
+// kept for the log. The buffer comes from operator new: 16-byte aligned, as FTransform wants.
+class Parms {
+   public:
+    Parms() noexcept = default;                     // empty: a function's parameters come from For
+    Parms(std::vector<Param> params, size_t size);  // for the tests and For
+    static Parms For(uintptr_t func);               // needs FindFieldLayout first; func 0: an empty buffer, an error
+
+    template <class T>
+    bool Set(const char* name, const T& value, const char* type = nullptr) {
+        static_assert(std::is_trivially_copyable_v<T>);
+        return Put(name, &value, sizeof value, type);
+    }
+    // A value the call wrote back (ReturnValue, an out parameter).
+    template <class T>
+    bool Get(const char* name, T& value) const {
+        static_assert(std::is_trivially_copyable_v<T>);
+        return Take(name, &value, sizeof value);
+    }
+    void* Data() { return buf_.data(); }
+    size_t Size() const { return buf_.size(); }
+    bool Ok() const { return errors_.empty(); }
+    const std::string& Errors() const { return errors_; }  // "Owner: 4 bytes given, 8 expected; ..."
+
+   private:
+    const Param* Find(const char* name) const;
+    bool Put(const char* name, const void* src, size_t size, const char* type);
+    bool Take(const char* name, void* dst, size_t size) const;
+    void Fail(const char* name, const std::string& why);
+
+    std::vector<Param> params_;
+    std::vector<uint8_t> buf_;
+    std::string errors_;
+};
+
 // obj's class is cls or derives from it (SuperStruct chain).
 bool IsA(uintptr_t obj, uintptr_t cls);
+// obj is a live object: its InternalIndex points back to it in GUObjectArray (an object destroyed since is not).
+bool IsLiveObject(uintptr_t obj);
+
+// UObject::ProcessEvent(obj, func, parms) on the calling thread, which must be the game thread: from the hook's
+// callback (a ProcessEvent this causes on a hooked object does not run the callback again). False if it faulted.
+bool Call(uintptr_t obj, uintptr_t func, void* parms);
 
 }  // namespace zanzo::ue
