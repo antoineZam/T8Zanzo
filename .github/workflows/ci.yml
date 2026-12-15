@@ -29,6 +29,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install the tools
         run: |
+          # The image's Microsoft repository is not needed here and made apt-get update fail (403, "no longer
+          # signed", 2026-12-15): left out.
+          for f in /etc/apt/sources.list.d/*; do
+            if grep -q packages.microsoft.com "$f"; then sudo rm -f "$f"; fi
+          done
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang lld clang-tidy clang-format mingw-w64 shellcheck
           pipx install ruff==0.16.9
