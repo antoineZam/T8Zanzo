@@ -78,7 +78,8 @@ Offline only until it has been tested online. It changes no byte of the game: on
 | `ghost_scalars` | (none) | other parameters set when the ghost appears: `BaseTexTilingU = 0, BaseTexTilingV = 0` |
 
 The last four make a new base a matter of the `.ini`: `GHOST_PARAMS` in `Zanzo.log` says, at each match and each
-save, whether the base is loaded and which parameter names exist (a name the game has not loaded is not set).
+save, whether the base is loaded and which parameter names exist (a name the game has not loaded is not set). Each
+save gives the next copies a fresh material: a parameter taken out of the `.ini` goes back to the base's value.
 
 An `.ini` written by an older build lacks the newer keys: they take their defaults until added (or delete the file to
 get a new one, with every key).

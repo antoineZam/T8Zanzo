@@ -119,8 +119,11 @@ struct Copy {
     uint32_t hideAt = 0;  // the side's frame count at which it is hidden; 0: hidden
     // J2: the copy's own ghost material (a MID on the chosen parent), what its slots hold, and its fade.
     uintptr_t mid = 0, midParent = 0, applied = 0;  // applied: the material on every slot, 0 for the fighter's own
-    uint32_t shownAt = 0, life = 1;                 // the side's frame count when shown, how many frames it stays
-    float opacity = 0;                              // when shown
+    // The look the MID was made for: a new look (an ini save, a match start) gets a new MID, so a parameter left out
+    // of the ini since is not kept at the value it was given.
+    const GhostLook* midLook = nullptr;
+    uint32_t shownAt = 0, life = 1;  // the side's frame count when shown, how many frames it stays
+    float opacity = 0;               // when shown
 };
 struct Side {
     Copy copies[kPerSide];
@@ -496,10 +499,11 @@ void Show(int s) {
     const settings::Settings& st = settings::Current();
     const GhostLook& paint = *g_look.load(std::memory_order_acquire);
     if (const uintptr_t parent = GhostParent(side, s, paint)) {  // J2: the copy's own ghost material on every slot
-        if (c.midParent != parent || !ue::IsLiveObject(c.mid)) {
+        if (c.midParent != parent || c.midLook != &paint || !ue::IsLiveObject(c.mid)) {
             c.mid = CreateMid(parent);
             if (!c.mid) return;
             c.midParent = parent;
+            c.midLook = &paint;
             c.applied = 0;
         }
         if (c.applied != c.mid || changed) {
@@ -682,7 +686,7 @@ void OnFrame(const uintptr_t players[2], const game::Offsets& o, const track::Tr
             } else if (c.hideAt && c.applied && c.applied == c.mid && st.ghostFade) {
                 // the ghost fades: its opacity from what it had when shown down to 0 when it goes
                 const float left = 1.0F - static_cast<float>(side.frames - c.shownAt) / static_cast<float>(c.life);
-                for (const ue::FName& n : g_look.load(std::memory_order_acquire)->opacities)
+                for (const ue::FName& n : c.midLook->opacities)  // the names its MID was painted with
                     if (!SetScalar(c.mid, n, c.opacity * (left > 0 ? left : 0))) return;
             }
         }
