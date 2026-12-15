@@ -39,6 +39,11 @@ bool FindProcessEvent(const Module& exe, std::string& report);
 // Step 4: FField layout, from a function whose first parameter name is known.
 bool FindFieldLayout(uintptr_t func, const char* firstParam, std::string& report);
 
+// Safe mode: whether Zanzo may call the game's functions (ProcessEvent). Off on a TEKKEN build this version was not
+// made on, until the player data looks right. The one gate: every call into the game checks it first. Any thread.
+void AllowGameCalls(bool on);
+bool GameCallsAllowed();
+
 int32_t NumObjects();
 uintptr_t ObjectAt(int32_t index);
 // Calls visit(obj) for every object of GUObjectArray, in index order (watch thread: a whole pass is slow). A visit

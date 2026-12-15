@@ -5,7 +5,6 @@
 // Settings: Zanzo.ini (re-read when saved). Log: Zanzo.log, with log = 1 in the ini.
 #include <windows.h>
 
-#include <atomic>
 #include <string>
 
 #include "fighters.h"
@@ -46,8 +45,7 @@ void LogGameAndLoaders() {
     Log("SELF %s", PathText(g_self).c_str());
 }
 
-// Safe mode: on a TEKKEN build this version was not made on, no call to the game until the player data looks right.
-std::atomic<bool> g_gameCallsAllowed{false};
+// Safe mode (ue::GameCallsAllowed) is decided from these: on at once on a known build, else after the data check.
 bool g_knownBuild = false;
 bool g_exeLoaded = false;  // g_exe read (its build can be logged)
 HMODULE g_mishimaSparks = nullptr;
@@ -145,7 +143,7 @@ void JudgePlayerData() {
         Log("DATA_CHECK %s: %s", good ? "the player data looks right" : "UNEXPECTED on this known build",
             track::Describe(c).c_str());
     else if (good) {
-        g_gameCallsAllowed = true;
+        ue::AllowGameCalls(true);
         Log("DATA_CHECK the player data looks right on this TEKKEN build: calls to the game on (%s)",
             track::Describe(c).c_str());
     } else
@@ -166,7 +164,7 @@ void WatchMatches() {
                 Log("START %s v%s - %s (log switched on while the game runs)", ZZ_NAME, ZZ_VERSION, ZZ_STAGE);
                 if (g_exeLoaded) LogGameAndLoaders();
                 Log("STATE %s; %s", g_knownBuild ? "known TEKKEN build" : "unknown TEKKEN build",
-                    g_gameCallsAllowed ? "calls to the game on" : "SAFE MODE (calls to the game held)");
+                    ue::GameCallsAllowed() ?"calls to the game on" : "SAFE MODE (calls to the game held)");
             }
             Log("SETTINGS %s", r.c_str());
             if (!logOn && LogIsOn()) {
@@ -219,7 +217,7 @@ DWORD WINAPI MainThread(LPVOID /*parameter*/) {
     g_exeLoaded = true;
     LogGameAndLoaders();
     g_knownBuild = *game::BuildName(g_exe) != 0;
-    g_gameCallsAllowed = g_knownBuild;
+    ue::AllowGameCalls(g_knownBuild);
     if (!g_knownBuild)
         Log("SAFE_MODE this TEKKEN 8 build is not one this version was made on: no call to the game until the player "
             "data is checked in the first match (a few seconds of play)");

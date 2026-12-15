@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -14,6 +15,7 @@ Engine E;
 
 namespace {
 
+std::atomic<bool> g_gameCallsAllowed{false};
 std::vector<uintptr_t> g_objectCandidates, g_nameCandidates;  // by votes, most first
 
 std::string Hex(uintptr_t v) {
@@ -135,6 +137,9 @@ bool Ready(std::string& report) {
     report = std::string("names ") + (E.names ? "ok" : "not ready") + ", objects " + (E.objects ? "ok" : why);
     return E.names && E.objects;
 }
+
+void AllowGameCalls(bool on) { g_gameCallsAllowed.store(on, std::memory_order_release); }
+bool GameCallsAllowed() { return g_gameCallsAllowed.load(std::memory_order_acquire); }
 
 int32_t NumObjects() { return E.objects ? RdOr<int32_t>(E.objects + 0x24, 0) : 0; }
 
