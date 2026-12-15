@@ -13,14 +13,14 @@ int Echo::Start(const Rules& rules) {
     if (rules_.delay > kMaxDelay) rules_.delay = kMaxDelay;
     if (rules_.life < 1) rules_.life = 1;
     on_ = true;
-    Tapped();
+    Stepped();
     return hide;
 }
 
-void Echo::Tapped() {
+void Echo::Stepped() {
     if (!on_) return;
-    if (taps_ < kNoted) tapAt_[taps_] = k_ + 1;  // the tap's frame is the next one fed
-    ++taps_;
+    if (steps_ < kNoted) stepAt_[steps_] = k_ + 1;  // the step's frame is the next one fed
+    ++steps_;
 }
 
 int Echo::Stop() {
@@ -37,7 +37,7 @@ Step Echo::Feed(const Sample& now) {
     // What the fighter did, noted until the end (for the log), frozen or not.
     double moved = 0;
     if (k_ == 0) {
-        tapMove_ = now.move;
+        firstMove_ = now.move;
     } else {
         moved = std::sqrt((now.x - last_.x) * (now.x - last_.x) + (now.y - last_.y) * (now.y - last_.y) +
                           (now.z - last_.z) * (now.z - last_.z));
@@ -107,11 +107,11 @@ float Echo::Fade() const {
 
 std::string Echo::Describe() const {
     char b[256];
-    snprintf(b, sizeof b, "delay %d, life %d, %d frame(s): taps at", rules_.delay, rules_.life, k_ + 1);
+    snprintf(b, sizeof b, "delay %d, life %d, %d frame(s): steps at", rules_.delay, rules_.life, k_ + 1);
     std::string out = b;
-    for (int i = 0; i < taps_ && i < kNoted; ++i) out += " " + std::to_string(tapAt_[i]);
-    if (taps_ > kNoted) out += " ...";
-    out += ", tap in move " + std::to_string(tapMove_) + ", moves";
+    for (int i = 0; i < steps_ && i < kNoted; ++i) out += " " + std::to_string(stepAt_[i]);
+    if (steps_ > kNoted) out += " ...";
+    out += ", first move " + std::to_string(firstMove_) + ", moves";
     for (int i = 0; i < moves_ && i < kNoted; ++i)
         out += " " + std::to_string(moveTo_[i]) + "@" + std::to_string(moveAt_[i]);
     if (moves_ > kNoted) out += " ...";

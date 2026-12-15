@@ -134,17 +134,17 @@ struct Side {
     echo::Echo echo;         // the side's echo: one at a time, a step starts it again
     evade::StepWatch steps;  // when the side's step began: a new one starts the echo
     uint32_t echoes = 0;     // echoes started in this match (the one a copy was made ready for)
-    fighters::Look look;     // the fighter's meshes at the echo's tap
+    fighters::Look look;     // the fighter's meshes at the echo's start
     // The side's ghost material (a MID on the chosen parent), shared by its copies: their fade is one parameter a
     // frame. A new look (an ini save, a match start) gets a new MID, so a parameter left out of the ini since is not
     // kept at the value it was given.
     uintptr_t mid = 0, midParent = 0;
     const GhostLook* midLook = nullptr;
     bool ghost = false;  // this echo wears it (and fades); otherwise the fighter's own materials
-    float opacity = 0;   // at the tap
-    // Game calls of the echo, for the log: at the tap, at most in a frame while its copies get ready (their first
+    float opacity = 0;   // at the echo's start
+    // Game calls of the echo, for the log: at its start, at most in a frame while its copies get ready (their first
     // write: meshes, materials), at most in a frame after.
-    uint64_t tapCalls = 0, readyCalls = 0, maxCalls = 0;
+    uint64_t startCalls = 0, readyCalls = 0, maxCalls = 0;
     bool materialsLogged = false;  // GHOST_MATERIALS written for this side in this match
     std::string lookLogged;        // the ghost_material and ghost_base last said in the log (GHOST_LOOK)
 };
@@ -504,7 +504,7 @@ bool Paint(uintptr_t mid, const GhostLook& look, float opacity) {
     return true;
 }
 
-// A copy made ready for the side's echo, at its first write in it: the fighter's meshes as they were at the tap, and
+// A copy made ready for the side's echo, at its first write in it: the fighter's meshes as they were at its start, and
 // the side's ghost material on every slot (or the fighter's own materials, as they are now).
 bool Prepare(Side& side, int s, Copy& c) {
     const fighters::Look& look = side.look;
@@ -578,7 +578,7 @@ void LogEcho(const Side& side, int s, const char* why) {
             " copies of a body, " + std::to_string(parts) + " part(s), " + std::to_string(rigid) + " rigid piece(s)" +
             (side.look.parts.size() > kMaxParts || side.look.rigid.size() > kMaxRigid ? " (more than the slots)" : "") +
             (side.ghost ? ", ghost material" : ", the fighter's materials") + " | game calls: " +
-            std::to_string(side.tapCalls) + " at the tap, at most " + std::to_string(side.readyCalls) +
+            std::to_string(side.startCalls) + " at the start, at most " + std::to_string(side.readyCalls) +
             " in a frame while the copies get ready, at most " + std::to_string(side.maxCalls) + " in a frame after");
 }
 
@@ -617,7 +617,7 @@ bool StartEcho(int s) {
     }
     side.look = std::move(look);
     ++side.echoes;
-    side.tapCalls = side.readyCalls = side.maxCalls = 0;
+    side.startCalls = side.readyCalls = side.maxCalls = 0;
     side.echo.Start(rules);
     ++g_echoes;
     return true;
@@ -653,7 +653,7 @@ bool EchoFrame(int s, uint32_t move, bool on) {
         }
     }
     if (step.show >= 0 && !SetVisible(side.ring[step.show].body, true)) return false;
-    // The ghost fades: its opacity as painted at the tap for the first half of its life, then down to 0 when its time
+    // The ghost fades: its opacity as painted at the start for the first half of its life, then down to 0 when its time
     // is up.
     if (const float left = side.echo.Fade(); side.ghost && settings::Current().ghostFade && left < 1.0F)
         for (const ue::FName& n : side.midLook->opacities)  // the names its MID was painted with
@@ -794,7 +794,7 @@ void OnFrame(const state::Sides& now, bool callsAllowed) {
         const uint64_t before = g_calls;
         if (on && stepStarts[s]) {
             if (side.echo.On())
-                side.echo.Tapped();  // the echo goes on and follows this step too, fading
+                side.echo.Stepped();  // the echo goes on and follows this step too, fading
             else if (!StartEcho(s))
                 return;
         }
@@ -804,7 +804,7 @@ void OnFrame(const state::Sides& now, bool callsAllowed) {
         const int age = side.echo.Age();
         uint64_t& most = side.echo.Followed() <= side.echo.RulesInForce().delay ? side.readyCalls : side.maxCalls;
         if (age == 0)
-            side.tapCalls = calls;
+            side.startCalls = calls;
         else if (calls > most)
             most = calls;
     }
