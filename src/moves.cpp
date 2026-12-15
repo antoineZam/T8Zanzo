@@ -96,14 +96,14 @@ std::string Describe(uintptr_t player, int shift, uint32_t moveFrame) {
     return b;
 }
 
-void OnFrame(const uintptr_t players[2], const game::Offsets& o) {
+void OnFrame(const uintptr_t players[2], const track::Tracker& tracker) {
     if (!settings::Current().logMoves) return;
     for (int s = 0; s < 2; ++s) {
-        const uintptr_t p = players[s];
-        const uint32_t move = RdOr<uint32_t>(p + o.move, ~0U);
-        if (move == g_last[s] || move == ~0U) continue;
+        const uint32_t move = tracker.Move(s);
+        if (!tracker.Fresh(s) || move == g_last[s]) continue;
         g_last[s] = move;
-        const uint32_t moveFrame = RdOr<uint32_t>(p + o.moveFrame, 0);
+        const uintptr_t p = players[s];
+        const uint32_t moveFrame = tracker.MoveFrame(s);
         // Searched until found, and again if the shift found stops landing on a record (a few thousand guarded
         // reads, once per move change, with log_moves only).
         if (g_shift == kNoShift || !Read(p, g_shift).OnRecord()) g_shift = FindShift(p);

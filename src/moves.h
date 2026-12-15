@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <string>
 
-#include "game.h"
+#include "track.h"
 
 // J3 study, logging only: whether the player struct leads to the move being played in the moveset, as TKMovesets
 // documents it for this build (26651490: moveset root at +0x3B50, current move at +0x3E0, its frame at +0x390, move
@@ -16,9 +16,9 @@ namespace zanzo::moves {
 constexpr int kNoShift = 0x7FFFFFFF;  // no shift lands on a move record
 constexpr int kSearch = 0x400;        // the shifts searched: up to kSearch either way
 
-// Game thread, after the tracker saw a new frame: with log_moves on, one MOVE_REC line per move change of each side,
-// and a MOVE_REC_SHIFT line when the shift is found (or changes).
-void OnFrame(const uintptr_t players[2], const game::Offsets& o);
+// Game thread, after the tracker saw a new frame: with log_moves on, one MOVE_REC line per move change of each side
+// (the move and move frame the tracker read), and a MOVE_REC_SHIFT line when the shift is found (or changes).
+void OnFrame(const uintptr_t players[2], const track::Tracker& tracker);
 
 // For OnFrame and the tests. The shift from the player struct at `player` at which TKMovesets' offsets land on a
 // move record (+0 and +0x24 first, then the nearest), or kNoShift.
