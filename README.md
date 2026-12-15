@@ -24,7 +24,7 @@ Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/Thirtee
 | J0 | Preparation: engine layer, names of the Unreal functions to call, test moves | done |
 | J1 | Spike: a frozen copy of the fighter on every sidestep (no detection) | works; colours and glasses missing |
 | J2 | Ghost material: translucent, tinted, fading | paused: a character material with its own fade works, not yet one every match loads; the delayed echo is written |
-| J3 | Measure the evade (positions, active frames, contact) and prove the rule outside the mod | in progress: both player structs recorded in Practice (`record`), searched offline for the sidestep, the attack and its outcome (`tools/find_fields.py`) |
+| J3 | Measure the evade (positions, active frames, contact) and prove the rule outside the mod | in progress: both player structs recorded in Practice (`record`) and searched offline (`tools/find_fields.py`): the sidestep state, the attack type, the hit outcome and the move's active window are found; the mod reads them every frame (`log_state`) |
 | J4 | The real mod: evade detection, afterimages, sound, settings | — |
 | J5 | Test matrix, performance, release | — |
 
@@ -93,6 +93,10 @@ the kind of attack and its outcome on the defender:
 py tools\find_fields.py "...\Win64\Zanzo-20261215-224500.rec"
 ```
 
+What it found (first recording, 2026-12-15) is read every frame; `log_state = 1` writes a `STATE` line for each side
+whenever it changes: the move and its active frames, the attack type, the sidestep state (or how the move tracks),
+the hit outcome.
+
 An `.ini` written by an older build lacks the newer keys: they take their defaults until added (or delete the file to
 get a new one, with every key).
 
@@ -107,6 +111,7 @@ get a new one, with every key).
 | `src/evade` | J4 core, written ahead (pure logic, not called yet): the evade rule, fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends; rollbacks withdraw it |
 | `src/moves` | J3 study (log only, with `log_moves`): whether the player struct leads to the move record being played and its active window, as TKMovesets documents this build; its struct may start elsewhere than ours, so the shift is searched (`MOVE_REC_SHIFT`, `MOVE_REC` lines) |
 | `src/recfile`, `src/recorder` | J3 study (with `record`): the recording's file in pure logic (each side's words that changed since its frame before), and the recorder (the game thread copies both player structs and where both fighters are, the watch thread writes the file) |
+| `src/state` | the evade rule's fields read every frame where the first recording found them (attack type, hit outcome, sidestep state, active window), `STATE` lines with `log_state` |
 | `src/needs` | the Unreal names the next milestones use, logged at the first match |
 | `src/main.cpp` | start-up, match watch, game-thread callback |
 | `tests/` | tests run outside the game, listed in `tests/tests.txt` (those of `tests/linux.txt` also run on Linux); `tests/testing.h` holds what they share |
