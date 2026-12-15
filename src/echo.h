@@ -2,21 +2,28 @@
 #include <cstdint>
 #include <string>
 
-// The delayed echo: on a sidestep tap, one copy of the fighter replays its pose and its place `delay` frames late
-// while the step lasts, then stays on the last pose it replayed and fades out there. It never catches up with the
-// fighter standing still. Pure logic, no Windows and no game: which copy of a ring to write and which to show at each
-// frame, and when the step ends. Its tests run outside the game, on Linux too.
+// The delayed echo: on a sidestep tap, one copy of the fighter replays its pose and its place `delay` frames late,
+// for ghost_frames, fading. When the fighter's body stops moving, the echo stays on the last pose it replayed: it never
+// catches up with the fighter standing still. When the body moves again (another step, a dash, a move), the echo goes
+// on from where it stopped, `delay` frames behind that movement: its own time stood still while it was frozen, so it
+// does not jump, and the frames where the fighter stood still are left out. A new tap during an echo does not start
+// another one: the echo follows that step too. Pure logic, no Windows and no game: which copy of a ring to write and
+// which to show at each frame, when to freeze and when to go on. Its tests run outside the game, on Linux too.
 //
 // The ring: a copy can only take the fighter's pose of the moment (CopyPoseFromSkeletalComponent), so the pose of
-// `delay` frames ago is a copy written then. With delay + 1 copies, at frame k of the echo (0 = the tap's frame) copy
-// k % (delay + 1) takes the fighter as it is, and the one written at frame k - delay is shown (before that, the one
-// written at the tap). The copy shown at frame k - 1 is the one written at frame k: it is hidden first.
+// `delay` frames ago is a copy written then. With delay + 1 copies, at the echo's v-th frame of following (0 = the
+// tap's frame) copy v % (delay + 1) takes the fighter as it is, and the one written at its frame v - delay is shown
+// (before that, the one written at the tap). The copy shown at frame v - 1 is the one written at frame v: it is hidden
+// first. Frozen frames write nothing and do not count.
 //
-// The step's end, without the player data's state (J3): the fighter's body moves no more. Once a frame has moved it
-// at least Rules::moving, a frame moving it less than Rules::stillRatio of the fastest frame so far is still, and
-// Rules::stillFrames still frames in a row end the step (a ratio, not a distance: a slow step ends as well as a fast
-// one). No frame of the step within Rules::startFrames of the tap: not a step (a crouch, a jump in place), it ends.
-// The move changes are only noted, for the log: the first one after the body began to move is the other candidate.
+// Frozen, without the player data's state (J3): the fighter's body moves no more. Once a frame has moved it at least
+// Rules::moving, a frame moving it less than Rules::stillRatio of the fastest frame of the movement is still, and
+// Rules::stillFrames still frames in a row freeze the echo (a ratio, not a distance: a slow step stops as well as a
+// fast one), not before Rules::minFrames: a tap at the end of another move sees that move's last frames, then a pause
+// before the step's own (seen in game, 2026-12-15). No movement within Rules::startFrames of the tap (a crouch, a jump
+// in place): frozen too. Frozen, a frame that is not still again (at least Rules::moving, and not under the ratio of
+// the movement before) starts a new movement: the echo follows it. The move changes are only noted, for the log: in
+// game the first one comes in the middle of the step (Reina: 99 then 2258, 1488 then 2264), no use to tell its end.
 namespace zanzo::echo {
 
 constexpr int kMaxDelay = 30;  // ghost_delay's upper bound: a ring of 31 copies a side
@@ -41,7 +48,8 @@ struct Rules {
     double moving = 0.5;      // a frame that moves the body this far or more is a frame of the step
     double stillRatio = 0.2;  // once it moved: a frame moving it less than this share of the fastest one is still
     int stillFrames = 3;      // that many still frames in a row end the step
-    int startFrames = 15;     // no frame of the step this long after the tap: it ends
+    int minFrames = 10;       // ... from this frame on (in game, Reina's steps stop moving at frames 16 to 26)
+    int startFrames = 15;     // no movement this long after the tap: frozen
 };
 
 enum class End : uint8_t { None, Stopped, NeverMoved };
@@ -58,6 +66,8 @@ class Echo {
    public:
     // A tap: a new echo. A running one ends: its copy shown is returned, to hide (-1: none).
     int Start(const Rules& rules);
+    // Another tap during the echo: it goes on (noted for the log).
+    void Tapped();
     // Every frame of the echo, the tap's frame first: where the fighter is now.
     Step Feed(const Sample& now);
     // Ends the echo now: the copy to hide (-1: none). What it did stays for Describe.
@@ -65,34 +75,42 @@ class Echo {
 
     bool On() const { return on_; }
     bool Frozen() const { return end_ != End::None; }
-    End Ended() const { return end_; }
+    End Ended() const { return end_; }          // why it is frozen now (None: it follows)
     int Age() const { return k_; }              // the frame last fed, 0 = the tap's; -1 before
-    int FrozenOn() const { return frozenOn_; }  // the frame whose copy it froze on, -1: not frozen
+    int Followed() const { return v_; }         // frames it followed (wrote a copy), 0 = the tap's; -1 before
+    int FrozenOn() const { return frozenOn_; }  // the frame whose copy it last froze on, -1: never frozen
     int Shown() const { return shown_; }        // the copy shown, -1: none
     const Rules& RulesInForce() const { return rules_; }
     // What is left of the opacity at this frame: 1 at the tap's frame, down to 0 when the time is up.
     float Fade() const;
-    // For the log (GHOST_ECHO): "delay 8, life 40, 40 frame(s): tap in move 32769, moves 99@1 2258@5; moving from 3
-    // (fastest 6.2, 92.4 in all), still from 21 -> frozen at 23 on frame 14 (stopped) | first move change once
-    // moving: 41 | per frame: 0 0 0.4 4.1 ...".
+    // For the log (GHOST_ECHO): "delay 8, life 60, 61 frame(s): taps at 0 14, tap in move 32769, moves 99@1 2258@5
+    // 1462@30; moving from 2 (98.0 in all); frozen at 23 on frame 14 (stopped), follows again at 31, frozen at 44 on
+    // frame 35 (stopped) | per frame: 0.0 2.6 ...".
     std::string Describe() const;
 
    private:
     static constexpr int kKept = 64;  // frames whose movement the log shows
-    static constexpr int kMoves = 8;  // move changes the log shows
+    static constexpr int kNoted = 8;  // taps, move changes, freezes the log shows
 
     Rules rules_;
     bool on_ = false;
     End end_ = End::None;
-    int k_ = -1, shown_ = -1, frozenAt_ = -1, frozenOn_ = -1;
+    int k_ = -1, v_ = -1, shown_ = -1, frozenOn_ = -1;
+    int writtenAt_[kMaxDelay + 1] = {};  // the frame each copy took the fighter at (for the log)
     Sample last_;
-    double fastest_ = 0, travelled_ = 0;
-    int movingFrom_ = -1, stillFrom_ = -1, stillRun_ = 0;
-    int moveOnceMoving_ = -1;  // the first move change after the body began to move (the other candidate)
+    double fastest_ = 0, travelled_ = 0;  // fastest: the frame that moved the body most in this movement
+    int movingFrom_ = -1, stepFrom_ = -1, stillRun_ = 0;  // stepFrom: this movement's first frame, -1 before one
     uint32_t tapMove_ = 0;
     float moved_[kKept] = {};  // how far each frame moved the body
-    int moveAt_[kMoves] = {}, moves_ = 0;
-    uint32_t moveTo_[kMoves] = {};
+    int tapAt_[kNoted] = {}, taps_ = 0;
+    int moveAt_[kNoted] = {}, moves_ = 0;
+    uint32_t moveTo_[kNoted] = {};
+    struct Turn {  // a freeze (on: the frame whose copy it stays on) or a new movement followed (on = -1)
+        int at = 0, on = -1;
+        End why = End::None;
+    };
+    Turn turns_[kNoted] = {};
+    int nTurns_ = 0;
 };
 
 }  // namespace zanzo::echo

@@ -13,9 +13,9 @@ struct Settings {
     bool enabled = true;    // the whole mod
     bool log = true;        // Zanzo.log written (on while the mod is in development)
     bool logMoves = false;  // every move change of both sides in the log
-    bool ghosts = true;     // an afterimage of the fighter on every sidestep tap, following the step late
+    bool ghosts = true;     // an afterimage of the fighter on a sidestep tap, following its moves late
     int ghostFrames = 40;   // how long it stays, in frames
-    int ghostDelay = 8;     // how many frames late it follows the step
+    int ghostDelay = 8;     // how many frames late it follows the fighter
     int ghostMaterial = 0;  // 0 = the ghost material, -1 = the fighter's own, N = the material numbered N in the log
     float ghostRed = 0.25F, ghostGreen = 0.6F, ghostBlue = 1.0F;  // the ghost's colour
     float ghostOpacity = 0.6F;                                    // the ghost's opacity when it appears

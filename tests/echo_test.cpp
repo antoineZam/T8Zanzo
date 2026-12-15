@@ -1,9 +1,11 @@
-// Checks the delayed echo on made-up sidesteps: the ring (the copy shown holds the fighter of `delay` frames ago, the
-// copy written is never the one shown), a step followed late then frozen on the last pose it replayed, never on the
-// fighter standing still, whatever the delay; a crouch (no step), a slow step, a frame of stillness inside a step, a
-// restart, an echo shorter than its delay, the fade, and what the log says. No Windows: runs on Linux too.
+// Checks the delayed echo on made-up sidesteps and on steps measured in game: the ring (the copy shown holds the
+// fighter of `delay` frames ago, the copy written is never the one shown), a step followed late then frozen on the last
+// pose it replayed, never on the fighter standing still, whatever the delay; another movement after it, followed from
+// where it stopped without a jump; a tap during the echo; a crouch (no step), a slow step, two still frames inside a
+// step, a restart, an echo shorter than its delay, the fade, and what the log says. No Windows: runs on Linux too.
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "../src/echo.h"
 #include "testing.h"
@@ -21,6 +23,16 @@ Sample Sidestep(int k) {
     s.y = 6.0 * (k < 3 ? 0 : k > 20 ? 18 : k - 2);
     s.move = k < 1 ? 32769 : k < 3 ? 99 : k < 30 ? 2258 : 32769;
     return s;
+}
+
+// A trajectory from how far the body moved at each frame after the tap's (as GHOST_ECHO's "per frame" says), still
+// after the last. `moved` must outlive it.
+std::function<Sample(int)> Measured(const std::vector<double>& moved) {
+    return [&moved](int k) {
+        Sample s;
+        for (int i = 0; i < k && i < static_cast<int>(moved.size()); ++i) s.y += moved[static_cast<size_t>(i)];
+        return s;
+    };
 }
 
 // The ring as the game would hold it: the frame each copy holds and whether it is shown.
@@ -139,7 +151,64 @@ int Run() {
         Check(!e.Frozen(), "two still frames inside the step: it goes on following | " + e.Describe());
     }
     {
-        // A new tap: the copy shown goes, the new echo starts from the fighter as it is.
+        // Two of Reina's steps measured in game (2026-12-15, cm a frame from the tap, GHOST_ECHO lines). A down step:
+        // frozen as in game. A tap at the end of another move: that move's last frame, a pause, then the step; it
+        // froze at frame 4 on the tap's copy, it now waits for the step.
+        const std::vector<double> down = {0.0, 2.0, 2.6, 4.6, 6.5, 7.7, 9.0, 8.9, 10.4, 9.4, 8.5, 7.3, 6.1, 4.6,
+                                          3.6, 2.9, 2.4, 2.0, 1.8, 1.6, 1.5, 1.6, 1.6,  1.7, 1.7, 1.7, 1.6, 1.4};
+        const std::vector<double> late = {5.1, 0.7, 0.2, 0.7, 1.7, 5.0, 6.8, 7.9, 9.0, 8.9, 10.4,
+                                          9.4, 1.8, 1.5, 1.6, 1.7, 2.0, 2.3, 2.6, 2.8, 2.9, 3.0};
+        Echo e;
+        echo::Rules r;
+        r.life = 60;
+        Play(e, r, Measured(down), 30);
+        Check(e.Ended() == echo::End::Stopped && e.FrozenOn() == 11,
+              "a down step: frozen on frame 11 | " + e.Describe());
+        Play(e, r, Measured(late), 24);
+        Check(e.Describe().find("; frozen at 15 on frame 6 (stopped), follows again at 18 |") != std::string::npos,
+              "a tap at the end of another move: no stop before frame 10, frozen on frame 6, then it follows the "
+              "movement after the step | " +
+                  e.Describe());
+    }
+    {
+        // Another movement after the step (another step, a dash): the frozen echo follows it, from the frame it
+        // stopped on, with no jump and without the frames where the fighter stood still; then it stops again.
+        auto twice = [](int k) {
+            Sample s = Sidestep(k);
+            if (k >= 35) s.y += 6.0 * (k < 45 ? k - 34 : 10);  // moves again from frame 35 to 44
+            return s;
+        };
+        Echo e;
+        echo::Rules r;
+        r.life = 80;
+        bool order = true, skipped = true;
+        int last = -1;
+        const Ring ring = Play(e, r, twice, 70, [&](int, const Ring& g, const echo::Step&) {
+            order = order && g.visible >= last;  // never back in time
+            skipped = skipped && !(g.visible >= 23 && g.visible <= 34);
+            last = g.visible;
+        });
+        Check(ring.ok && order && skipped,
+              "frozen on frame 14 from frame 23, it follows again at 35: frames 15 to 22, then 35 on, never the pause");
+        Check(e.Ended() == echo::End::Stopped && e.FrozenOn() == 38 && ring.lastShown == 38 && e.Followed() == 34,
+              "then frozen again on frame 38, before the second stop (45) | " + e.Describe());
+        Check(e.Describe().find("; frozen at 23 on frame 14 (stopped), follows again at 35, frozen at 47 on frame 38 "
+                                "(stopped)") != std::string::npos,
+              "the log says each freeze and each new movement");
+    }
+    {
+        // A tap during the echo: it goes on (no new echo), noted for the log.
+        Echo e;
+        echo::Rules r;
+        e.Start(r);
+        for (int k = 0; k < 14; ++k) e.Feed(Sidestep(k));
+        e.Tapped();
+        const echo::Step next = e.Feed(Sidestep(14));
+        Check(next.write == echo::Written(14, 8) && e.Describe().find("taps at 0 14,") != std::string::npos,
+              "a tap at frame 14: the echo goes on | " + e.Describe());
+    }
+    {
+        // A new echo (once the last one is over): the copy shown goes, the new echo starts from the fighter as it is.
         Echo e;
         echo::Rules r;
         Play(e, r, Sidestep, 15);
@@ -181,12 +250,11 @@ int Run() {
         Check(atTap == 1.0F && e.Fade() == 0.5F, "the fade: 1 at the tap, 0.5 halfway");
         for (int k = 21; k < 40; ++k) e.Feed(Sidestep(k));
         const std::string said = e.Describe();
-        Check(said.find("tap in move 32769, moves 99@1 2258@3 32769@30") != std::string::npos &&
-                  said.find("moving from 3 (fastest 6.0, 108.0 in all)") != std::string::npos &&
-                  said.find("still from 21 -> frozen at 23 on frame 14 (stopped)") != std::string::npos &&
-                  said.find("first move change once moving: 30") != std::string::npos &&
-                  said.find("per frame: 0.0 0.0 6.0 6.0") != std::string::npos,
-              "the log says the moves, the movement and the freeze: " + said);
+        Check(
+            said.find("taps at 0, tap in move 32769, moves 99@1 2258@3 32769@30") != std::string::npos &&
+                said.find("moving from 3 (108.0 in all); frozen at 23 on frame 14 (stopped) |") != std::string::npos &&
+                said.find("per frame: 0.0 0.0 6.0 6.0") != std::string::npos,
+            "the log says the moves, the movement and the freeze: " + said);
     }
     return testing::Verdict();
 }

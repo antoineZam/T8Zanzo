@@ -10,7 +10,8 @@ misses for another reason (range, crouching, backdash), and nothing changes in t
 > the customisation's colours and the glasses are still missing on it. J2, paused: the ghost material. The game's
 > effect materials are not built for animated meshes (drawn grey and opaque); a character material with a fade of its
 > own works (`ghost_base`, `ghost_opacity_params` try others live). Now: the afterimage is a delayed echo, it follows
-> the sidestep `ghost_delay` frames late, stops on the last pose it replayed when the step ends, and fades out.
+> the fighter `ghost_delay` frames late while fading out, waits on the last pose it replayed when the fighter stops,
+> and follows its next movements (another step, a dash) from there.
 
 Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
 (`dinput8.dll`). It does not need T8VFX or T8Mods, and works next to
@@ -69,7 +70,7 @@ Offline only until it has been tested online. It changes no byte of the game: on
 |---|---|---|
 | `ghosts` | 1 | the afterimages on (1) or off (0) |
 | `ghost_frames` | 40 | how long an afterimage stays from the tap, in frames |
-| `ghost_delay` | 8 | how many frames late it replays the step (1 to 30); it stops where the step ends, short of the fighter |
+| `ghost_delay` | 8 | how many frames late it replays the fighter's moves (1 to 30); it waits where the fighter stops, short of it, and follows its next movements |
 | `ghost_material` | 0 | 0: the ghost material, built on `ghost_base`; -1: the fighter's own materials (J1's look); N: the material numbered N in `Zanzo.log` (`MAT_BASE`, `MAT_INSTANCE` lines, numbers valid for one session) as the base |
 | `ghost_red`, `ghost_green`, `ghost_blue` | 0.25, 0.6, 1 | the ghost's colour |
 | `ghost_opacity` | 0.6 | its opacity when it appears |
@@ -92,7 +93,7 @@ get a new one, with every key).
 | `src/log`, `mem`, `ue`, `game`, `hook`, `fighters`, `track` | engine layer from MishimaSparks: log, safe memory reads, Unreal objects / names / reflection / `ProcessEvent`, battle data, vtable hook, fighter actors, per-frame tracking with rollbacks |
 | `src/settings` | `Zanzo.ini`, re-read when saved |
 | `src/ghosts` | the copies' host actor, spawned at each match, and each side's echo: a ring of `ghost_delay` + 1 copies, the fighter copied into one each frame, the one of `ghost_delay` frames ago shown |
-| `src/echo` | the delayed echo in pure logic: which copy of the ring to write and to show at each frame, and when the step ends (the body moves no more); a `GHOST_ECHO` line says what each echo did |
+| `src/echo` | the delayed echo in pure logic: which copy of the ring to write and to show at each frame, when to wait (the body moves no more) and when to follow again; a `GHOST_ECHO` line says what each echo did |
 | `src/materials` | J2 study (log only): the game's translucent materials and the overlays it sets on the fighters |
 | `src/evade` | J4 core, written ahead (pure logic, not called yet): the evade rule, fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends; rollbacks withdraw it |
 | `src/moves` | J3 study (log only, with `log_moves`): whether the player struct leads to the move record being played and its active window, as TKMovesets documents this build; its struct may start elsewhere than ours, so the shift is searched (`MOVE_REC_SHIFT`, `MOVE_REC` lines) |

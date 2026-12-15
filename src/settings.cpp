@@ -29,9 +29,9 @@ const std::vector<Key>& Keys() {
          .help = "with log = 1: every move change of both sides too"},
         {.name = "ghosts",
          .member = &Settings::ghosts,
-         .help = "1 = an afterimage of the fighter on every sidestep tap: it follows the step ghost_delay frames\n"
-                 "late, stops where the step ends and fades out (test version: no evade check yet, a jump or a\n"
-                 "crouch shows one too) / 0 = none",
+         .help = "1 = an afterimage of the fighter on a sidestep tap: it follows the fighter ghost_delay frames\n"
+                 "late while fading out, stops where the fighter stops, follows its next movements (test version:\n"
+                 "no evade check yet, a jump or a crouch shows one too) / 0 = none",
          .section = "AFTERIMAGES"},
         {.name = "ghost_frames",
          .member = &Settings::ghostFrames,
@@ -40,8 +40,8 @@ const std::vector<Key>& Keys() {
          .hi = 600},
         {.name = "ghost_delay",
          .member = &Settings::ghostDelay,
-         .help = "how many frames late the afterimage replays the fighter's step (1 to 30): it never catches up,\n"
-                 "it stops on the last pose it replayed when the step ends",
+         .help = "how many frames late the afterimage replays the fighter's moves (1 to 30): it never catches up\n"
+                 "with the fighter standing still, it waits on the last pose it replayed",
          .lo = 1,
          .hi = 30},
         {.name = "ghost_material",

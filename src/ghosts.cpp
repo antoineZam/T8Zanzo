@@ -138,9 +138,11 @@ struct Side {
     bool ghost = false;  // this echo wears it (and fades); otherwise the fighter's own materials
     float opacity = 0;   // at the tap
     uint32_t lastFrame = 0, frames = 0, nextTap = 0;
-    uint64_t tapCalls = 0, maxCalls = 0;  // game calls at the echo's tap, and at most in one frame after it
-    bool materialsLogged = false;         // GHOST_MATERIALS written for this side in this match
-    std::string lookLogged;               // the ghost_material and ghost_base last said in the log (GHOST_LOOK)
+    // Game calls of the echo, for the log: at the tap, at most in a frame while its copies get ready (their first
+    // write: meshes, materials), at most in a frame after.
+    uint64_t tapCalls = 0, readyCalls = 0, maxCalls = 0;
+    bool materialsLogged = false;  // GHOST_MATERIALS written for this side in this match
+    std::string lookLogged;        // the ghost_material and ghost_base last said in the log (GHOST_LOOK)
 };
 struct State {
     uint32_t match = 0;
@@ -570,12 +572,12 @@ void LogEcho(const Side& side, int s, const char* why) {
         std::string(why) + ": " + side.echo.Describe() + " | " + std::to_string(echo::Slots(r.delay)) +
             " copies of a body, " + std::to_string(parts) + " part(s), " + std::to_string(rigid) + " rigid piece(s)" +
             (side.look.parts.size() > kMaxParts || side.look.rigid.size() > kMaxRigid ? " (more than the slots)" : "") +
-            (side.ghost ? ", ghost material" : ", the fighter's materials") +
-            " | game calls: " + std::to_string(side.tapCalls) + " at the tap, at most " +
-            std::to_string(side.maxCalls) + " in a frame after");
+            (side.ghost ? ", ghost material" : ", the fighter's materials") + " | game calls: " +
+            std::to_string(side.tapCalls) + " at the tap, at most " + std::to_string(side.readyCalls) +
+            " in a frame while the copies get ready, at most " + std::to_string(side.maxCalls) + " in a frame after");
 }
 
-// The side's echo ends now (a new tap, the copies off, the fighter gone): its copy hidden, what it did in the log.
+// The side's echo ends now (the copies off, the fighter gone): its copy hidden, what it did in the log.
 bool EndEcho(Side& side, int s, const char* why) {
     if (!side.echo.On()) return true;
     const int shown = side.echo.Stop();
@@ -583,10 +585,9 @@ bool EndEcho(Side& side, int s, const char* why) {
     return shown < 0 || SetVisible(side.ring[shown].body, false);
 }
 
-// A sidestep tap: the side's echo starts again from its fighter as it is now (if its meshes are known yet).
+// A sidestep tap with no echo on the side: one starts from its fighter as it is now (if its meshes are known yet).
 bool StartEcho(int s) {
     Side& side = g.sides[s];
-    if (!EndEcho(side, s, "a new tap")) return false;
     fighters::Look look;
     if (!fighters::LookOf(s, look) || look.actor != fighters::Holding(s) || !look.body || !look.bodyAsset ||
         !ue::IsLiveObject(look.body))
@@ -611,14 +612,15 @@ bool StartEcho(int s) {
     }
     side.look = std::move(look);
     ++side.echoes;
-    side.tapCalls = side.maxCalls = 0;
+    side.tapCalls = side.readyCalls = side.maxCalls = 0;
     side.echo.Start(rules);
     ++g_echoes;
     return true;
 }
 
 // A frame of the side's echo: the copy shown before hidden, the fighter as it is now copied into it (pose, place,
-// rigid pieces), the copy of `delay` frames ago shown; frozen once the step ended. Then the fade.
+// rigid pieces), the copy of `delay` frames ago shown; nothing while it is frozen (the fighter stands still). Then the
+// fade.
 bool EchoFrame(int s, uintptr_t player, const game::Offsets& o, bool on) {
     Side& side = g.sides[s];
     const fighters::Look& look = side.look;
@@ -775,15 +777,20 @@ void OnFrame(const uintptr_t players[2], const game::Offsets& o, const track::Tr
         const uint64_t before = g_calls;
         if (on && side.frames >= side.nextTap && track::SidestepTap(tracker.Inputs(s))) {
             side.nextTap = side.frames + kTapGap;
-            if (!StartEcho(s)) return;
+            if (side.echo.On())
+                side.echo.Tapped();  // the echo goes on and follows this step too, fading
+            else if (!StartEcho(s))
+                return;
         }
         if (!side.echo.On()) continue;
         if (!EchoFrame(s, players[s], o, on)) return;
         const uint64_t calls = g_calls - before;
-        if (side.echo.Age() == 0)
+        const int age = side.echo.Age();
+        uint64_t& most = side.echo.Followed() <= side.echo.RulesInForce().delay ? side.readyCalls : side.maxCalls;
+        if (age == 0)
             side.tapCalls = calls;
-        else if (calls > side.maxCalls)
-            side.maxCalls = calls;
+        else if (calls > most)
+            most = calls;
     }
 }
 

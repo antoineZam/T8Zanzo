@@ -5,9 +5,10 @@
 #include "game.h"
 #include "track.h"
 
-// The afterimage, on every sidestep tap (no evade check yet): an echo of the fighter that replays its pose and its
-// place ghost_delay frames late while the step lasts, then stays on the last pose it replayed and fades out, hidden
-// ghost_frames after the tap (src/echo.* decides, frame by frame). A new tap of the side starts it again. The copies
+// The afterimage, on a sidestep tap (no evade check yet): an echo of the fighter that replays its pose and its place
+// ghost_delay frames late, fading, hidden ghost_frames after the tap. When the fighter stops moving it stays on the
+// last pose it replayed; when the fighter moves again (another step, a dash) it follows that too, from where it stopped
+// (src/echo.* decides, frame by frame). A tap during the echo does not start another one. The copies
 // live in a host actor spawned at the start of each match: for each side a ring of ghost_delay + 1 copies (a copy can
 // only take the pose of the moment), each a PoseableMeshComponent for the body (posed from the fighter's MasterMesh)
 // and components for the costume parts, attached to it and following its pose, and static mesh components for the
