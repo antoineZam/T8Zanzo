@@ -29,14 +29,21 @@ const std::vector<Key>& Keys() {
          .help = "with log = 1: every move change of both sides too"},
         {.name = "ghosts",
          .member = &Settings::ghosts,
-         .help = "1 = a frozen copy of the fighter where it stood, on every sidestep tap (test version: no evade\n"
-                 "check yet, a jump or a crouch shows one too) / 0 = none",
+         .help = "1 = an afterimage of the fighter on every sidestep tap: it follows the step ghost_delay frames\n"
+                 "late, stops where the step ends and fades out (test version: no evade check yet, a jump or a\n"
+                 "crouch shows one too) / 0 = none",
          .section = "AFTERIMAGES"},
         {.name = "ghost_frames",
          .member = &Settings::ghostFrames,
-         .help = "how long a copy stays, in frames (60 = one second)",
+         .help = "how long the afterimage stays from the tap, in frames (60 = one second)",
          .lo = 1,
          .hi = 600},
+        {.name = "ghost_delay",
+         .member = &Settings::ghostDelay,
+         .help = "how many frames late the afterimage replays the fighter's step (1 to 30): it never catches up,\n"
+                 "it stops on the last pose it replayed when the step ends",
+         .lo = 1,
+         .hi = 30},
         {.name = "ghost_material",
          .member = &Settings::ghostMaterial,
          .help = "0 = the ghost material (translucent, tinted, fading) / -1 = the copies keep the fighter's own\n"

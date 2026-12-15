@@ -21,7 +21,7 @@ int wmain() {
     std::string notes;
 
     settings::Settings s = settings::Parse(settings::DefaultText(), d, notes);
-    Check(notes.empty() && s.enabled && s.log && !s.logMoves && s.ghosts && s.ghostFrames == 20 &&
+    Check(notes.empty() && s.enabled && s.log && !s.logMoves && s.ghosts && s.ghostFrames == 40 && s.ghostDelay == 8 &&
               s.ghostMaterial == 0 && s.ghostOpacity > 0 && s.ghostFade,
           "default text = defaults, no note" + notes);
 
@@ -40,6 +40,15 @@ int wmain() {
     s = settings::Parse("ghosts = 0\nghost_frames = 0\n", d, notes);
     Check(!s.ghosts && s.ghostFrames == 1 && notes.find("ghost_frames = 0: outside 1-600, 1 used") != std::string::npos,
           "copies off, a duration under one frame clamped:" + notes);
+
+    notes.clear();
+    s = settings::Parse("ghost_delay = 0\n", d, notes);
+    Check(s.ghostDelay == 1 && notes.find("ghost_delay = 0: outside 1-30, 1 used") != std::string::npos,
+          "a delay under one frame clamped:" + notes);
+    notes.clear();
+    s = settings::Parse("ghost_delay = 45\n", d, notes);
+    Check(s.ghostDelay == 30 && notes.find("ghost_delay = 45: outside 1-30, 30 used") != std::string::npos,
+          "a delay over the ring clamped:" + notes);
 
     notes.clear();
     s = settings::Parse("ghost_count = 2\n", d, notes);

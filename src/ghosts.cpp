@@ -1,5 +1,6 @@
 #include "ghosts.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -10,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "echo.h"
 #include "fighters.h"
 #include "log.h"
 #include "materials.h"
@@ -40,11 +42,11 @@ constexpr uint64_t kNoName = 0;           // FName NAME_None (no socket, no obje
 struct LinearColor {
     float r, g, b, a;
 };
-constexpr int kPerSide = 3;              // copies per side, used in turn
-constexpr size_t kMaxParts = 8;          // costume parts per copy (seen in game: 4 to 5 follow the body)
+constexpr int kRing = echo::Slots(echo::kMaxDelay);  // copies a side can have: ghost_delay + 1
+constexpr size_t kMaxParts = 8;                      // costume parts per copy (seen in game: 4 to 5 follow the body)
 constexpr size_t kMaxRigid = 4;          // rigid pieces per copy (seen in game: 2 to 3: glasses, accessories)
 constexpr int32_t kMaxCustomData = 256;  // floats of one component's custom data: more is not plausible
-constexpr uint32_t kTapGap = 10;         // frames between two copies of one side
+constexpr uint32_t kTapGap = 10;         // frames between two echoes of one side
 constexpr int kMaxHosts = 3;             // hosts spawned in one match before giving up
 
 // A game function: found once by the watch thread with its empty parameters, which the game thread copies per call.
@@ -110,27 +112,35 @@ constexpr int32_t kMaxSlots = 64;  // material slots of one mesh: more is not pl
 std::atomic<bool> g_ready{false};
 std::atomic<uint32_t> g_match{0};    // +1 at each match start
 std::atomic<bool> g_running{false};  // from a match start to leaving the match
-std::atomic<uint64_t> g_shown{0}, g_failures{0};
+std::atomic<uint64_t> g_echoes{0}, g_failures{0};
 
 // ---- game thread only -------------------------------------------------------------------------------------------
+uint64_t g_calls = 0;  // game calls made (Run), to count those of a frame
+
+// One copy of a side's ring: a body, the costume parts following its pose, the rigid pieces.
 struct Copy {
     uintptr_t body = 0, parts[kMaxParts] = {}, rigid[kMaxRigid] = {};
     uintptr_t bodyAsset = 0, partAssets[kMaxParts] = {}, rigidAssets[kMaxRigid] = {};
-    uint32_t hideAt = 0;  // the side's frame count at which it is hidden; 0: hidden
-    // J2: the copy's own ghost material (a MID on the chosen parent), what its slots hold, and its fade.
-    uintptr_t mid = 0, midParent = 0, applied = 0;  // applied: the material on every slot, 0 for the fighter's own
-    // The look the MID was made for: a new look (an ini save, a match start) gets a new MID, so a parameter left out
-    // of the ini since is not kept at the value it was given.
-    const GhostLook* midLook = nullptr;
-    uint32_t shownAt = 0, life = 1;  // the side's frame count when shown, how many frames it stays
-    float opacity = 0;               // when shown
+    uintptr_t applied = 0;  // the material on every slot (the side's ghost material), 0 for the fighter's own
+    uint32_t ready = 0;     // the side's echo it was made ready for (meshes and materials), 0: none
 };
 struct Side {
-    Copy copies[kPerSide];
-    int next = 0;
+    Copy ring[kRing];
+    int made = 0;         // copies of the ring made in this host
+    echo::Echo echo;      // the side's echo: one at a time, a tap starts it again
+    uint32_t echoes = 0;  // echoes started in this match (the one a copy was made ready for)
+    fighters::Look look;  // the fighter's meshes at the echo's tap
+    // The side's ghost material (a MID on the chosen parent), shared by its copies: their fade is one parameter a
+    // frame. A new look (an ini save, a match start) gets a new MID, so a parameter left out of the ini since is not
+    // kept at the value it was given.
+    uintptr_t mid = 0, midParent = 0;
+    const GhostLook* midLook = nullptr;
+    bool ghost = false;  // this echo wears it (and fades); otherwise the fighter's own materials
+    float opacity = 0;   // at the tap
     uint32_t lastFrame = 0, frames = 0, nextTap = 0;
-    bool materialsLogged = false;  // GHOST_MATERIALS written for this side in this match
-    std::string lookLogged;        // the ghost_material and ghost_base last said in the log (GHOST_LOOK)
+    uint64_t tapCalls = 0, maxCalls = 0;  // game calls at the echo's tap, and at most in one frame after it
+    bool materialsLogged = false;         // GHOST_MATERIALS written for this side in this match
+    std::string lookLogged;               // the ghost_material and ghost_base last said in the log (GHOST_LOOK)
 };
 struct State {
     uint32_t match = 0;
@@ -152,6 +162,7 @@ bool Fail(const char* what, const std::string& why) {
 
 bool Run(const Fn& fn, uintptr_t obj, ue::Parms& p) {
     if (g.off) return false;
+    ++g_calls;
     if (!p.Ok()) return Fail(fn.Name(), p.Errors());
     if (!ue::IsLiveObject(obj)) return Fail(fn.Name(), "the object is gone");
     if (!ue::Call(obj, fn.func, p.Data())) return Fail(fn.Name(), "the call faulted");
@@ -231,8 +242,34 @@ uintptr_t AddComponent(uintptr_t cls, bool manualAttachment) {
     return g.off ? 0 : c;
 }
 
-// The match's host: a plain actor at the origin with a root, then for each side kPerSide copies, unattached (each is
-// put where its fighter stood), their parts attached to them and following their pose. All hidden.
+// A copy of the ring, unattached (it is put where its fighter was), its parts attached to it and following its pose,
+// its rigid pieces attached to it. All hidden.
+bool MakeCopy(Copy& c) {
+    c = Copy{};
+    c.body = AddComponent(g_poseableClass, true);
+    if (!c.body || !Quiet(c.body)) return false;
+    for (uintptr_t& part : c.parts) {
+        part = AddComponent(g_poseableClass, true);
+        if (!part || !Quiet(part) || !Attach(part, c.body) || !Follow(part, c.body)) return false;
+    }
+    for (uintptr_t& piece : c.rigid) {
+        piece = AddComponent(g_staticMeshClass, true);
+        if (!piece || !Quiet(piece) || !Attach(piece, c.body)) return false;
+    }
+    return true;
+}
+
+// The side's ring has at least `n` copies (ghost_delay may grow while playing).
+bool Grow(Side& side, int s, int n) {
+    if (side.made >= n) return true;
+    const int before = side.made;
+    for (; side.made < n; ++side.made)
+        if (!MakeCopy(side.ring[side.made])) return false;
+    if (before) Log("GHOST_HOST P%d ring grown from %d to %d copies (ghost_delay %d)", s + 1, before, n, n - 1);
+    return true;
+}
+
+// The match's host: a plain actor at the origin with a root, then for each side a ring of ghost_delay + 1 copies.
 bool SpawnHost() {
     uintptr_t world = fighters::Holding(0) ? fighters::Holding(0) : fighters::Holding(1);
     if (!world) return false;  // no fighter yet: at the next frame
@@ -252,24 +289,21 @@ bool SpawnHost() {
     f.Set("TransformScaleMethod", kMultiplyWithRoot, "EnumProperty");
     if (!Run(g_finish, g_statics, f)) return false;
     g.host = actor;
-    for (Side& side : g.sides)
-        for (Copy& c : side.copies) c = Copy{};
+    for (Side& side : g.sides) {  // what an earlier host held went with it
+        side.made = 0;
+        side.echo = echo::Echo{};
+        side.mid = side.midParent = 0;
+        side.midLook = nullptr;
+    }
     if (!AddComponent(g_sceneClass, false)) return false;  // the root
-    for (Side& side : g.sides)
-        for (Copy& c : side.copies) {
-            c.body = AddComponent(g_poseableClass, true);
-            if (!c.body || !Quiet(c.body)) return false;
-            for (uintptr_t& part : c.parts) {
-                part = AddComponent(g_poseableClass, true);
-                if (!part || !Quiet(part) || !Attach(part, c.body) || !Follow(part, c.body)) return false;
-            }
-            for (uintptr_t& piece : c.rigid) {
-                piece = AddComponent(g_staticMeshClass, true);
-                if (!piece || !Quiet(piece) || !Attach(piece, c.body)) return false;
-            }
-        }
-    Log("GHOST_HOST %s = %#llx: %d copies per side, each a body, %zu part slots and %zu rigid piece slots, hidden",
-        ue::ObjName(actor).c_str(), U(actor), kPerSide, kMaxParts, kMaxRigid);
+    const uint64_t before = g_calls;
+    const int copies = echo::Slots(std::clamp(settings::Current().ghostDelay, 1, echo::kMaxDelay));
+    for (int s = 0; s < 2; ++s)
+        if (!Grow(g.sides[s], s, copies)) return false;
+    Log("GHOST_HOST %s = %#llx: a ring of %d copies per side (ghost_delay + 1), each a body, %zu part slots and %zu "
+        "rigid piece slots, hidden (%llu game calls)",
+        ue::ObjName(actor).c_str(), U(actor), copies, kMaxParts, kMaxRigid,
+        static_cast<unsigned long long>(g_calls - before));
     return true;
 }
 
@@ -463,103 +497,162 @@ bool Paint(uintptr_t mid, const GhostLook& look, float opacity) {
     return true;
 }
 
-// A copy of side s's fighter as it stands now: its meshes, their materials, its pose, where it is.
-void Show(int s) {
-    fighters::Look look;
-    if (!fighters::LookOf(s, look) || look.actor != fighters::Holding(s) || !look.body || !look.bodyAsset ||
-        !ue::IsLiveObject(look.body))
-        return;  // the fighter's meshes not known yet (the scan follows the start of the match)
-    Side& side = g.sides[s];
-    const int n = side.next;
-    Copy& c = side.copies[n];
-    side.next = (n + 1) % kPerSide;
+// A copy made ready for the side's echo, at its first write in it: the fighter's meshes as they were at the tap, and
+// the side's ghost material on every slot (or the fighter's own materials, as they are now).
+bool Prepare(Side& side, int s, Copy& c) {
+    const fighters::Look& look = side.look;
     bool changed = false;
     if (c.bodyAsset != look.bodyAsset) {
-        if (!SetAsset(c.body, look.bodyAsset)) return;
+        if (!SetAsset(c.body, look.bodyAsset)) return false;
         c.bodyAsset = look.bodyAsset;
         changed = true;
     }
     for (size_t i = 0; i < kMaxParts; ++i) {
         const uintptr_t want = i < look.parts.size() ? look.parts[i].asset : 0;
         if (c.partAssets[i] == want) continue;
-        if (!SetAsset(c.parts[i], want)) return;
+        if (!SetAsset(c.parts[i], want)) return false;
         c.partAssets[i] = want;
         changed = true;
     }
     if (changed)
         for (size_t i = 0; i < kMaxParts; ++i)
-            if (c.partAssets[i] && !Follow(c.parts[i], c.body)) return;
+            if (c.partAssets[i] && !Follow(c.parts[i], c.body)) return false;
     for (size_t i = 0; i < kMaxRigid; ++i) {
         const uintptr_t want = i < look.rigid.size() ? look.rigid[i].asset : 0;
         if (c.rigidAssets[i] == want) continue;
-        if (!Run1(g_setStaticMesh, c.rigid[i], "NewMesh", want)) return;
+        if (!Run1(g_setStaticMesh, c.rigid[i], "NewMesh", want)) return false;
         c.rigidAssets[i] = want;
         changed = true;
     }
-    const settings::Settings& st = settings::Current();
-    const GhostLook& paint = *g_look.load(std::memory_order_acquire);
-    if (const uintptr_t parent = GhostParent(side, s, paint)) {  // J2: the copy's own ghost material on every slot
-        if (c.midParent != parent || c.midLook != &paint || !ue::IsLiveObject(c.mid)) {
-            c.mid = CreateMid(parent);
-            if (!c.mid) return;
-            c.midParent = parent;
-            c.midLook = &paint;
-            c.applied = 0;
-        }
-        if (c.applied != c.mid || changed) {
-            if (!SetAllMaterials(c.body, c.mid)) return;
+    if (side.ghost) {  // J2: the side's ghost material on every slot
+        if (c.applied != side.mid || changed) {
+            if (!SetAllMaterials(c.body, side.mid)) return false;
             for (size_t i = 0; i < kMaxParts && i < look.parts.size(); ++i)
-                if (!SetAllMaterials(c.parts[i], c.mid)) return;
+                if (!SetAllMaterials(c.parts[i], side.mid)) return false;
             for (size_t i = 0; i < kMaxRigid && i < look.rigid.size(); ++i)
-                if (!SetAllMaterials(c.rigid[i], c.mid)) return;
-            c.applied = c.mid;
+                if (!SetAllMaterials(c.rigid[i], side.mid)) return false;
+            c.applied = side.mid;
         }
-        if (!Paint(c.mid, paint, st.ghostOpacity)) return;
-        c.opacity = st.ghostOpacity;
     } else {
         c.applied = 0;
-        // The fighter's materials at every copy: the game may set them after the match starts. The first copy of a
+        // The fighter's materials at every echo: the game may set them after the match starts. The first copy of a
         // side in a match writes what it copied (GHOST_MATERIALS).
         std::string seen;
         std::string* log = side.materialsLogged ? nullptr : &seen;
         if (log) seen = "body";
-        if (!CopyMaterials(c.body, look.body, log)) return;
+        if (!CopyMaterials(c.body, look.body, log)) return false;
         for (size_t i = 0; i < kMaxParts && i < look.parts.size(); ++i) {
             if (log) seen += "; " + ue::ObjName(look.parts[i].component);
             if (!ue::IsLiveObject(look.parts[i].component)) continue;
-            if (!CopyMaterials(c.parts[i], look.parts[i].component, log)) return;
+            if (!CopyMaterials(c.parts[i], look.parts[i].component, log)) return false;
         }
         for (size_t i = 0; i < kMaxRigid && i < look.rigid.size(); ++i) {
             if (log) seen += "; " + ue::ObjName(look.rigid[i].component);
             if (!ue::IsLiveObject(look.rigid[i].component)) continue;
-            if (!CopyMaterials(c.rigid[i], look.rigid[i].component, log)) return;
+            if (!CopyMaterials(c.rigid[i], look.rigid[i].component, log)) return false;
         }
         if (log) {
             side.materialsLogged = true;
             LogLong("GHOST_MATERIALS P" + std::to_string(s + 1) + " ", seen);
         }
     }
-    // The pose and the place: the body where the MasterMesh is, each rigid piece where its original is (they hang
-    // from sockets of the fighter, not from the copy's bones).
-    Transform where{};
-    if (!Run1(g_copyPose, c.body, "InComponentToCopy", look.body) || !WorldOf(look.body, where) ||
-        !PlaceAt(c.body, where))
-        return;
-    for (size_t i = 0; i < kMaxRigid && i < look.rigid.size(); ++i) {
-        if (!ue::IsLiveObject(look.rigid[i].component)) continue;
-        Transform at{};
-        if (!WorldOf(look.rigid[i].component, at) || !PlaceAt(c.rigid[i], at)) return;
+    c.ready = side.echoes;
+    return true;
+}
+
+// What an echo did, when it ends (GHOST_ECHO): the candidates for the step's end, and the game calls it made.
+void LogEcho(const Side& side, int s, const char* why) {
+    const echo::Rules& r = side.echo.RulesInForce();
+    const size_t parts = side.look.parts.size() < kMaxParts ? side.look.parts.size() : kMaxParts;
+    const size_t rigid = side.look.rigid.size() < kMaxRigid ? side.look.rigid.size() : kMaxRigid;
+    LogLong(
+        "GHOST_ECHO P" + std::to_string(s + 1) + " ",
+        std::string(why) + ": " + side.echo.Describe() + " | " + std::to_string(echo::Slots(r.delay)) +
+            " copies of a body, " + std::to_string(parts) + " part(s), " + std::to_string(rigid) + " rigid piece(s)" +
+            (side.look.parts.size() > kMaxParts || side.look.rigid.size() > kMaxRigid ? " (more than the slots)" : "") +
+            (side.ghost ? ", ghost material" : ", the fighter's materials") +
+            " | game calls: " + std::to_string(side.tapCalls) + " at the tap, at most " +
+            std::to_string(side.maxCalls) + " in a frame after");
+}
+
+// The side's echo ends now (a new tap, the copies off, the fighter gone): its copy hidden, what it did in the log.
+bool EndEcho(Side& side, int s, const char* why) {
+    if (!side.echo.On()) return true;
+    const int shown = side.echo.Stop();
+    LogEcho(side, s, why);
+    return shown < 0 || SetVisible(side.ring[shown].body, false);
+}
+
+// A sidestep tap: the side's echo starts again from its fighter as it is now (if its meshes are known yet).
+bool StartEcho(int s) {
+    Side& side = g.sides[s];
+    if (!EndEcho(side, s, "a new tap")) return false;
+    fighters::Look look;
+    if (!fighters::LookOf(s, look) || look.actor != fighters::Holding(s) || !look.body || !look.bodyAsset ||
+        !ue::IsLiveObject(look.body))
+        return true;  // the fighter's meshes not known yet (the scan follows the start of the match)
+    const settings::Settings& st = settings::Current();
+    echo::Rules rules;
+    rules.delay = std::clamp(st.ghostDelay, 1, echo::kMaxDelay);
+    rules.life = st.ghostFrames > 0 ? st.ghostFrames : 1;
+    if (!Grow(side, s, echo::Slots(rules.delay))) return false;
+    const GhostLook& paint = *g_look.load(std::memory_order_acquire);
+    side.ghost = false;
+    if (const uintptr_t parent = GhostParent(side, s, paint)) {
+        if (side.midParent != parent || side.midLook != &paint || !ue::IsLiveObject(side.mid)) {
+            side.mid = CreateMid(parent);
+            if (!side.mid) return false;
+            side.midParent = parent;
+            side.midLook = &paint;
+        }
+        if (!Paint(side.mid, paint, st.ghostOpacity)) return false;
+        side.opacity = st.ghostOpacity;
+        side.ghost = true;
     }
-    if (!SetVisible(c.body, true)) return;
-    const int frames = st.ghostFrames;
-    c.life = static_cast<uint32_t>(frames > 0 ? frames : 1);
-    c.shownAt = side.frames;
-    c.hideAt = side.frames + c.life;
-    ++g_shown;
-    const size_t parts = look.parts.size() < kMaxParts ? look.parts.size() : kMaxParts;
-    const size_t rigid = look.rigid.size() < kMaxRigid ? look.rigid.size() : kMaxRigid;
-    Log("GHOST P%d copy %d shown for %d frames: body, %zu part(s), %zu rigid piece(s)%s", s + 1, n + 1, frames, parts,
-        rigid, look.parts.size() > kMaxParts || look.rigid.size() > kMaxRigid ? " (more than the slots)" : "");
+    side.look = std::move(look);
+    ++side.echoes;
+    side.tapCalls = side.maxCalls = 0;
+    side.echo.Start(rules);
+    ++g_echoes;
+    return true;
+}
+
+// A frame of the side's echo: the copy shown before hidden, the fighter as it is now copied into it (pose, place,
+// rigid pieces), the copy of `delay` frames ago shown; frozen once the step ended. Then the fade.
+bool EchoFrame(int s, uintptr_t player, const game::Offsets& o, bool on) {
+    Side& side = g.sides[s];
+    const fighters::Look& look = side.look;
+    if (!on) return EndEcho(side, s, "the copies are off");
+    if (look.actor != fighters::Holding(s) || !ue::IsLiveObject(look.body)) return EndEcho(side, s, "the fighter left");
+    Transform where{};
+    if (!WorldOf(look.body, where)) return false;
+    const echo::Step step = side.echo.Feed({.x = where.translation[0],
+                                            .y = where.translation[1],
+                                            .z = where.translation[2],
+                                            .move = RdOr<uint32_t>(player + o.move, 0)});
+    if (step.hide >= 0 && !SetVisible(side.ring[step.hide].body, false)) return false;
+    if (step.over) {
+        LogEcho(side, s, "its time is up");
+        return true;
+    }
+    if (step.write >= 0) {
+        Copy& c = side.ring[step.write];
+        if (c.ready != side.echoes && !Prepare(side, s, c)) return false;
+        // The pose and the place: the body where the MasterMesh is, each rigid piece where its original is (they
+        // hang from sockets of the fighter, not from the copy's bones).
+        if (!Run1(g_copyPose, c.body, "InComponentToCopy", look.body) || !PlaceAt(c.body, where)) return false;
+        for (size_t i = 0; i < kMaxRigid && i < look.rigid.size(); ++i) {
+            if (!ue::IsLiveObject(look.rigid[i].component)) continue;
+            Transform at{};
+            if (!WorldOf(look.rigid[i].component, at) || !PlaceAt(c.rigid[i], at)) return false;
+        }
+    }
+    if (step.show >= 0 && !SetVisible(side.ring[step.show].body, true)) return false;
+    // The ghost fades: its opacity from what it had at the tap down to 0 when its time is up.
+    if (side.ghost && settings::Current().ghostFade && side.echo.Age() > 0)
+        for (const ue::FName& n : side.midLook->opacities)  // the names its MID was painted with
+            if (!SetScalar(side.mid, n, side.opacity * side.echo.Fade())) return false;
+    return true;
 }
 
 }  // namespace
@@ -634,8 +727,9 @@ bool Init(std::string& report) {
     }
     char b[256];
     snprintf(b, sizeof b,
-             "%zu functions, %d copies per side | override materials %#x, custom data in use %#x, defaults %#x%s%s",
-             std::size(kFns), kPerSide, g_overridesOffset, g_customDataInternalOffset, g_customDataOffset,
+             "%zu functions, an echo per side on a ring of ghost_delay + 1 copies (%d at most) | override materials "
+             "%#x, custom data in use %#x, defaults %#x%s%s",
+             std::size(kFns), kRing, g_overridesOffset, g_customDataInternalOffset, g_customDataOffset,
              skipped.empty() ? "" : " | without (optional):", skipped.c_str());
     report = b;
     std::string params;
@@ -653,7 +747,7 @@ void NewMatch() {
 std::string MatchLeft() {
     g_running = false;
     char b[96];
-    snprintf(b, sizeof b, "copies shown=%llu failures=%llu", static_cast<unsigned long long>(g_shown.exchange(0)),
+    snprintf(b, sizeof b, "echoes=%llu failures=%llu", static_cast<unsigned long long>(g_echoes.exchange(0)),
              static_cast<unsigned long long>(g_failures.exchange(0)));
     return b;
 }
@@ -678,22 +772,18 @@ void OnFrame(const uintptr_t players[2], const game::Offsets& o, const track::Tr
         if (frame == side.lastFrame) continue;
         side.lastFrame = frame;
         ++side.frames;
-        const settings::Settings& st = settings::Current();
-        for (Copy& c : side.copies) {
-            if (c.hideAt && (side.frames >= c.hideAt || !on)) {
-                c.hideAt = 0;
-                if (!SetVisible(c.body, false)) return;
-            } else if (c.hideAt && c.applied && c.applied == c.mid && st.ghostFade) {
-                // the ghost fades: its opacity from what it had when shown down to 0 when it goes
-                const float left = 1.0F - static_cast<float>(side.frames - c.shownAt) / static_cast<float>(c.life);
-                for (const ue::FName& n : c.midLook->opacities)  // the names its MID was painted with
-                    if (!SetScalar(c.mid, n, c.opacity * (left > 0 ? left : 0))) return;
-            }
-        }
+        const uint64_t before = g_calls;
         if (on && side.frames >= side.nextTap && track::SidestepTap(tracker.Inputs(s))) {
             side.nextTap = side.frames + kTapGap;
-            Show(s);
+            if (!StartEcho(s)) return;
         }
+        if (!side.echo.On()) continue;
+        if (!EchoFrame(s, players[s], o, on)) return;
+        const uint64_t calls = g_calls - before;
+        if (side.echo.Age() == 0)
+            side.tapCalls = calls;
+        else if (calls > side.maxCalls)
+            side.maxCalls = calls;
     }
 }
 

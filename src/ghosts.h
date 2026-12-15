@@ -5,13 +5,16 @@
 #include "game.h"
 #include "track.h"
 
-// J1 spike: a frozen copy of the fighter where it stood, on every sidestep tap (no evade check yet). The copies live in
-// a host actor spawned at the start of each match: for each side a few copies, each a PoseableMeshComponent for the
-// body (posed once from the fighter's MasterMesh) and components for the costume parts, attached to it and following
-// its pose, and static mesh components for the rigid pieces (glasses, accessories), put where the originals are. Each
-// takes the material the fighter shows in each slot and its custom primitive data (the customisation's colours), or
-// its own ghost material, built on the base Zanzo.ini names (ghost_base) and faded out. A copy is shown on a sidestep
-// tap and hidden ghost_frames later. Every game call is made on the game
+// The afterimage, on every sidestep tap (no evade check yet): an echo of the fighter that replays its pose and its
+// place ghost_delay frames late while the step lasts, then stays on the last pose it replayed and fades out, hidden
+// ghost_frames after the tap (src/echo.* decides, frame by frame). A new tap of the side starts it again. The copies
+// live in a host actor spawned at the start of each match: for each side a ring of ghost_delay + 1 copies (a copy can
+// only take the pose of the moment), each a PoseableMeshComponent for the body (posed from the fighter's MasterMesh)
+// and components for the costume parts, attached to it and following its pose, and static mesh components for the
+// rigid pieces (glasses, accessories), put where the originals are. Each frame of an echo, the copy shown before is
+// hidden and takes the fighter as it is now, and the copy written ghost_delay frames ago is shown. The copies take the
+// material the fighter shows in each slot and its custom primitive data (the customisation's colours), or the side's
+// ghost material, built on the base Zanzo.ini names (ghost_base) and faded out. Every game call is made on the game
 // thread, from the hook's callback; the first one that fails turns the copies off until the next match.
 namespace zanzo::ghosts {
 
@@ -28,8 +31,8 @@ void ResolveLook(std::string& report);
 // the match did, for the log.
 std::string MatchLeft();
 
-// Game thread, from the hook's callback, after the tracker saw a new frame: spawns the host, shows a copy on a
-// sidestep tap, hides the copies whose time is up. callsAllowed is false in safe mode.
+// Game thread, from the hook's callback, after the tracker saw a new frame: spawns the host, starts an echo on a
+// sidestep tap, plays a frame of each side's echo. callsAllowed is false in safe mode.
 void OnFrame(const uintptr_t players[2], const game::Offsets& o, const track::Tracker& tracker, bool callsAllowed);
 
 }  // namespace zanzo::ghosts
