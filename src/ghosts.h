@@ -2,13 +2,14 @@
 #include <cstdint>
 #include <string>
 
-#include "game.h"
-#include "track.h"
+#include "state.h"
 
-// The afterimage, on a sidestep tap (no evade check yet): an echo of the fighter that replays its pose and its place
-// ghost_delay frames late, fading, hidden ghost_frames after the tap. When the fighter stops moving it stays on the
-// last pose it replayed; when the fighter moves again (another step, a dash) it follows that too, from where it stopped
-// (src/echo.* decides, frame by frame). A tap during the echo does not start another one. The copies
+// The afterimage, on each side's step (no evade check yet): when the player data says a fighter starts a sidestep or a
+// sidewalk (evade::StepWatch on the complex state, so the CPU's and the dummy's steps too, whose input word stays 0),
+// an echo of the fighter replays its pose and its place ghost_delay frames late, fading, hidden ghost_frames after
+// the step began. When the fighter stops moving it stays on the last pose it replayed; when the fighter moves again
+// (another step, a dash) it follows that too, from where it stopped (src/echo.* decides, frame by frame). A step
+// during the echo does not start another one. A jump or a crouch is no step: no echo. The copies
 // live in a host actor spawned at the start of each match: for each side a ring of ghost_delay + 1 copies (a copy can
 // only take the pose of the moment), each a PoseableMeshComponent for the body (posed from the fighter's MasterMesh)
 // and components for the costume parts, attached to it and following its pose, and static mesh components for the
@@ -32,8 +33,9 @@ void ResolveLook(std::string& report);
 // the match did, for the log.
 std::string MatchLeft();
 
-// Game thread, from the hook's callback, after the tracker saw a new frame: spawns the host, starts an echo on a
-// sidestep tap, plays a frame of each side's echo. callsAllowed is false in safe mode.
-void OnFrame(const uintptr_t players[2], const game::Offsets& o, const track::Tracker& tracker, bool callsAllowed);
+// Game thread, from the hook's callback, after the tracker saw a new frame: spawns the host, starts a side's echo when
+// its step begins, plays a frame of each side's echo. `now`: the sides with a new frame (state::Read). callsAllowed
+// is false in safe mode.
+void OnFrame(const state::Sides& now, bool callsAllowed);
 
 }  // namespace zanzo::ghosts
