@@ -67,6 +67,7 @@ HINTS = {"sidestep": 0x68C + 0x28, "attack": 0x4F1 + 0x28, "contact": 0x5F0 + 0x
 # Frames after a press at which the whole struct is kept, to look for the attack types at any byte.
 PROBES = (3, 8, 15)
 TAP = 6  # frames up or down may be held in a sidestep's tap
+NEAR, NEAR_LISTED = 0x80, 3  # candidates this close to TekkenBot's moved offset are listed even with a lower score
 
 Changes = Tuple["array[int]", "array[int]"]  # frames where a value starts, and the values
 
@@ -353,9 +354,15 @@ def search_bytes(side: Side, frames: int, search: Search, values: list[int]) -> 
 
 
 def best(candidates: list[Candidate], hint: int, top: int) -> list[Candidate]:
-    """Return the best candidates: score first, then nearest the hint."""
-    kept = [c for c in candidates if c.hits]
-    return sorted(kept, key=lambda c: (-c.score, abs(c.offset - hint)))[:top]
+    """Return the best candidates (score first, then nearest the hint), then the best ones near the hint not listed.
+
+    The score alone can miss the field: in game (2026-12-15) the hit outcome held its value for a whole reaction, more
+    frames than flags that hold 1 for a few frames, and came seventh. TekkenBot's offset, moved, was 4 bytes away.
+    """
+    kept = sorted((c for c in candidates if c.hits), key=lambda c: (-c.score, abs(c.offset - hint)))
+    listed = kept[:top]
+    near = [c for c in kept[top:] if abs(c.offset - hint) <= NEAR]
+    return listed + near[:NEAR_LISTED]
 
 
 # ---- the report ---------------------------------------------------------------------------------------------------
@@ -374,16 +381,14 @@ def show(title: str, side_name: str, found: list[Candidate], hint: int, labels: 
     if not found:
         print("  nothing: no offset holds a wanted value after these events")
         return
+    print("  events: " + " | ".join(f"{i + 1}: {label}" for i, label in enumerate(labels)))
     for c in found:
         common = ", ".join(f"{show_value(v)} x{n}" for v, n in c.common)
         print(
             f"  {c.offset:#06x} ({c.offset - hint:+#x} from the hint): {c.hits}/{c.events} events, "
             f"{100 * c.elsewhere:.1f}% of the frames | most held: {common}"
         )
-    print("  at each event, for the first offset above:")
-    first = found[0]
-    for label, v in zip(labels, first.at_events):
-        print(f"    {label}: {show_value(v)}")
+        print("      at each event: " + " ".join(show_value(v) for v in c.at_events))
 
 
 def summary(rec: Recording, inputs: tuple[list[int], list[int]], moves: tuple[list[int], list[int]]) -> None:
@@ -408,15 +413,16 @@ def summary(rec: Recording, inputs: tuple[list[int], list[int]], moves: tuple[li
 
 def show_steps(rec: Recording, s: int, events: list[int]) -> None:
     """Print how far the fighter's root moved in the 20 frames after each tap (C5 and C6 will need positions)."""
-    poses = rec.sides[s].poses
-    if not poses or math.isnan(poses[0][0]):
+    poses = [p for p in rec.sides[s].poses[: rec.frames] if not math.isnan(p[0])]
+    if not poses:  # the first frames can have none: recorded before the match's components were found
         print(f"  P{s + 1}: no position in the recording (RECORD_POSES in Zanzo.log says why)")
         return
+    poses = rec.sides[s].poses
     moved = []
     for e in events:
-        a, b = poses[e], poses[min(e + 20, rec.frames - 1)]
+        a, b = poses[e], poses[min(e + 20, rec.frames - 1)]  # nan if the tap came before the first position
         moved.append(f"{math.hypot(b[0] - a[0], b[1] - a[1]):.0f}")
-    yaws = [p[4] for p in poses]
+    yaws = [p[4] for p in poses if not math.isnan(p[4])]
     print(
         f"  P{s + 1}: root moved (cm, 20 frames after each tap): {' '.join(moved) or 'no tap'} | "
         f"root yaw from {min(yaws):.0f} to {max(yaws):.0f} degrees"
@@ -440,7 +446,7 @@ def search_sidestep(scene: Scene, s: int, top: int) -> None:
     """Search a side's sidestep state: 15 after a tap."""
     events = taps(scene.inputs[s])
     step = Search("sidestep", events, (1, 15), lambda v: v == SIDESTEP)
-    labels = [f"frame {e} {notation(scene.inputs[s][e])}, move {scene.move_after(s, e)}" for e in events]
+    labels = [f"f{e} {notation(scene.inputs[s][e])} ({scene.move_after(s, e)})" for e in events]
     found = best(search_words(scene.rec.sides[s], scene.rec.frames, step), HINTS["sidestep"], top)
     show("SIDESTEP STATE (15 after a tap; 28 = sidewalk)", f"P{s + 1}", found, HINTS["sidestep"], labels)
 
@@ -449,7 +455,7 @@ def search_attack(scene: Scene, s: int, top: int) -> None:
     """Search a side's attack type: one of TekkenBot's after a press, at any byte."""
     events = presses(scene.inputs[s])
     attack = Search("attack", events, (1, 25), lambda v: v in ATTACK_TYPES)
-    labels = [f"frame {e} {notation(scene.inputs[s][e])}, move {scene.move_after(s, e)}" for e in events]
+    labels = [f"f{e} {notation(scene.inputs[s][e])} ({scene.move_after(s, e)})" for e in events]
     side = scene.rec.sides[s]
     found = best(search_bytes(side, scene.rec.frames, attack, list(ATTACK_TYPES)), HINTS["attack"], top)
     show("ATTACK TYPE (after a press of this side)", f"P{s + 1}", found, HINTS["attack"], labels)
@@ -460,7 +466,7 @@ def search_contact(scene: Scene, s: int, top: int) -> None:
     other = 1 - s
     events = presses(scene.inputs[other])
     contact = Search("contact", events, (1, 40), lambda v: 1 <= v <= 19)
-    labels = [f"frame {e}: P{other + 1} {notation(scene.inputs[other][e])}" for e in events]
+    labels = [f"f{e} P{other + 1} {notation(scene.inputs[other][e])}" for e in events]
     found = best(search_words(scene.rec.sides[s], scene.rec.frames, contact), HINTS["contact"], top)
     show(f"HIT OUTCOME (after a press of P{other + 1})", f"P{s + 1}", found, HINTS["contact"], labels)
 
