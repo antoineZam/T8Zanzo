@@ -1,7 +1,8 @@
 // Checks the evade rule on made-up frame sequences, one per case of the design: an evade (just or not), a hit, a
 // block, no step, too far, not in line, still in line, a homing move, a throw, a move cut before its first active
-// frame, a chain, frames skipped, a tracking move with the facing known, moves that are not attacks, and rollbacks
-// (a replay gives the same verdict; a verdict given in the frames undone is withdrawn). No Windows: runs on Linux too.
+// frame, a chain, frames skipped, a tracking move with the facing known, moves that are not attacks, rollbacks (a
+// replay gives the same verdict; a verdict given in the frames undone is withdrawn), and the player data's values.
+// No Windows: runs on Linux too.
 #include <cmath>
 #include <optional>
 #include <string>
@@ -146,6 +147,13 @@ int Run() {
         homing.a.tracking = evade::Tracking::Homing;
         auto v = Play(j, homing, Sidestep(8));
         Check(One(v, Reason::Homing), "a homing move never counts" + Said(v));
+        Scene late = scene;
+        late.a.tracking = evade::Tracking::Unknown;  // the state says homing only from frame 4 of the start-up
+        v = Play(j, late, [](uint32_t f, Fighter& a, Fighter& d) {
+            Sidestep(8)(f, a, d);
+            if (f >= 4 && f < 12) a.tracking = evade::Tracking::Homing;
+        });
+        Check(One(v, Reason::Homing), "homing seen during the start-up only: still homing" + Said(v));
         Scene grab = scene;
         grab.a.attack = evade::Attack::Throw;
         v = Play(j, grab, Sidestep(8));
@@ -256,6 +264,23 @@ int Run() {
             if (auto x = m.Feed(a, d)) v.push_back(*x);
         }
         Check(!withdrawn && One(v, Reason::Evaded), "a contact in the frames undone is forgotten" + Said(v));
+    }
+    {
+        // The player data's values (TekkenBot's, to confirm on this build): unknown ones give the careful answer.
+        Check(evade::AttackOf(0xA00005) == evade::Attack::High && evade::AttackOf(0x800002) == evade::Attack::Mid &&
+                  evade::AttackOf(0x200001) == evade::Attack::Low &&
+                  evade::AttackOf(0x60000A) == evade::Attack::Throw &&
+                  evade::AttackOf(0xC00000) == evade::Attack::None && evade::AttackOf(12345) == evade::Attack::None,
+              "attack types: high, mid, low, throw; recovering and unknown are no attack");
+        Check(evade::TrackingOf(1) == evade::Tracking::Homing && evade::TrackingOf(2) == evade::Tracking::Homing &&
+                  evade::TrackingOf(7) == evade::Tracking::Linear && evade::TrackingOf(999) == evade::Tracking::Unknown,
+              "tracking: S+ and S home in, C goes straight, unknown stays unknown");
+        Check(evade::StepOf(15) == Step::Sidestep && evade::StepOf(28) == Step::Sidewalk &&
+                  evade::StepOf(12) == Step::None,
+              "the defender's state: 15 sidestep, 28 sidewalk, 12 (walk) none");
+        Check(evade::ContactOf(0) == Contact::None && evade::ContactOf(2) == Contact::Blocked &&
+                  evade::ContactOf(12) == Contact::Hit && evade::ContactOf(77) == Contact::Hit,
+              "hit outcome: none, blocked, hit; an unknown value counts as a contact");
     }
     return testing::Verdict();
 }

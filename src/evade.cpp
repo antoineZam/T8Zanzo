@@ -33,6 +33,52 @@ bool IsAttack(const Fighter& a) {
 
 }  // namespace
 
+Attack AttackOf(uint32_t attackType) {
+    switch (attackType) {
+        case 0xA00005:
+            return Attack::High;
+        case 0x800002:
+            return Attack::Mid;
+        case 0x200001:
+            return Attack::Low;
+        case 0x600004:
+            return Attack::SpecialMid;
+        case 0xC00007:
+            return Attack::Unblockable;
+        case 0x60000A:
+            return Attack::Throw;
+        default:  // 0 (not an attack), 0xC00000 (recovering), unknown
+            return Attack::None;
+    }
+}
+
+Tracking TrackingOf(uint32_t complexState) {
+    switch (complexState) {
+        case 1:  // S_PLUS
+        case 2:  // S
+            return Tracking::Homing;
+        case 0:  // F_MINUS: no tracking (also the plain state)
+        case 3:  // A, C_MINUS, A_PLUS, C: the move realigns before it starts, then goes straight
+        case 5:
+        case 6:
+        case 7:
+        case 10:  // END1: after the start-up
+            return Tracking::Linear;
+        default:
+            return Tracking::Unknown;
+    }
+}
+
+Step StepOf(uint32_t complexState) {
+    return complexState == 15 ? Step::Sidestep : complexState == 28 ? Step::Sidewalk : Step::None;
+}
+
+Contact ContactOf(uint32_t hitOutcome) {
+    if (hitOutcome == 0) return Contact::None;
+    if (hitOutcome == 1 || hitOutcome == 2) return Contact::Blocked;
+    return Contact::Hit;  // hits, counter hits, juggles, screws, grounded hits, and any value not known
+}
+
 const char* Name(Reason r) {
     switch (r) {
         case Reason::Evaded:
@@ -99,7 +145,7 @@ std::optional<Verdict> Judge::Close() {
     const Fighter& a = at_.startA;
     if (a.attack == Attack::Throw)
         v.reason = Reason::Throw;
-    else if (a.tracking == Tracking::Homing)
+    else if (at_.homing)
         v.reason = Reason::Homing;
     else if (at_.contact == Contact::Hit)
         v.reason = Reason::Hit;
@@ -137,6 +183,7 @@ std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
     if (!at_.on) return out;
     at_.lastFrame = a.moveFrame;
     if (at_.decided) return out;
+    if (!at_.active && a.tracking == Tracking::Homing) at_.homing = true;  // the start-up says how it tracks
     if (!at_.active && a.moveFrame >= at_.v.activeStart) Activate(a, d);
     if (!at_.active) return out;
     if (d.contact != at_.contact && (d.contact == Contact::Hit || at_.contact == Contact::None)) {

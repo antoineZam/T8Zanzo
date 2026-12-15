@@ -20,13 +20,20 @@ enum class Step : uint8_t { None, Sidestep, Sidewalk };
 // What the attack did to the defender (the defender's hit outcome).
 enum class Contact : uint8_t { None, Blocked, Hit };
 
+// The player data's own values for those, as TekkenBot (TEKKEN 8 fork) documents them: to be confirmed on this build
+// in J3. A value it does not know gives the careful answer (no attack, unknown tracking, no step, a contact).
+Attack AttackOf(uint32_t attackType);        // attack_type of the attacker
+Tracking TrackingOf(uint32_t complexState);  // complex_move_state of the attacker
+Step StepOf(uint32_t complexState);          // complex_move_state of the defender
+Contact ContactOf(uint32_t hitOutcome);      // hit_outcome of the defender
+
 // One fighter at one game frame.
 struct Fighter {
     uint32_t move = 0;                        // move id
     uint32_t moveFrame = 0;                   // frame of that move, 1 for its first
     uint32_t activeStart = 0, activeEnd = 0;  // the move's active window, in frames of the move (0: no hitbox)
     Attack attack = Attack::None;
-    Tracking tracking = Tracking::Unknown;
+    Tracking tracking = Tracking::Unknown;  // read during the start-up: one frame saying homing is enough
     Step step = Step::None;
     Contact contact = Contact::None;
     float x = 0, y = 0;        // where it stands, on the floor plane
@@ -85,6 +92,7 @@ class Judge {
    private:
     struct Attempt {
         bool on = false, active = false, decided = false;  // active: its first active frame was seen
+        bool homing = false;                               // a frame of its start-up said it homes in
         uint32_t move = 0, lastFrame = 0;
         uint64_t openedAt = 0, activatedAt = 0, contactAt = 0, decidedAt = 0;  // when, in frames fed
         Fighter startA, startD;
