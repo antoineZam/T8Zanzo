@@ -1,3 +1,4 @@
 # The tests of tests.txt that need no Windows (pure logic): tools/xcheck.sh also builds them for Linux and runs them,
 # so a session or a CI runner without Windows checks what they check. One name per line.
 evade_test
+echo_test
