@@ -74,8 +74,8 @@ Offline only until it has been tested online. It changes no byte of the game: on
 | `ghost_material` | 0 | 0: the ghost material, built on `ghost_base`; -1: the fighter's own materials (J1's look); N: the material numbered N in `Zanzo.log` (`MAT_BASE`, `MAT_INSTANCE` lines, numbers valid for one session) as the base |
 | `ghost_red`, `ghost_green`, `ghost_blue` | 0.25, 0.6, 1 | the ghost's colour |
 | `ghost_opacity` | 0.6 | its opacity when it appears |
-| `ghost_fade` | 1 | it fades out over `ghost_frames` |
-| `ghost_base` | `MI_Eye_Blur_AO` | the material the ghost is built on, by name (any loaded material: the match's fighters bring theirs) |
+| `ghost_fade` | 1 | it is shown whole for the first half of `ghost_frames`, then fades out |
+| `ghost_base` | `MI_Eye_Blur_AO` | the material the ghost is built on, by name (any loaded material: the match's fighters bring theirs); a list takes the first one loaded: `MI_CH_okm_exp_smf_body_c, MI_Eye_Blur_AO` |
 | `ghost_color_params` | `Blur color` | the base's colour parameters, given the ghost's colour (a list: `BaseTexColor, BaseTex2Color`) |
 | `ghost_opacity_params` | `Opacity` | the base's opacity parameters, faded from `ghost_opacity` to 0 (a list) |
 | `ghost_scalars` | (none) | other parameters set when the ghost appears: `BaseTexTilingU = 0, BaseTexTilingV = 0` |

@@ -94,8 +94,11 @@ uintptr_t g_statics, g_actorClass, g_sceneClass, g_poseableClass, g_staticMeshCl
 // the whole object array or name pool), read by the game thread.
 struct GhostLook {
     const settings::Settings* settings = nullptr;  // what it was resolved from
-    uintptr_t base = 0;                            // ghost_base, found by its name (0: not loaded)
-    int baseNumber = 0;                            // its number in the log's MAT_ lines, 0 if it has none
+    // The first of ghost_base's names that is loaded (0: none is): a base that fades and comes with one fighter only
+    // (Clive's) can be followed by one every match loads.
+    uintptr_t base = 0;
+    std::string baseName;
+    int baseNumber = 0;  // its number in the log's MAT_ lines, 0 if it has none
     std::vector<ue::FName> colors, opacities;
     std::vector<std::pair<ue::FName, float>> scalars;
     std::string report;  // for the log (GHOST_PARAMS)
@@ -459,7 +462,7 @@ uintptr_t GhostParent(Side& side, int s, const GhostLook& look) {
     int number = pick;
     bool known = false;
     if (pick == 0) {
-        name = st.ghostBase;
+        name = look.base ? look.baseName : st.ghostBase;
         material = look.base;
         number = look.baseNumber;
         known = material != 0;
@@ -467,7 +470,8 @@ uintptr_t GhostParent(Side& side, int s, const GhostLook& look) {
         known = materials::Candidate(pick, material, name);
     }
     const bool live = known && ue::IsLiveObject(material);
-    const std::string key = std::to_string(pick) + (pick == 0 ? "|" + st.ghostBase : "") + (live ? "" : "|-");
+    const std::string key =
+        std::to_string(pick) + (pick == 0 ? "|" + st.ghostBase + "|" + look.baseName : "") + (live ? "" : "|-");
     if (key != side.lookLogged) {
         side.lookLogged = key;
         if (pick < 0)
@@ -479,7 +483,7 @@ uintptr_t GhostParent(Side& side, int s, const GhostLook& look) {
         else
             Log("GHOST_LOOK P%d %s: the fighter's own materials instead", s + 1,
                 known ? (name + " is no longer loaded").c_str()
-                      : (pick == 0 ? "ghost_base '" + name + "' is not loaded (no fighter of this match has it?)"
+                      : (pick == 0 ? "no ghost_base of '" + name + "' is loaded (no fighter of this match has it?)"
                                    : "this number is not in this session's MAT_ lines")
                             .c_str());
     }
@@ -650,10 +654,11 @@ bool EchoFrame(int s, uintptr_t player, const game::Offsets& o, bool on) {
         }
     }
     if (step.show >= 0 && !SetVisible(side.ring[step.show].body, true)) return false;
-    // The ghost fades: its opacity from what it had at the tap down to 0 when its time is up.
-    if (side.ghost && settings::Current().ghostFade && side.echo.Age() > 0)
+    // The ghost fades: its opacity as painted at the tap for the first half of its life, then down to 0 when its time
+    // is up.
+    if (const float left = side.echo.Fade(); side.ghost && settings::Current().ghostFade && left < 1.0F)
         for (const ue::FName& n : side.midLook->opacities)  // the names its MID was painted with
-            if (!SetScalar(side.mid, n, side.opacity * side.echo.Fade())) return false;
+            if (!SetScalar(side.mid, n, side.opacity * left)) return false;
     return true;
 }
 
@@ -679,11 +684,20 @@ void ResolveLook(std::string& report) {
     settings::NamedValues(st.ghostScalars, scalars, unused);  // checked when the ini was read
     for (const auto& [n, value] : scalars)
         if (ue::FName f; name(n, f)) look->scalars.emplace_back(f, value);
-    look->base = st.ghostBase.empty() ? 0 : materials::Find(st.ghostBase, look->baseNumber);
-    look->report = "ghost_base '" + st.ghostBase + "' " +
-                   (look->base ? "loaded (#" + std::to_string(look->baseNumber) + ")" : "NOT loaded") +
-                   ", ghost_material " + std::to_string(st.ghostMaterial) +
-                   " | parameters found:" + (found.empty() ? " none" : found) +
+    std::string bases;
+    for (const std::string& n : settings::Names(st.ghostBase)) {
+        int number = 0;
+        const uintptr_t m = materials::Find(n, number);
+        bases += " '" + n + "' " + (m ? "loaded (#" + std::to_string(number) + ")" : "NOT loaded");
+        if (m && !look->base) {
+            look->base = m;
+            look->baseName = n;
+            look->baseNumber = number;
+        }
+    }
+    look->report = "ghost_base" + (bases.empty() ? std::string(" none") : bases) +
+                   (look->base ? " -> " + look->baseName : std::string(" -> none loaded")) + ", ghost_material " +
+                   std::to_string(st.ghostMaterial) + " | parameters found:" + (found.empty() ? " none" : found) +
                    (missing.empty() ? "" : " | NOT in the name pool (no material loaded has them):" + missing);
     report = look->report;
     g_look.store(look.get(), std::memory_order_release);

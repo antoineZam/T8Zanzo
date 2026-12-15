@@ -2,7 +2,8 @@
 // fighter of `delay` frames ago, the copy written is never the one shown), a step followed late then frozen on the last
 // pose it replayed, never on the fighter standing still, whatever the delay; another movement after it, followed from
 // where it stopped without a jump; a tap during the echo; a crouch (no step), a slow step, two still frames inside a
-// step, a restart, an echo shorter than its delay, the fade, and what the log says. No Windows: runs on Linux too.
+// step, a restart, an echo shorter than its delay, the fade (whole for half its life, then down to 0), and what the
+// log says. No Windows: runs on Linux too.
 #include <functional>
 #include <string>
 #include <vector>
@@ -245,10 +246,17 @@ int Run() {
         r.life = 40;
         e.Start(r);
         e.Feed(Sidestep(0));
-        const float atTap = e.Fade();
-        for (int k = 1; k <= 20; ++k) e.Feed(Sidestep(k));
-        Check(atTap == 1.0F && e.Fade() == 0.5F, "the fade: 1 at the tap, 0.5 halfway");
-        for (int k = 21; k < 40; ++k) e.Feed(Sidestep(k));
+        float fade[40];
+        fade[0] = e.Fade();
+        for (int k = 1; k < 40; ++k) {
+            e.Feed(Sidestep(k));
+            fade[k] = e.Fade();
+        }
+        bool whole = true, down = true;
+        for (int k = 0; k <= 20; ++k) whole = whole && fade[k] == 1.0F;
+        for (int k = 21; k < 40; ++k) down = down && fade[k] < fade[k - 1] && fade[k] > 0;
+        Check(whole && down && fade[30] == 0.5F && fade[39] == 0.05F,
+              "the fade: whole for the first half (frames 0 to 20 of 40), then down to 0.5 at 30, 0.05 at 39");
         const std::string said = e.Describe();
         Check(
             said.find("taps at 0, tap in move 32769, moves 99@1 2258@3 32769@30") != std::string::npos &&

@@ -19,9 +19,9 @@ struct Settings {
     int ghostMaterial = 0;  // 0 = the ghost material, -1 = the fighter's own, N = the material numbered N in the log
     float ghostRed = 0.25F, ghostGreen = 0.6F, ghostBlue = 1.0F;  // the ghost's colour
     float ghostOpacity = 0.6F;                                    // the ghost's opacity when it appears
-    bool ghostFade = true;                                        // its opacity goes down to 0 over ghost_frames
+    bool ghostFade = true;  // whole for the first half of ghost_frames, then its opacity goes down to 0
     // What the ghost material is made of, by name (Zanzo.log: MAT_ and SKEL_ lines), to try a base while playing.
-    std::string ghostBase = "MI_Eye_Blur_AO";     // the material the ghost is built on (ghost_material = 0)
+    std::string ghostBase = "MI_Eye_Blur_AO";     // the material the ghost is built on (the first loaded of a list)
     std::string ghostColorParams = "Blur color";  // its colour parameters, set to the ghost's colour
     std::string ghostOpacityParams = "Opacity";   // its opacity parameters, faded from ghost_opacity to 0
     std::string ghostScalars;                     // other parameters set once: "Name = value, Name = value"

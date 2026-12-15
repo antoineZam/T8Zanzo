@@ -65,11 +65,13 @@ const std::vector<Key>& Keys() {
          .hi = 1},
         {.name = "ghost_fade",
          .member = &Settings::ghostFade,
-         .help = "1 = the ghost fades out over ghost_frames / 0 = it stays as it is, then goes"},
+         .help = "1 = the ghost is shown whole for the first half of ghost_frames, then fades out / 0 = it stays as\n"
+                 "it is, then goes"},
         {.name = "ghost_base",
          .member = &Settings::ghostBase,
          .help = "the material the ghost is built on (ghost_material = 0), by its name in Zanzo.log (MAT_BASE,\n"
-                 "MAT_INSTANCE, SKEL_BASE lines). It must be loaded: the fighters of the match bring theirs",
+                 "MAT_INSTANCE, SKEL_BASE lines). It must be loaded: the fighters of the match bring theirs. Several,\n"
+                 "separated by commas: the first one loaded (e.g. one fighter's, then MI_Eye_Blur_AO, always there)",
          .section = "GHOST MATERIAL",
          .hi = 200},
         {.name = "ghost_color_params",

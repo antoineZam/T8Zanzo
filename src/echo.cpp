@@ -98,8 +98,10 @@ Step Echo::Feed(const Sample& now) {
 }
 
 float Echo::Fade() const {
-    if (k_ < 0) return 1.0F;
-    const float left = 1.0F - static_cast<float>(k_) / static_cast<float>(rules_.life);
+    const float life = static_cast<float>(rules_.life), half = life / 2;
+    const float k = static_cast<float>(k_);
+    if (k <= half) return 1.0F;
+    const float left = (life - k) / (life - half);
     return left > 0 ? left : 0.0F;
 }
 

@@ -81,7 +81,8 @@ class Echo {
     int FrozenOn() const { return frozenOn_; }  // the frame whose copy it last froze on, -1: never frozen
     int Shown() const { return shown_; }        // the copy shown, -1: none
     const Rules& RulesInForce() const { return rules_; }
-    // What is left of the opacity at this frame: 1 at the tap's frame, down to 0 when the time is up.
+    // What is left of the opacity at this frame: 1 for the first half of its life (the user's choice, 2026-12-15:
+    // shown whole, then a gradual fade), then down in a straight line to 0 when the time is up.
     float Fade() const;
     // For the log (GHOST_ECHO): "delay 8, life 60, 61 frame(s): taps at 0 14, tap in move 32769, moves 99@1 2258@5
     // 1462@30; moving from 2 (98.0 in all); frozen at 23 on frame 14 (stopped), follows again at 31, frozen at 44 on
