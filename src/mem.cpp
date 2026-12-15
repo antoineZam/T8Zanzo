@@ -147,6 +147,20 @@ static bool Readable(DWORD protect) {
                        PAGE_EXECUTE_WRITECOPY)) != 0;
 }
 
+size_t ReadableBytes(uintptr_t start, size_t n) {
+    if (!Plausible(start) || !Plausible(start + n)) return 0;
+    const uintptr_t end = start + n;
+    uintptr_t a = start;
+    while (a < end) {
+        MEMORY_BASIC_INFORMATION mbi;
+        if (!VirtualQuery(reinterpret_cast<void*>(a), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT ||
+            !Readable(mbi.Protect))
+            break;
+        a = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+    }
+    return (a < end ? a : end) - start;
+}
+
 std::vector<uintptr_t> Scan(uintptr_t start, size_t size, const char* pattern, size_t maxHits) {
     std::vector<int> pat = ParsePattern(pattern);
     if (pat.empty()) return {};  // ScanRange reads pat[0]

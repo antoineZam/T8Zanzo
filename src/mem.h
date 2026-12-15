@@ -40,6 +40,9 @@ std::string Ascii(std::wstring_view text);
 
 // Memory reads that never crash: false if any byte cannot be read.
 bool SafeCopy(void* dst, uintptr_t src, size_t n);
+// How many of the n bytes from `start` can be read in one go: committed pages, readable, without a guard (asked of the
+// system, nothing is read: a guard page touched would lose its guard). 0 if the first byte cannot be read.
+size_t ReadableBytes(uintptr_t start, size_t n);
 template <class T>
 bool Rd(uintptr_t a, T& v) {
     static_assert(std::is_trivially_copyable_v<T>, "a value read from the game's memory is a plain copy of its bytes");
