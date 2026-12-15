@@ -47,8 +47,8 @@ const std::vector<Key>& Keys() {
         {.name = "ghost_material",
          .member = &Settings::ghostMaterial,
          .help = "0 = the ghost material (translucent, tinted, fading) / -1 = the copies keep the fighter's own\n"
-                 "materials / N = the material numbered N in Zanzo.log (MAT_BASE and MAT_INSTANCE lines) instead of\n"
-                 "the ghost's: to try another one while playing",
+                 "materials (opaque: no fade) / N = the material numbered N in Zanzo.log (MAT_BASE and MAT_INSTANCE\n"
+                 "lines) instead of the ghost's: to try another one while playing",
          .lo = -1,
          .hi = 100000},
         {.name = "ghost_red",
