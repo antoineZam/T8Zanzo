@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks without Visual Studio (Linux, e.g. a cloud session or CI): builds Zanzo.asi and the tests of tests/tests.txt
-# with clang for x86_64-w64-mingw32, warnings as errors, then runs the checks that are installed: clang-format
+# with clang for x86_64-w64-mingw32, warnings as errors, builds and runs the tests that need no Windows
+# (tests/linux.txt), then runs the checks that are installed: clang-format
 # (.clang-format), clang-tidy (.clang-tidy), ruff (ruff.toml) and mypy --strict on the Python tools, shellcheck on
 # the scripts. It is a check, not the release build (build.bat, MSVC), and the Windows tests are not run here.
 # Needs clang, lld and mingw-w64 (apt install clang lld mingw-w64; clang-tidy shellcheck; pip install ruff mypy).
@@ -28,6 +29,18 @@ while IFS=: read -r name sources; do  # the tests of tests/tests.txt
     built+=("$name.exe")
 done < tests/tests.txt
 echo "compiled: ${built[*]}"
+
+# The tests that need no Windows (tests/linux.txt), built for Linux with the sources tests.txt gives them, and run.
+passed=()
+while read -r name; do
+    [[ -z $name || $name == \#* ]] && continue
+    sources=$(sed -n "s/^$name:[[:space:]]*//p" tests/tests.txt)
+    # shellcheck disable=SC2086  # $sources is a list of files
+    clang++ -std=c++20 -O1 -Wall -Wextra -Wformat=2 -Werror "tests/$name.cpp" $sources -o "$out/$name.linux"
+    "$out/$name.linux" > "$out/$name.linux.txt" || { cat "$out/$name.linux.txt"; exit 1; }
+    passed+=("$name")
+done < tests/linux.txt
+echo "run on Linux: ${passed[*]:-none}"
 
 ran=()  # a finding stops the script (set -e)
 if command -v clang-format > /dev/null; then
