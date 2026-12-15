@@ -29,14 +29,21 @@ const std::vector<Key>& Keys() {
          .help = "with log = 1: every move change of both sides too"},
         {.name = "ghosts",
          .member = &Settings::ghosts,
-         .help = "1 = a frozen copy of the fighter where it stood, on every sidestep tap (test version: no evade\n"
-                 "check yet, a jump or a crouch shows one too) / 0 = none",
+         .help = "1 = an afterimage of the fighter on a sidestep tap: it follows the fighter ghost_delay frames\n"
+                 "late while fading out, stops where the fighter stops, follows its next movements (test version:\n"
+                 "no evade check yet, a jump or a crouch shows one too) / 0 = none",
          .section = "AFTERIMAGES"},
         {.name = "ghost_frames",
          .member = &Settings::ghostFrames,
-         .help = "how long a copy stays, in frames (60 = one second)",
+         .help = "how long the afterimage stays from the tap, in frames (60 = one second)",
          .lo = 1,
          .hi = 600},
+        {.name = "ghost_delay",
+         .member = &Settings::ghostDelay,
+         .help = "how many frames late the afterimage replays the fighter's moves (1 to 30): it never catches up\n"
+                 "with the fighter standing still, it waits on the last pose it replayed",
+         .lo = 1,
+         .hi = 30},
         {.name = "ghost_material",
          .member = &Settings::ghostMaterial,
          .help = "0 = the ghost material (translucent, tinted, fading) / -1 = the copies keep the fighter's own\n"
@@ -58,11 +65,13 @@ const std::vector<Key>& Keys() {
          .hi = 1},
         {.name = "ghost_fade",
          .member = &Settings::ghostFade,
-         .help = "1 = the ghost fades out over ghost_frames / 0 = it stays as it is, then goes"},
+         .help = "1 = the ghost is shown whole for the first half of ghost_frames, then fades out / 0 = it stays as\n"
+                 "it is, then goes"},
         {.name = "ghost_base",
          .member = &Settings::ghostBase,
          .help = "the material the ghost is built on (ghost_material = 0), by its name in Zanzo.log (MAT_BASE,\n"
-                 "MAT_INSTANCE, SKEL_BASE lines). It must be loaded: the fighters of the match bring theirs",
+                 "MAT_INSTANCE, SKEL_BASE lines). It must be loaded: the fighters of the match bring theirs. Several,\n"
+                 "separated by commas: the first one loaded (e.g. one fighter's, then MI_Eye_Blur_AO, always there)",
          .section = "GHOST MATERIAL",
          .hi = 200},
         {.name = "ghost_color_params",

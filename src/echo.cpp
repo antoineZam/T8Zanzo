@@ -1,0 +1,143 @@
+#include "echo.h"
+
+#include <cmath>
+#include <cstdio>
+
+namespace zanzo::echo {
+
+int Echo::Start(const Rules& rules) {
+    const int hide = Stop();
+    *this = Echo{};
+    rules_ = rules;
+    if (rules_.delay < 1) rules_.delay = 1;
+    if (rules_.delay > kMaxDelay) rules_.delay = kMaxDelay;
+    if (rules_.life < 1) rules_.life = 1;
+    on_ = true;
+    Tapped();
+    return hide;
+}
+
+void Echo::Tapped() {
+    if (!on_) return;
+    if (taps_ < kNoted) tapAt_[taps_] = k_ + 1;  // the tap's frame is the next one fed
+    ++taps_;
+}
+
+int Echo::Stop() {
+    const int hide = on_ ? shown_ : -1;
+    on_ = false;
+    shown_ = -1;
+    return hide;
+}
+
+Step Echo::Feed(const Sample& now) {
+    Step out;
+    if (!on_) return out;
+    ++k_;
+    // What the fighter did, noted until the end (for the log), frozen or not.
+    double moved = 0;
+    if (k_ == 0) {
+        tapMove_ = now.move;
+    } else {
+        moved = std::sqrt((now.x - last_.x) * (now.x - last_.x) + (now.y - last_.y) * (now.y - last_.y) +
+                          (now.z - last_.z) * (now.z - last_.z));
+        travelled_ += moved;
+        if (k_ < kKept) moved_[k_] = static_cast<float>(moved);
+        if (now.move != last_.move) {
+            if (moves_ < kNoted) {
+                moveAt_[moves_] = k_;
+                moveTo_[moves_] = now.move;
+            }
+            ++moves_;
+        }
+        if (movingFrom_ < 0 && moved >= rules_.moving) movingFrom_ = k_;
+    }
+    last_ = now;
+    if (k_ >= rules_.life) {  // its time is up
+        out.over = true;
+        out.hide = Stop();
+        return out;
+    }
+    auto turn = [&](End why, int on) {
+        if (nTurns_ < kNoted) turns_[nTurns_] = Turn{k_, on, why};
+        ++nTurns_;
+    };
+    if (k_ > 0 && end_ == End::None) {  // following: does the body stop?
+        if (stepFrom_ < 0 && moved >= rules_.moving) stepFrom_ = k_;
+        if (stepFrom_ >= 0) {
+            if (moved > fastest_) fastest_ = moved;
+            stillRun_ = moved < rules_.stillRatio * fastest_ ? stillRun_ + 1 : 0;
+            if (stillRun_ >= rules_.stillFrames && k_ >= rules_.minFrames) end_ = End::Stopped;
+        } else if (k_ >= rules_.startFrames) {
+            end_ = End::NeverMoved;
+        }
+        if (end_ != End::None) {  // it stays on the copy shown until now
+            frozenOn_ = shown_ >= 0 ? writtenAt_[shown_] : -1;
+            turn(end_, frozenOn_);
+            return out;
+        }
+    } else if (end_ != End::None) {  // frozen: does the body move again?
+        const double still = rules_.stillRatio * fastest_;
+        if (moved < rules_.moving || moved < still) return out;  // the same copy, fading
+        end_ = End::None;                                        // a new movement: followed from where the echo stopped
+        stepFrom_ = k_;
+        fastest_ = moved;
+        stillRun_ = 0;
+        turn(End::None, -1);
+    }
+    ++v_;
+    out.write = Written(v_, rules_.delay);
+    writtenAt_[out.write] = k_;
+    const int show = echo::Shown(v_, rules_.delay);
+    if (show != shown_) {
+        out.hide = shown_;
+        out.show = show;
+        shown_ = show;
+    }
+    return out;
+}
+
+float Echo::Fade() const {
+    const float life = static_cast<float>(rules_.life), half = life / 2;
+    const float k = static_cast<float>(k_);
+    if (k <= half) return 1.0F;
+    const float left = (life - k) / (life - half);
+    return left > 0 ? left : 0.0F;
+}
+
+std::string Echo::Describe() const {
+    char b[256];
+    snprintf(b, sizeof b, "delay %d, life %d, %d frame(s): taps at", rules_.delay, rules_.life, k_ + 1);
+    std::string out = b;
+    for (int i = 0; i < taps_ && i < kNoted; ++i) out += " " + std::to_string(tapAt_[i]);
+    if (taps_ > kNoted) out += " ...";
+    out += ", tap in move " + std::to_string(tapMove_) + ", moves";
+    for (int i = 0; i < moves_ && i < kNoted; ++i)
+        out += " " + std::to_string(moveTo_[i]) + "@" + std::to_string(moveAt_[i]);
+    if (moves_ > kNoted) out += " ...";
+    if (moves_ == 0) out += " none";
+    if (movingFrom_ >= 0)
+        snprintf(b, sizeof b, "; moving from %d (%.1f in all)", movingFrom_, travelled_);
+    else
+        snprintf(b, sizeof b, "; never moving (%.1f in all)", travelled_);
+    out += b;
+    for (int i = 0; i < nTurns_ && i < kNoted; ++i) {
+        const Turn& t = turns_[i];
+        if (t.why == End::None)
+            snprintf(b, sizeof b, "%s follows again at %d", i ? "," : ";", t.at);
+        else
+            snprintf(b, sizeof b, "%s frozen at %d on frame %d (%s)", i ? "," : ";", t.at, t.on,
+                     t.why == End::Stopped ? "stopped" : "no step");
+        out += b;
+    }
+    if (nTurns_ > kNoted) out += " ...";
+    if (nTurns_ == 0) out += "; never frozen";
+    out += " | per frame:";
+    for (int i = 1; i <= k_ && i < kKept; ++i) {
+        snprintf(b, sizeof b, " %.1f", static_cast<double>(moved_[i]));
+        out += b;
+    }
+    return out;
+}
+
+}  // namespace zanzo::echo
