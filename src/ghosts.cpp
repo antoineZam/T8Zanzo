@@ -4,7 +4,10 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "fighters.h"
@@ -31,11 +34,9 @@ constexpr uint8_t kMultiplyWithRoot = 1;  // ESpawnActorScaleMethod::MultiplyWit
 constexpr uint8_t kNoCollision = 0;       // ECollisionEnabled::NoCollision
 constexpr uint8_t kSnapToTarget = 2;      // EAttachmentRule::SnapToTarget
 constexpr uint64_t kNoName = 0;           // FName NAME_None (no socket, no object name)
-// The ghost material (J2): the eye shadow's translucent material, which the game draws on animated meshes (the effect
-// materials are not built for them: tried in game, drawn grey and opaque), with its colour and its opacity.
-constexpr const char* kGhostParent = "MI_Eye_Blur_AO";
-constexpr const char* kColorParam = "Blur color";
-constexpr const char* kOpacityParam = "Opacity";
+// The ghost material (J2) is a MaterialInstanceDynamic on a base the game draws on animated meshes (the effect
+// materials are not built for them: tried in game, drawn grey and opaque). Which base, and the names of its colour,
+// opacity and other parameters, come from Zanzo.ini (ghost_base, ghost_*_params, ghost_scalars): see GhostLook.
 struct LinearColor {
     float r, g, b, a;
 };
@@ -85,11 +86,24 @@ Fn* const kFns[] = {
 
 // Written by Init before g_ready; read by the game thread after it.
 uintptr_t g_statics, g_actorClass, g_sceneClass, g_poseableClass, g_staticMeshClass, g_materialStatics;
-ue::FName g_colorName, g_opacityName;  // the ghost material's parameters
-bool g_ghostNames = false;             // both found in the name pool
-int g_overridesOffset = -1;            // MeshComponent.OverrideMaterials (for the log)
-int g_customDataOffset = -1;           // PrimitiveComponent.CustomPrimitiveData: the defaults
-int g_customDataInternalOffset = -1;   // PrimitiveComponent.CustomPrimitiveDataInternal: the values in use
+
+// The ghost material as the settings name it: its base, found among the loaded materials, and its parameters, found
+// in the name pool (a name is there once a loaded material has it). Resolved on the watch thread (both searches read
+// the whole object array or name pool), read by the game thread.
+struct GhostLook {
+    const settings::Settings* settings = nullptr;  // what it was resolved from
+    uintptr_t base = 0;                            // ghost_base, found by its name (0: not loaded)
+    int baseNumber = 0;                            // its number in the log's MAT_ lines, 0 if it has none
+    std::vector<ue::FName> colors, opacities;
+    std::vector<std::pair<ue::FName, float>> scalars;
+    std::string report;  // for the log (GHOST_PARAMS)
+};
+std::atomic<const GhostLook*> g_look{nullptr};
+std::mutex g_lookMu;                              // ResolveLook
+std::vector<std::unique_ptr<GhostLook>> g_looks;  // every look published, kept alive for the game thread
+int g_overridesOffset = -1;                       // MeshComponent.OverrideMaterials (for the log)
+int g_customDataOffset = -1;                      // PrimitiveComponent.CustomPrimitiveData: the defaults
+int g_customDataInternalOffset = -1;              // PrimitiveComponent.CustomPrimitiveDataInternal: the values in use
 // MaterialInstance: its parent and its parameter arrays (TArray: pointer, then Num), for the diagnosis.
 int g_miParent = -1, g_miScalars = -1, g_miVectors = -1, g_miTextures = -1;
 constexpr int32_t kMaxSlots = 64;  // material slots of one mesh: more is not plausible
@@ -113,7 +127,7 @@ struct Side {
     int next = 0;
     uint32_t lastFrame = 0, frames = 0, nextTap = 0;
     bool materialsLogged = false;  // GHOST_MATERIALS written for this side in this match
-    int lookLogged = -2;           // the ghost_material last said in the log (GHOST_LOOK)
+    std::string lookLogged;        // the ghost_material and ghost_base last said in the log (GHOST_LOOK)
 };
 struct State {
     uint32_t match = 0;
@@ -395,35 +409,55 @@ uintptr_t CreateMid(uintptr_t parent) {
     return g.off ? 0 : mid;
 }
 
-// The parent of the copies' ghost material as ghost_material asks (0: the fighter's own materials), said once in the
-// log when the choice changes (GHOST_LOOK).
-uintptr_t GhostParent(Side& side, int s) {
-    const int pick = settings::Current().ghostMaterial;
+// The parent of the copies' ghost material as ghost_material asks (0: ghost_base, found by its name; N: the material
+// numbered N; -1 or not loaded: none, the copies keep the fighter's own materials), said in the log when the choice
+// changes (GHOST_LOOK).
+uintptr_t GhostParent(Side& side, int s, const GhostLook& look) {
+    const settings::Settings& st = *look.settings;
+    const int pick = st.ghostMaterial;
     uintptr_t material = 0;
     std::string name;
     int number = pick;
     bool known = false;
     if (pick == 0) {
-        name = kGhostParent;
-        known = materials::Named(kGhostParent, material, number);
+        name = st.ghostBase;
+        material = look.base;
+        number = look.baseNumber;
+        known = material != 0;
     } else if (pick > 0) {
         known = materials::Candidate(pick, material, name);
     }
     const bool live = known && ue::IsLiveObject(material);
-    if (pick != side.lookLogged) {
-        side.lookLogged = pick;
+    const std::string key = std::to_string(pick) + (pick == 0 ? "|" + st.ghostBase : "") + (live ? "" : "|-");
+    if (key != side.lookLogged) {
+        side.lookLogged = key;
         if (pick < 0)
             Log("GHOST_LOOK P%d the fighter's own materials", s + 1);
         else if (live)
-            Log("GHOST_LOOK P%d ghost on %s (#%d)%s", s + 1, name.c_str(), number,
-                g_ghostNames ? "" : " without colour or fade: its parameter names are not in the name pool");
+            Log("GHOST_LOOK P%d ghost on %s (#%d, 0 = not numbered): colour %zu, opacity %zu, other %zu parameter(s) "
+                "found",
+                s + 1, name.c_str(), number, look.colors.size(), look.opacities.size(), look.scalars.size());
         else
             Log("GHOST_LOOK P%d %s: the fighter's own materials instead", s + 1,
                 known ? (name + " is no longer loaded").c_str()
-                      : (pick == 0 ? "MI_Eye_Blur_AO is not in this match's material inventory"
-                                   : "this number is not in this session's MAT_ lines"));
+                      : (pick == 0 ? "ghost_base '" + name + "' is not loaded (no fighter of this match has it?)"
+                                   : "this number is not in this session's MAT_ lines")
+                            .c_str());
     }
     return live ? material : 0;
+}
+
+// The ghost's colour and the other parameters the settings name, on the copy's material; its opacity, `opacity`.
+bool Paint(uintptr_t mid, const GhostLook& look, float opacity) {
+    const settings::Settings& st = *look.settings;
+    const LinearColor colour{st.ghostRed, st.ghostGreen, st.ghostBlue, 1.0F};
+    for (const ue::FName& n : look.colors)
+        if (!SetVector(mid, n, colour)) return false;
+    for (const auto& [n, value] : look.scalars)
+        if (!SetScalar(mid, n, value)) return false;
+    for (const ue::FName& n : look.opacities)
+        if (!SetScalar(mid, n, opacity)) return false;
+    return true;
 }
 
 // A copy of side s's fighter as it stands now: its meshes, their materials, its pose, where it is.
@@ -460,7 +494,8 @@ void Show(int s) {
         changed = true;
     }
     const settings::Settings& st = settings::Current();
-    if (const uintptr_t parent = GhostParent(side, s)) {  // J2: the copy's own ghost material on every slot
+    const GhostLook& paint = *g_look.load(std::memory_order_acquire);
+    if (const uintptr_t parent = GhostParent(side, s, paint)) {  // J2: the copy's own ghost material on every slot
         if (c.midParent != parent || !ue::IsLiveObject(c.mid)) {
             c.mid = CreateMid(parent);
             if (!c.mid) return;
@@ -475,9 +510,7 @@ void Show(int s) {
                 if (!SetAllMaterials(c.rigid[i], c.mid)) return;
             c.applied = c.mid;
         }
-        if (g_ghostNames && (!SetVector(c.mid, g_colorName, {st.ghostRed, st.ghostGreen, st.ghostBlue, 1.0F}) ||
-                             !SetScalar(c.mid, g_opacityName, st.ghostOpacity)))
-            return;
+        if (!Paint(c.mid, paint, st.ghostOpacity)) return;
         c.opacity = st.ghostOpacity;
     } else {
         c.applied = 0;
@@ -527,6 +560,37 @@ void Show(int s) {
 
 }  // namespace
 
+void ResolveLook(std::string& report) {
+    std::lock_guard<std::mutex> lock(g_lookMu);
+    const settings::Settings& st = settings::Current();
+    auto look = std::make_unique<GhostLook>();
+    look->settings = &st;
+    std::string found, missing;
+    auto name = [&](const std::string& text, ue::FName& out) {
+        const bool ok = ue::FindName(text.c_str(), out);
+        (ok ? found : missing) += " '" + text + "'";
+        return ok;
+    };
+    for (const std::string& n : settings::Names(st.ghostColorParams))
+        if (ue::FName f; name(n, f)) look->colors.push_back(f);
+    for (const std::string& n : settings::Names(st.ghostOpacityParams))
+        if (ue::FName f; name(n, f)) look->opacities.push_back(f);
+    std::vector<std::pair<std::string, float>> scalars;
+    std::string unused;
+    settings::NamedValues(st.ghostScalars, scalars, unused);  // checked when the ini was read
+    for (const auto& [n, value] : scalars)
+        if (ue::FName f; name(n, f)) look->scalars.emplace_back(f, value);
+    look->base = st.ghostBase.empty() ? 0 : materials::Find(st.ghostBase, look->baseNumber);
+    look->report = "ghost_base '" + st.ghostBase + "' " +
+                   (look->base ? "loaded (#" + std::to_string(look->baseNumber) + ")" : "NOT loaded") +
+                   ", ghost_material " + std::to_string(st.ghostMaterial) +
+                   " | parameters found:" + (found.empty() ? " none" : found) +
+                   (missing.empty() ? "" : " | NOT in the name pool (no material loaded has them):" + missing);
+    report = look->report;
+    g_look.store(look.get(), std::memory_order_release);
+    g_looks.push_back(std::move(look));
+}
+
 bool Init(std::string& report) {
     std::vector<std::string> paths = {"/Script/Engine.Default__GameplayStatics",
                                       "/Script/Engine.Actor",
@@ -564,16 +628,15 @@ bool Init(std::string& report) {
         kFns[i]->func = found[kFirstFn + i];
         kFns[i]->proto = ue::Parms::For(found[kFirstFn + i]);
     }
-    // The ghost material's parameters, by name: in the name pool once a material that has them is loaded.
-    g_ghostNames = ue::FindName(kColorParam, g_colorName) && ue::FindName(kOpacityParam, g_opacityName);
-    char b[320];
+    char b[256];
     snprintf(b, sizeof b,
-             "%zu functions, %d copies per side | override materials %#x, custom data in use %#x, defaults %#x | ghost "
-             "parameters '%s' and '%s' %s%s%s",
-             std::size(kFns), kPerSide, g_overridesOffset, g_customDataInternalOffset, g_customDataOffset, kColorParam,
-             kOpacityParam, g_ghostNames ? "found" : "NOT in the name pool (no colour, no fade)",
+             "%zu functions, %d copies per side | override materials %#x, custom data in use %#x, defaults %#x%s%s",
+             std::size(kFns), kPerSide, g_overridesOffset, g_customDataInternalOffset, g_customDataOffset,
              skipped.empty() ? "" : " | without (optional):", skipped.c_str());
     report = b;
+    std::string params;
+    ResolveLook(params);  // before g_ready: the game thread always finds a look
+    report += " | " + params;
     g_ready.store(true, std::memory_order_release);
     return true;
 }
@@ -616,10 +679,11 @@ void OnFrame(const uintptr_t players[2], const game::Offsets& o, const track::Tr
             if (c.hideAt && (side.frames >= c.hideAt || !on)) {
                 c.hideAt = 0;
                 if (!SetVisible(c.body, false)) return;
-            } else if (c.hideAt && c.applied && c.applied == c.mid && g_ghostNames && st.ghostFade) {
+            } else if (c.hideAt && c.applied && c.applied == c.mid && st.ghostFade) {
                 // the ghost fades: its opacity from what it had when shown down to 0 when it goes
                 const float left = 1.0F - static_cast<float>(side.frames - c.shownAt) / static_cast<float>(c.life);
-                if (!SetScalar(c.mid, g_opacityName, c.opacity * (left > 0 ? left : 0))) return;
+                for (const ue::FName& n : g_look.load(std::memory_order_acquire)->opacities)
+                    if (!SetScalar(c.mid, n, c.opacity * (left > 0 ? left : 0))) return;
             }
         }
         if (on && side.frames >= side.nextTap && track::SidestepTap(tracker.Inputs(s))) {

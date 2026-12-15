@@ -251,6 +251,19 @@ bool Named(const char* name, uintptr_t& material, int& number) {
     return false;
 }
 
+uintptr_t Find(const std::string& name, int& number) {
+    uintptr_t found = 0;
+    if (Named(name.c_str(), found, number) && ue::IsLiveObject(found)) return found;
+    number = 0;
+    found = 0;
+    if (!Init()) return 0;
+    ue::ForEachObject([&](uintptr_t o) {
+        if ((ue::IsA(o, g_materialClass) || ue::IsA(o, g_instanceClass)) && ue::ObjName(o) == name) found = o;
+        return found == 0;
+    });
+    return found;
+}
+
 bool Candidate(int n, uintptr_t& material, std::string& name) {
     std::lock_guard<std::mutex> lock(g_mu);
     auto it = g_numbered.find(n);

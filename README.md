@@ -68,10 +68,17 @@ Offline only until it has been tested online. It changes no byte of the game: on
 |---|---|---|
 | `ghosts` | 1 | the copies on (1) or off (0) |
 | `ghost_frames` | 20 | how long a copy stays, in frames |
-| `ghost_material` | 0 | 0: the ghost material; -1: the fighter's own materials (J1's look); N: the material numbered N in `Zanzo.log` (`MAT_BASE`, `MAT_INSTANCE` lines, numbers valid for one session) |
+| `ghost_material` | 0 | 0: the ghost material, built on `ghost_base`; -1: the fighter's own materials (J1's look); N: the material numbered N in `Zanzo.log` (`MAT_BASE`, `MAT_INSTANCE` lines, numbers valid for one session) as the base |
 | `ghost_red`, `ghost_green`, `ghost_blue` | 0.25, 0.6, 1 | the ghost's colour |
 | `ghost_opacity` | 0.6 | its opacity when it appears |
 | `ghost_fade` | 1 | it fades out over `ghost_frames` |
+| `ghost_base` | `MI_Eye_Blur_AO` | the material the ghost is built on, by name (any loaded material: the match's fighters bring theirs) |
+| `ghost_color_params` | `Blur color` | the base's colour parameters, given the ghost's colour (a list: `BaseTexColor, BaseTex2Color`) |
+| `ghost_opacity_params` | `Opacity` | the base's opacity parameters, faded from `ghost_opacity` to 0 (a list) |
+| `ghost_scalars` | (none) | other parameters set when the ghost appears: `BaseTexTilingU = 0, BaseTexTilingV = 0` |
+
+The last four make a new base a matter of the `.ini`: `GHOST_PARAMS` in `Zanzo.log` says, at each match and each
+save, whether the base is loaded and which parameter names exist (a name the game has not loaded is not set).
 
 An `.ini` written by an older build lacks the newer keys: they take their defaults until added (or delete the file to
 get a new one, with every key).

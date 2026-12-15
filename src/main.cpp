@@ -52,6 +52,7 @@ void LogGameAndLoaders() {
 std::atomic<bool> g_gameCallsAllowed{false};
 bool g_knownBuild = false;
 bool g_exeLoaded = false;  // g_exe read (its build can be logged)
+bool g_ghostsOk = false;   // ghosts::Init done (watch thread)
 HMODULE g_mishimaSparks = nullptr;
 
 // The other mods that work on the fighters: MishimaSparks (same hook slot as ours), T8VFX's T8Mods.
@@ -117,7 +118,7 @@ void SetupMatch() {
     fighters::RescanAll();  // the match's own components, not those seen at character select
     // Reflection first: reading a class's or a function's properties needs the FField layout. Whatever failed is
     // tried again at the next match.
-    static bool layoutOk = false, fightersOk = false, ghostsOk = false, inventoried = false;
+    static bool layoutOk = false, fightersOk = false, inventoried = false;
     std::string r;
     if (!layoutOk) {
         uintptr_t fn = ue::FindObjects({"/Script/Niagara.NiagaraFunctionLibrary:SpawnSystemAttached"})[0];
@@ -130,11 +131,14 @@ void SetupMatch() {
         fightersOk = fighters::Init(r);
         Log("FIGHTERS_INIT %s %s", fightersOk ? "ok:" : "FAILED (tried again at the next match):", r.c_str());
     }
-    if (fightersOk && !ghostsOk) {
-        ghostsOk = ghosts::Init(r);
-        Log("GHOSTS_INIT %s %s", ghostsOk ? "ok:" : "FAILED (no copy; tried again at the next match):", r.c_str());
+    if (fightersOk && !g_ghostsOk) {
+        g_ghostsOk = ghosts::Init(r);
+        Log("GHOSTS_INIT %s %s", g_ghostsOk ? "ok:" : "FAILED (no copy; tried again at the next match):", r.c_str());
+    } else if (g_ghostsOk) {  // the match's fighters loaded their materials: names the settings give may be there now
+        ghosts::ResolveLook(r);
+        Log("GHOST_PARAMS %s", r.c_str());
     }
-    if (ghostsOk) ghosts::NewMatch();
+    if (g_ghostsOk) ghosts::NewMatch();
     if (!inventoried) {  // the classes, functions and properties of the next milestones (J0)
         inventoried = true;
         needs::LogInventory(r);
@@ -190,6 +194,10 @@ void WatchMatches() {
                 LogEnable(false);
             }
             g_tracker.SetLogMoves(settings::Current().logMoves);
+            if (g_ghostsOk) {  // the ghost material's parameters as the settings now name them
+                ghosts::ResolveLook(r);
+                Log("GHOST_PARAMS %s", r.c_str());
+            }
         }
         if (std::string lostNow = hook::Lost(); lostNow != lost) {
             lost = lostNow;

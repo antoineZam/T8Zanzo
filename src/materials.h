@@ -14,6 +14,9 @@ void LogInventory(std::string& report);
 bool Candidate(int n, uintptr_t& material, std::string& name);
 // Any thread: the first numbered material with that name, and its number; false if none is (or not yet).
 bool Named(const char* name, uintptr_t& material, int& number);
+// Watch thread: a loaded material or material instance with that name: the numbered one if there is one (`number`
+// its number), otherwise any (`number` 0), by a pass over all objects; 0 if none is loaded.
+uintptr_t Find(const std::string& name, int& number);
 // Watch thread, at each match start: logs the base materials drawn on the game's animated meshes and not logged yet,
 // with their blend mode and an example (SKEL_BASE): those are built for animated meshes, unlike the effect materials
 // the J2 trials put on the copies (drawn grey and opaque).
