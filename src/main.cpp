@@ -17,6 +17,7 @@
 #include "mem.h"
 #include "moves.h"
 #include "needs.h"
+#include "recorder.h"
 #include "settings.h"
 #include "track.h"
 #include "ue.h"
@@ -89,6 +90,7 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
     if (game::Players(g_rootStorage, g_off, players) && g_tracker.Sample(players, g_off)) {
         ghosts::OnFrame(players, g_off, g_tracker, g_gameCallsAllowed);
         moves::OnFrame(players, g_off);  // J3 study: with log_moves, the move record behind each move (MOVE_REC)
+        recorder::OnFrame(players);      // J3 study: with record, both player structs into a file
     }
 }
 
@@ -212,6 +214,7 @@ void WatchMatches() {
         }
         fighters::ScanComponents();
         materials::WatchOverlays();  // J2 study
+        recorder::Pump();            // J3 study: a recording started, written, stopped as Zanzo.ini says
         uintptr_t players[2] = {};
         bool now = game::Players(g_rootStorage, g_off, players);
         uint32_t frame = now ? RdOr<uint32_t>(players[0] + g_off.frame, 0) : 0;
@@ -251,6 +254,7 @@ DWORD WINAPI MainThread(LPVOID /*parameter*/) {
     }
     g_exeLoaded = true;
     LogGameAndLoaders();
+    recorder::Init(g_exe, g_off);
     g_knownBuild = *game::BuildName(g_exe) != 0;
     g_gameCallsAllowed = g_knownBuild;
     if (!g_knownBuild)

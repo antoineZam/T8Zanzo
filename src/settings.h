@@ -13,6 +13,7 @@ struct Settings {
     bool enabled = true;    // the whole mod
     bool log = true;        // Zanzo.log written (on while the mod is in development)
     bool logMoves = false;  // every move change of both sides in the log
+    bool record = false;    // both player structs at every frame into Zanzo-<date>-<time>.rec (J3 study)
     bool ghosts = true;     // an afterimage of the fighter on a sidestep tap, following its moves late
     int ghostFrames = 40;   // how long it stays, in frames
     int ghostDelay = 8;     // how many frames late it follows the fighter
