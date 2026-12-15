@@ -94,9 +94,10 @@ bool Write() {
 void Start() {
     SYSTEMTIME t;
     GetLocalTime(&t);
-    wchar_t stamp[32];
-    swprintf(stamp, 32, L"-%04u%02u%02u-%02u%02u%02u.rec", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-    const std::wstring name = ModStem() + stamp;
+    char stamp[32];  // ASCII: widened below (snprintf, as everywhere: swprintf differs between MSVC and MinGW)
+    snprintf(stamp, sizeof stamp, "-%04u%02u%02u-%02u%02u%02u.rec", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
+             t.wSecond);
+    const std::wstring name = ModStem() + std::wstring(stamp, stamp + strlen(stamp));
     FILE* f = _wfsopen((ModDir() + name).c_str(), L"wb", _SH_DENYWR);
     if (!f) {
         g_held = true;
