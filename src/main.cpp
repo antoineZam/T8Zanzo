@@ -89,10 +89,12 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
     if (!settings::Current().enabled) return;
     uintptr_t players[2];
     if (game::Players(g_rootStorage, g_off, players) && g_tracker.Sample(players, g_off)) {
+        // The evade rule's fields of each side with a new frame, read once for every reader below.
+        const state::Sides now = state::Read(players, g_tracker);
         ghosts::OnFrame(players, g_off, g_tracker, g_gameCallsAllowed);
         moves::OnFrame(players, g_off);  // J3 study: with log_moves, the move record behind each move (MOVE_REC)
         recorder::OnFrame(players);      // J3 study: with record, both player structs into a file
-        state::OnFrame(players, g_off);  // with log_state, the evade rule's fields of both sides (STATE)
+        state::OnFrame(now);             // with log_state, the evade rule's fields of both sides (STATE)
     }
 }
 

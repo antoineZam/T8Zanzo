@@ -1,8 +1,10 @@
 #pragma once
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 
-#include "game.h"
+#include "track.h"
 
 // What the player data says of a fighter at one frame, for the evade rule (src/evade.*): the fields TekkenBot reads
 // (TEKKEN 8 fork, offsets of October 2024) found again on this build in the first recording (2026-12-15, Practice,
@@ -29,24 +31,29 @@ constexpr uint32_t kCurrentMove = 0x3E0;   // the move record being played (TKMo
                                            // record of the attacker's moveset
 constexpr uint32_t kActiveWindow = 0x158;  // in a move record: first and last active frames (0, 0: no hitbox)
 
-// The raw values at one frame.
+// The raw values of the fighter whose player struct is at `player`, at one frame: the frame counter, move and move
+// frame as the tracker read them, the rest read here.
 struct Fighter {
-    uint32_t move = 0, moveFrame = 0;
+    uintptr_t player = 0;
+    uint32_t frame = 0, move = 0, moveFrame = 0;
     uint32_t attackType = 0, hitOutcome = 0, simpleState = 0, stun = 0, complexState = 0;
     uint32_t activeStart = 0, activeEnd = 0;
     bool operator==(const Fighter&) const = default;
 };
+// Both sides at one frame: a side with a new frame, or nothing.
+using Sides = std::array<std::optional<Fighter>, 2>;
 
-// The fighter whose player struct is at `player`; false if it cannot be read (the window is 0-0 if only the move
-// record cannot).
-bool Read(uintptr_t player, const game::Offsets& o, Fighter& out);
-// Whether two frames differ in more than the move frame (what a STATE line is written for).
+// Game thread, after the tracker saw a new frame: the sides it saw a new frame of, read once for every reader of the
+// frame (the echo's trigger, the STATE lines). Nothing for a side whose fields cannot be read; the window is 0-0 if
+// only the move record cannot.
+Sides Read(const uintptr_t players[2], const track::Tracker& tracker);
+// Whether two frames differ in more than the frame counter and the move frame (what a STATE line is written for).
 bool Changed(const Fighter& before, const Fighter& now);
 // "move 1552@1 active 10-10 | attack high | state 5 (linear) | outcome 0 (none) | simple 3 | stun 0": the raw values
 // with what the evade rule makes of them.
 std::string Describe(const Fighter& f);
 
-// Game thread, after the tracker saw a new frame: with log_state on, a STATE line per side when its values change.
-void OnFrame(const uintptr_t players[2], const game::Offsets& o);
+// Game thread, after Read: with log_state on, a STATE line per side when its values change.
+void OnFrame(const Sides& now);
 
 }  // namespace zanzo::state
