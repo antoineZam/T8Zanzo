@@ -15,6 +15,7 @@
 #include "log.h"
 #include "materials.h"
 #include "mem.h"
+#include "moves.h"
 #include "needs.h"
 #include "settings.h"
 #include "track.h"
@@ -85,8 +86,10 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
     fighters::OnActorEvent(self);
     if (!settings::Current().enabled) return;
     uintptr_t players[2];
-    if (game::Players(g_rootStorage, g_off, players) && g_tracker.Sample(players, g_off))
+    if (game::Players(g_rootStorage, g_off, players) && g_tracker.Sample(players, g_off)) {
         ghosts::OnFrame(players, g_off, g_tracker, g_gameCallsAllowed);
+        moves::OnFrame(players, g_off);  // J3 study: with log_moves, the move record behind each move (MOVE_REC)
+    }
 }
 
 // ---- watch thread ---------------------------------------------------------------------------------------------
