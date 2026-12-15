@@ -53,7 +53,7 @@ bool Has(const std::string& text, const std::string& part) { return text.find(pa
 
 }  // namespace
 
-int main() {
+int wmain() {
     const auto m = std::make_unique<FakeMoveset>();
     for (int shift : {0, 0x24, 0x90, -0x40, 0x3F8}) {
         const auto f = std::make_unique<FakeStruct>();
