@@ -26,10 +26,6 @@ struct History {
 // "df+2", "n", "b+0x40"... as probe.py shows inputs.
 std::string Show(uint32_t word);
 
-// J1's trigger: up or down alone (no forward or back) on the newest frame, after a frame with neither: the tap that
-// starts a sidestep. A jump or a crouch starts the same way; J1 does not tell them apart (the evade check is J3-J4).
-bool SidestepTap(const History& h);
-
 // Whether the player data read at the offsets of game::Offsets looks right (on a TEKKEN build this version was not
 // made on, the offsets may have moved): the frame counter goes up by one, a new move starts at move frame 1 or 2,
 // and the move frame goes up by one while the move lasts. Counted over the whole session.

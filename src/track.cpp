@@ -23,12 +23,6 @@ void History::DropNewest(int k) {
     n -= k;
 }
 
-bool SidestepTap(const History& h) {
-    if (h.n < 2) return false;
-    const uint32_t now = h.w[0] & DIRECTIONS, before = h.w[1] & DIRECTIONS;
-    return (now == UP || now == DOWN) && !(before & (UP | DOWN));
-}
-
 std::string Show(uint32_t word) {
     std::string out;
     uint32_t d = word & DIRECTIONS;
