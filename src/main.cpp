@@ -123,7 +123,7 @@ void SetupMatch() {
     fighters::RescanAll();  // the match's own components, not those seen at character select
     // Reflection first: reading a class's or a function's properties needs the FField layout. Whatever failed is
     // tried again at the next match.
-    static bool layoutOk = false, fightersOk = false, inventoried = false;
+    static bool layoutOk = false, fightersOk = false, posesOk = false, inventoried = false;
     std::string r;
     if (!layoutOk) {
         uintptr_t fn = ue::FindObjects({"/Script/Niagara.NiagaraFunctionLibrary:SpawnSystemAttached"})[0];
@@ -135,6 +135,10 @@ void SetupMatch() {
     if (!fightersOk) {
         fightersOk = fighters::Init(r);
         Log("FIGHTERS_INIT %s %s", fightersOk ? "ok:" : "FAILED (tried again at the next match):", r.c_str());
+    }
+    if (fightersOk && !posesOk) {  // J3 study: where the fighters are, for the recordings
+        posesOk = recorder::FindPoses(r);
+        Log("RECORD_POSES %s", r.c_str());
     }
     if (fightersOk && !g_ghostsOk) {
         g_ghostsOk = ghosts::Init(r);
