@@ -51,7 +51,7 @@ constexpr int kMaxHosts = 3;             // hosts spawned in one match before gi
 struct Fn {
     const char* path;
     uintptr_t func = 0;
-    ue::Parms proto{{}, 0};
+    ue::Parms proto;  // set by Init (a static initialised without allocating: it cannot throw)
     bool optional = false;
     const char* Name() const { return strrchr(path, ':') + 1; }
 };

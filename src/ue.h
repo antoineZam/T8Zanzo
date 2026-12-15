@@ -84,6 +84,7 @@ int ParamOffset(uintptr_t func, const char* name);  // -1 if the function has no
 // kept for the log. The buffer comes from operator new: 16-byte aligned, as FTransform wants.
 class Parms {
    public:
+    Parms() noexcept = default;                     // empty: a function's parameters come from For
     Parms(std::vector<Param> params, size_t size);  // for the tests and For
     static Parms For(uintptr_t func);               // needs FindFieldLayout first; func 0: an empty buffer, an error
 
