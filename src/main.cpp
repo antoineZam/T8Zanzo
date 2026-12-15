@@ -19,6 +19,7 @@
 #include "needs.h"
 #include "recorder.h"
 #include "settings.h"
+#include "state.h"
 #include "track.h"
 #include "ue.h"
 #include "version.h"
@@ -91,6 +92,7 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
         ghosts::OnFrame(players, g_off, g_tracker, g_gameCallsAllowed);
         moves::OnFrame(players, g_off);  // J3 study: with log_moves, the move record behind each move (MOVE_REC)
         recorder::OnFrame(players);      // J3 study: with record, both player structs into a file
+        state::OnFrame(players, g_off);  // with log_state, the evade rule's fields of both sides (STATE)
     }
 }
 

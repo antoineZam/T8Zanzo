@@ -14,3 +14,4 @@ evade_test: src/evade.cpp
 echo_test: src/echo.cpp
 moves_test: src/moves.cpp src/mem.cpp src/log.cpp src/settings.cpp
 recfile_test: src/recfile.cpp
+state_test: src/state.cpp src/evade.cpp src/mem.cpp src/log.cpp src/settings.cpp

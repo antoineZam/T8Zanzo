@@ -27,6 +27,10 @@ const std::vector<Key>& Keys() {
         {.name = "log_moves",
          .member = &Settings::logMoves,
          .help = "with log = 1: every move change of both sides too"},
+        {.name = "log_state",
+         .member = &Settings::logState,
+         .help = "with log = 1: what the player data says of both fighters each time it changes (STATE lines):\n"
+                 "the attack and its kind, a sidestep, a hit or a block, the move's active frames"},
         {.name = "record",
          .member = &Settings::record,
          .help = "1 = record both fighters' data at every frame into Zanzo-<date>-<time>.rec next to Zanzo.asi,\n"
