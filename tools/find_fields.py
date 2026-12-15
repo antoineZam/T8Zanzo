@@ -48,8 +48,7 @@ SIDE = struct.Struct("<QII12dI")  # player, readable, flags, root and body poses
 WHOLE = 1
 RUN = struct.Struct("<HH")  # first word, words
 
-# The input word (src/track.h): directions in the low nibble, buttons above. Button 4 is not measured yet: any bit of
-# BUTTONS counts as a press.
+# The input word (src/track.h): directions in the low nibble, buttons above (1 0x4000, 2 0x8000, 3 0x1000, 4 0x2000).
 UP, DOWN, DIRECTIONS = 0x1, 0x2, 0xF
 BUTTONS = 0xF000
 # TekkenBot's values (TEKKEN 8 fork), as src/evade.cpp reads them.
@@ -218,7 +217,7 @@ def notation(word: int) -> str:
     """Return an input word as track::Show writes it: "df+1", "n"."""
     d = word & DIRECTIONS
     out = "".join(c for bit, c in ((UP, "u"), (DOWN, "d"), (0x4, "b"), (0x8, "f")) if d & bit) or "n"
-    buttons = {0x4000: "1", 0x8000: "2", 0x1000: "3", 0x2000: "4?"}
+    buttons = {0x4000: "1", 0x8000: "2", 0x1000: "3", 0x2000: "4"}
     out += "".join(f"+{name}" for bit, name in buttons.items() if word & bit)
     rest = word & ~DIRECTIONS & ~0xF000
     return out + (f"+{rest:#x}" if rest else "")

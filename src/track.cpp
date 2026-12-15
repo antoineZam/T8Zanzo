@@ -41,6 +41,7 @@ std::string Show(uint32_t word) {
     if (rest & BUTTON_1) out += "+1", rest &= ~BUTTON_1;
     if (rest & BUTTON_2) out += "+2", rest &= ~BUTTON_2;
     if (rest & BUTTON_3) out += "+3", rest &= ~BUTTON_3;
+    if (rest & BUTTON_4) out += "+4", rest &= ~BUTTON_4;
     if (rest) {
         char b[16];
         snprintf(b, sizeof b, "+%#x", rest);

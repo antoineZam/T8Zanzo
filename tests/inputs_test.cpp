@@ -1,4 +1,4 @@
-// The input words as the MOVE lines show them: directions first (n when none), then the known buttons (+1, +2, +3),
+// The input words as the MOVE lines show them: directions first (n when none), then the buttons (+1, +2, +3, +4),
 // then any other bit in hex. And J1's trigger: up or down alone, after a frame with neither (a sidestep tap).
 #include <initializer_list>
 
@@ -15,7 +15,8 @@ int wmain() {
     Check(Show(track::BUTTON_1) == "n+1", "button 1 (0x4000): n+1");
     Check(Show(track::BACK | track::BUTTON_3) == "b+3", "b+3");
     Check(Show(track::BUTTON_1 | track::BUTTON_2) == "n+1+2", "buttons 1 and 2 together: n+1+2");
-    Check(Show(track::UP | 0x2000) == "u+0x2000", "a bit not named yet in hex: " + Show(track::UP | 0x2000));
+    Check(Show(track::DOWN | track::BUTTON_4) == "d+4", "button 4 (0x2000): d+4");
+    Check(Show(track::UP | 0x40) == "u+0x40", "a bit not named in hex: " + Show(track::UP | 0x40));
 
     // The sidestep tap (J1's trigger), on histories pushed oldest first.
     auto tap = [](std::initializer_list<uint32_t> oldestFirst) {
