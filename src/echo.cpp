@@ -74,8 +74,10 @@ Step Echo::Feed(const Sample& now, bool awaited) {
     }
     last_ = now;
     // Its time is up (counted from when it was first shown), or it is hidden and no evade can show it any more.
-    if ((revealedAt_ >= 0 && k_ - revealedAt_ >= rules_.life) || (!visible_ && !awaited)) {
+    const bool timeUp = revealedAt_ >= 0 && k_ - revealedAt_ >= rules_.life;
+    if (timeUp || (!visible_ && !awaited)) {
         out.over = true;
+        out.dropped = !timeUp;
         out.hide = Stop();
         return out;
     }

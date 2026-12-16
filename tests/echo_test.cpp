@@ -281,7 +281,7 @@ int Run() {
               "hidden, the ring goes on unseen; revealed at frame 12, it shows frame 4 at once");
         float whole = 0, half = 0;
         int overAt = -1;
-        bool late = true;
+        bool late = true, dropped = false;
         for (int k = 13; k < 80 && overAt < 0; ++k) {
             const echo::Step st = e.Feed(Sidestep(k), false);
             ring.Apply(st, k);
@@ -289,8 +289,9 @@ int Run() {
             if (k == 33) whole = e.Fade();
             if (k == 43) half = e.Fade();
             if (st.over) overAt = k;
+            dropped = dropped || st.dropped;
         }
-        Check(ring.ok && late && whole == 1.0F && half == 0.5F && overAt == 53 && ring.visible == -1,
+        Check(ring.ok && late && whole == 1.0F && half == 0.5F && overAt == 53 && !dropped && ring.visible == -1,
               "its life counts from the reveal: whole to frame 33, half at 43, over at 53 | " + e.Describe());
         Check(e.Describe().find(" frame(s), shown from 13: steps at 0,") != std::string::npos,
               "the log says when it was first shown: " + e.Describe());
@@ -329,7 +330,7 @@ int Run() {
         for (int k = 0; k < 10; ++k) ring.Apply(e.Feed(Sidestep(k), true), k);
         const echo::Step last = e.Feed(Sidestep(10), false);
         ring.Apply(last, 10);
-        Check(last.over && last.hide == -1 && last.write == -1 && ring.lastShown == -1 && !e.On() &&
+        Check(last.over && last.dropped && last.hide == -1 && last.write == -1 && ring.lastShown == -1 && !e.On() &&
                   e.Describe().find(", never shown: ") != std::string::npos,
               "hidden with nothing awaiting it: dropped at frame 10, never seen | " + e.Describe());
         e.Start(r);

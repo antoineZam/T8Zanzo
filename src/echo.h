@@ -67,10 +67,11 @@ enum class End : uint8_t { None, Stopped, NeverMoved };
 
 // What to do with the ring at one frame.
 struct Step {
-    int hide = -1;      // the copy to hide (shown until now), -1: none
-    int write = -1;     // the copy that takes the fighter as it is now, -1: none (frozen)
-    int show = -1;      // the copy to show, -1: no change (or the echo is hidden)
-    bool over = false;  // the echo is over (its time is up, or it was dropped hidden): `hide` was its last copy
+    int hide = -1;         // the copy to hide (shown until now), -1: none
+    int write = -1;        // the copy that takes the fighter as it is now, -1: none (frozen)
+    int show = -1;         // the copy to show, -1: no change (or the echo is hidden)
+    bool over = false;     // the echo is over (its time is up, or it was dropped hidden): `hide` was its last copy
+    bool dropped = false;  // over hidden, nothing awaiting it (no evade): never seen, or hidden again
 };
 
 class Echo {
