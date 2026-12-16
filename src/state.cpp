@@ -46,11 +46,13 @@ Sides Read(const uintptr_t players[2], const track::Tracker& tracker) {
     return out;
 }
 
-void Latest::Update(const uintptr_t players[2], const Sides& now) {
+void Latest::Update(const uintptr_t players[2], const Sides& now, uint64_t time) {
+    time_ = time;
     for (int s = 0; s < 2; ++s) {
         std::optional<Fighter>& kept = sides_[s];
         if (now[s]) {
             kept = now[s];
+            at_[s] = time;
             waiting_[s] = true;
         } else if (kept && kept->player != players[s]) {
             kept.reset();

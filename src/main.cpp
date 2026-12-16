@@ -125,7 +125,7 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
     }
     // The evade rule's fields of each side with a new frame, read once for every reader below.
     const state::Sides now = state::Read(players, g_tracker);
-    g_latest.Update(players, now);  // and each side's latest reading, for the readers comparing both sides
+    g_latest.Update(players, now, start);  // and each side's latest reading, for the readers comparing both sides
     state::OnFrame(now, g_latest);  // with log_state, the evade rule's fields of both sides (STATE)
     const uint64_t read = Now();
     // The evade rule on both sides, once a game frame (EVADE lines), then the afterimage: an echo is shown at the pass
@@ -302,7 +302,7 @@ void WatchMatches() {
                 g_tracker.LogStatsAndReset();
                 Log("STATS TIME %s", TimesTaken().c_str());
                 Log("GHOSTS %s", ghosts::MatchLeft().c_str());
-                for (const std::string& line : verdicts::MatchLeft())
+                for (const std::string& line : verdicts::MatchLeft(g_ticksPerSecond))
                     if (settings::Current().logEvade) Log("STATS EVADE %s", line.c_str());
                 break;
             case game::MatchClock::Event::None:

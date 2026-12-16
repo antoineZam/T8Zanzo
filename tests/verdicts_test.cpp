@@ -28,6 +28,7 @@ void Put(testing::FakePlayer& p, uint32_t offset, const T& v) {
 
 bool Has(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
 
+constexpr uint64_t kTicksPerSecond = 1'000'000;  // a tick a microsecond
 constexpr uint32_t kStanding = 32769, kJab = 1552, kStep = 2264, kAtRest = 0xC00000, kHigh = 0xA00005;
 
 // One side of the match, shown one game frame at a time: its frame counter, move, move frame and the fields the rule
@@ -65,10 +66,11 @@ struct Match {
     // What the passes told each side's afterimage of it as the defender: " pending@10' EVADE@11'(1552)" (10': P2's
     // pass of game frame 10; 11: P1's pass of game frame 11).
     std::string seen[2];
+    uint64_t time = 0;  // when each pass begins: 10 ticks apart
     Match() { tracker.SetLogMoves(false); }
     void Pass(const std::string& at) {
         if (!tracker.Sample(players, game::Offsets{})) return;
-        latest.Update(players, state::Read(players, tracker));
+        latest.Update(players, state::Read(players, tracker), time += 10);
         const verdicts::Defenders said = verdicts::OnFrame(latest, tracker);
         for (int s = 0; s < 2; ++s) {
             const verdicts::Defender& d = said[s];  // one optional checked once, as clang-tidy 18 wants
@@ -100,22 +102,29 @@ struct Match {
 int wmain() {
     Match m;
     for (uint32_t k = 1; k <= 21; ++k) m.Frame(k, 4, false);
-    std::array<std::string, 2> said = verdicts::MatchLeft();
+    std::array<std::string, 2> said = verdicts::MatchLeft(kTicksPerSecond);
     Check(Has(said[1], "P2 vs P1 judged=1 evaded=1 ") && Has(said[1], " just=1 withdrawn=0 frames=21"),
           "the dummy's jab sidestepped 6 frames before its first active frame: one just evade, 21 game frames judged "
           "once each though each came at two passes: " +
               said[1]);
     Check(Has(said[0], "P1 vs P2 judged=0 ") && Has(said[0], " frames=21"), "P1 attacked nothing: " + said[0]);
+    Check(Has(said[1], " | EVADEs 1.0 frame(s) after the first active frame (0.0 in the window), 1 at most | the "
+                       "defender read at an earlier pass for 1 of 1 verdicts: waited 1 x 10.0 us (max 10.0)"),
+          "how soon: the jab (active 10-10) evaded at the frame after its window, P1 (the defender) read at its own "
+          "pass, 10 us before P2's pass paired them: " +
+              said[1]);
+    Check(Has(said[0], " | no EVADE | the defender read at an earlier pass for 0 of 0 verdicts"),
+          "nothing given, nothing waited: " + said[0]);
     std::string seen = m.Seen(0);
     Check(seen == " pending@10' pending@11 EVADE@11'(1552)" && m.Seen(1).empty(),
           "for P1's afterimage: an EVADE may come from the pair of the first active frame (P2's pass) to the verdict, "
           "given at P2's pass of the next frame; nothing for P2:" +
               seen);
-    said = verdicts::MatchLeft();
+    said = verdicts::MatchLeft(kTicksPerSecond);
     Check(Has(said[1], "judged=0 ") && Has(said[1], " frames=0"), "counted from 0 again: " + said[1]);
 
     for (uint32_t k = 1; k <= 21; ++k) m.Frame(k, 99, true);
-    said = verdicts::MatchLeft();
+    said = verdicts::MatchLeft(kTicksPerSecond);
     Check(Has(said[1], "judged=1 evaded=0 ") && Has(said[1], " hit=1 "), "the jab hits P1 standing: a hit: " + said[1]);
     seen = m.Seen(0);
     Check(seen.empty(), "a hit on P1 standing: no EVADE, none to wait for:" + seen);
@@ -125,7 +134,7 @@ int wmain() {
     m.p1.Back(3);
     m.p2.Back(3);
     for (uint32_t k = 11; k <= 21; ++k) m.Frame(k, 4, false);
-    said = verdicts::MatchLeft();
+    said = verdicts::MatchLeft(kTicksPerSecond);
     Check(Has(said[1], "judged=1 evaded=1 ") && Has(said[1], " withdrawn=1 frames=24"),
           "a rollback past the verdict (given at frame 11) withdraws it, the replay gives it again: one evade: " +
               said[1]);
@@ -142,7 +151,7 @@ int wmain() {
     m.Pass("11");
     other.Show(kStanding, 1, kAtRest, 0, 0, 40, 600, 180);
     m.Pass("1'");
-    said = verdicts::MatchLeft();
+    said = verdicts::MatchLeft(kTicksPerSecond);
     Check(Has(said[1], "judged=0 "), "a new player struct: the move of the fighter gone is not judged: " + said[1]);
     seen = m.Seen(0);
     Check(seen == " pending@10' pending@11", "nor waited for once that fighter is gone:" + seen);
