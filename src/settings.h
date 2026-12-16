@@ -25,8 +25,8 @@ struct Settings {
     float evadeStartAngle = evade::Rules{}.startAngle;
     float evadeAngle = evade::Rules{}.evadeAngle;
     int evadeJustWindow = static_cast<int>(evade::Rules{}.justWindow);
-    bool ghosts = true;     // an afterimage of each fighter when it steps aside, following its moves late
-    int ghostFrames = 40;   // how long it stays, in frames
+    bool ghosts = true;     // an afterimage of a fighter that evades by stepping aside, following its moves late
+    int ghostFrames = 40;   // how long it stays once shown, in frames
     int ghostDelay = 8;     // how many frames late it follows the fighter
     int ghostMaterial = 0;  // 0 = the ghost material, -1 = the fighter's own, N = the material numbered N in the log
     float ghostRed = 0.25F, ghostGreen = 0.6F, ghostBlue = 1.0F;  // the ghost's colour

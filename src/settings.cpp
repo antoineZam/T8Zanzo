@@ -37,7 +37,7 @@ const std::vector<Key>& Keys() {
          .member = &Settings::logEvade,
          .help = "with log = 1: the evade rule's verdict on each attack of both sides (EVADE or NO_EVADE lines, with\n"
                  "why, the distance, the angles and what the defender was doing), and their counts at the end of each\n"
-                 "match (STATS EVADE lines; test version: the afterimage does not wait for them yet)"},
+                 "match (STATS EVADE lines); when an afterimage is shown or hidden for them (GHOST_SHOW, GHOST_HIDE)"},
         {.name = "record",
          .member = &Settings::record,
          .help = "1 = record both fighters' data at every frame into Zanzo-<date>-<time>.rec next to Zanzo.asi,\n"
@@ -84,14 +84,16 @@ const std::vector<Key>& Keys() {
          .hi = 60},
         {.name = "ghosts",
          .member = &Settings::ghosts,
-         .help = "1 = an afterimage of each fighter when it steps aside (the game's sidestep or sidewalk state: the\n"
-                 "CPU's and the dummy's steps too, none on a jump or a crouch): it follows the fighter ghost_delay\n"
-                 "frames late while fading out, stops where the fighter stops, follows its next movements (test\n"
-                 "version: every step shows one; the evade rule's verdicts are only in the log, log_evade) / 0 = none",
+         .help =
+             "1 = an afterimage of a fighter that evades an attack by stepping aside (evade = 1; on every step\n"
+             "with evade = 0): the game's sidestep or sidewalk state, the CPU's and the dummy's steps too, none on\n"
+             "a jump or a crouch. It follows the fighter ghost_delay frames late while fading out, stops where the\n"
+             "fighter stops, follows its next movements / 0 = none",
          .section = "AFTERIMAGES"},
         {.name = "ghost_frames",
          .member = &Settings::ghostFrames,
-         .help = "how long the afterimage stays from the start of the step, in frames (60 = one second)",
+         .help = "how long the afterimage stays once shown, in frames (60 = one second): shown when the evade rule\n"
+                 "decides, 8 to 45 frames after the step began in Practice (on every step: from the step's start)",
          .lo = 1,
          .hi = 600},
         {.name = "ghost_delay",
