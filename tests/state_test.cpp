@@ -2,8 +2,9 @@
 // on top of what the tracker read of the same frame: the values read, the active window through the move record (0-0
 // without one), where the fighter stands and faces and what the rule makes of it, a side without a new frame or whose
 // struct cannot be read, each side's latest reading (kept while the side shows no new frame, forgotten when its struct
-// changes), a change that is only the frame or the place, which frame is a move's first active one, and
-// what a STATE line says of a jab, a sidestep, a hit, a throw tried, where both fighters are.
+// changes) and when both are of the same game frame, a change that is only the frame or the place, which frame is a
+// move's first active one, and what a STATE line says of a jab, a sidestep, a hit, a throw tried, where both fighters
+// are.
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -89,13 +90,14 @@ int wmain() {
     latest.Update(players, now);
     const std::optional<state::Fighter>& p1Latest = latest[0];  // Update changes both in place
     const std::optional<state::Fighter>& p2Latest = latest[1];
-    Check(p1Latest && p2Latest && p2Latest->move == 32769, "the latest reading: both sides, as read");
+    Check(p1Latest && p2Latest && p2Latest->move == 32769 && latest.Paired(),
+          "the latest reading: both sides, as read; a new frame of both at the same pass: paired");
 
     now = read();
     Check(now[0] && !now[1], "P2 shows the same frame again: nothing read of it");
     latest.Update(players, now);
-    Check(p1Latest && p1Latest->frame == 1202 && p2Latest && p2Latest->frame == 1201,
-          "P1's new frame replaces its reading; P2, without one, keeps its latest");
+    Check(p1Latest && p1Latest->frame == 1202 && p2Latest && p2Latest->frame == 1201 && !latest.Paired(),
+          "P1's new frame replaces its reading; P2, without one, keeps its latest; not paired");
     text = state::Where(0, Of(now, 0), latest[1]);
     Check(Has(text, "| P2 200 cm away, 0.0 deg off P1's facing"),
           "P1's line at a pass without P2's new frame still says where P2 is: " + text);
@@ -103,6 +105,16 @@ int wmain() {
     state::Latest other = latest;
     other.Update(moved, state::Sides{});
     Check(other[0] && !other[1], "a side whose player struct changed is forgotten, the other one kept");
+    other.Update(moved, state::Sides{});
+    Check(!other.Paired(), "and not paired while it is not read again");
+    m.p2.Set(1202, 32769, 0, 2);  // P2's new frame at the next pass, as at the start of most of P1's moves in game
+    m.Sample();
+    state::Latest paired = latest;
+    paired.Update(players, state::Read(players, m.tracker));
+    Check(paired.Paired() && paired[0] && paired[0]->frame == 1202 && paired[1] && paired[1]->frame == 1202,
+          "P2's new frame a pass after P1's: paired then, both readings of the same game frame");
+    paired.Update(players, state::Sides{});
+    Check(!paired.Paired(), "once a game frame: not again at the pass after");
     state::Fighter later = Of(now, 0);
     Check(!state::Changed(f, later), "a later frame of the same values is not a change");
     later.moveFrame = 4;
