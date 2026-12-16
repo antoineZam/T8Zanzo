@@ -71,6 +71,21 @@ using Sides = std::array<std::optional<Fighter>, 2>;
 // frame (the echo's trigger, the STATE lines). Nothing for a side whose fields cannot be read; the window is 0-0 if
 // only the move record cannot.
 Sides Read(const uintptr_t players[2], const track::Tracker& tracker);
+
+// Each side's latest reading, however many passes of the hook ago: what a reader that compares both sides takes for the
+// side without a new frame at this pass. The tracker sees each side's new frame at its own pass (seen in game on
+// 2026-12-16: the dummy had no new frame at the pass where 94 of P1's 97 moves started), so comparing only the sides
+// read at the same pass left the other side out. A side whose player struct changed (a new match, round or fighter) is
+// forgotten until it is read again: never compared with a fighter that is not there any more.
+class Latest {
+   public:
+    // Game thread, after Read at each pass: the sides read now replace theirs.
+    void Update(const uintptr_t players[2], const Sides& now);
+    const std::optional<Fighter>& operator[](int side) const { return sides_[side]; }
+
+   private:
+    Sides sides_;
+};
 // Whether two frames differ in more than the frame counter, the move frame and the place (what a STATE line is
 // written for).
 bool Changed(const Fighter& before, const Fighter& now);
@@ -85,11 +100,11 @@ bool FirstActive(const Fighter& before, const Fighter& now);
 // with what the evade rule makes of them.
 std::string Describe(const Fighter& f);
 // "at -158.8 610.4 cm facing 24.3 deg | P2 116 cm away, 16.9 deg off P1's facing (P1 7.4 off P2's)": where side `s`
-// stands and faces in Unreal's world and, with the other side at the same frame, what C5 and C6 measure between them.
+// stands and faces in Unreal's world and, with the other side's latest reading, what C5 and C6 measure between them.
 std::string Where(int s, const Fighter& f, const std::optional<Fighter>& other);
 
-// Game thread, after Read: with log_state on, a STATE line per side when its values change and at the first active
-// frame of its move.
-void OnFrame(const Sides& now);
+// Game thread, after Read and Latest::Update: with log_state on, a STATE line per side with a new frame when its values
+// change and at the first active frame of its move, the other side as `latest` has it.
+void OnFrame(const Sides& now, const Latest& latest);
 
 }  // namespace zanzo::state

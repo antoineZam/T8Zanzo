@@ -1,7 +1,8 @@
 // Checks the reading of the evade rule's fields (src/state.*) on fake player structs at the offsets measured in game,
 // on top of what the tracker read of the same frame: the values read, the active window through the move record (0-0
 // without one), where the fighter stands and faces and what the rule makes of it, a side without a new frame or whose
-// struct cannot be read, a change that is only the frame or the place, which frame is a move's first active one, and
+// struct cannot be read, each side's latest reading (kept while the side shows no new frame, forgotten when its struct
+// changes), a change that is only the frame or the place, which frame is a move's first active one, and
 // what a STATE line says of a jab, a sidestep, a hit, a throw tried, where both fighters are.
 #include <array>
 #include <cmath>
@@ -84,8 +85,24 @@ int wmain() {
     Check(state::Where(1, Of(now, 1), std::nullopt).find("at 100.2 600.0 cm facing") == 0,
           "without the other side at the same frame, only where it is: " + state::Where(1, Of(now, 1), std::nullopt));
 
+    state::Latest latest;
+    latest.Update(players, now);
+    const std::optional<state::Fighter>& p1Latest = latest[0];  // Update changes both in place
+    const std::optional<state::Fighter>& p2Latest = latest[1];
+    Check(p1Latest && p2Latest && p2Latest->move == 32769, "the latest reading: both sides, as read");
+
     now = read();
     Check(now[0] && !now[1], "P2 shows the same frame again: nothing read of it");
+    latest.Update(players, now);
+    Check(p1Latest && p1Latest->frame == 1202 && p2Latest && p2Latest->frame == 1201,
+          "P1's new frame replaces its reading; P2, without one, keeps its latest");
+    text = state::Where(0, Of(now, 0), latest[1]);
+    Check(Has(text, "| P2 200 cm away, 0.0 deg off P1's facing"),
+          "P1's line at a pass without P2's new frame still says where P2 is: " + text);
+    const uintptr_t moved[2] = {players[0], players[1] + 8};
+    state::Latest other = latest;
+    other.Update(moved, state::Sides{});
+    Check(other[0] && !other[1], "a side whose player struct changed is forgotten, the other one kept");
     state::Fighter later = Of(now, 0);
     Check(!state::Changed(f, later), "a later frame of the same values is not a change");
     later.moveFrame = 4;

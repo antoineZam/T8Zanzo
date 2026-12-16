@@ -83,6 +83,7 @@ void FindOtherMods() {
 
 // ---- game thread ----------------------------------------------------------------------------------------------
 track::Tracker g_tracker("MOVE");
+state::Latest g_latest;
 
 void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/) {
     fighters::OnActorEvent(self);
@@ -91,10 +92,11 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
     if (game::Players(g_rootStorage, g_off, players) && g_tracker.Sample(players, g_off)) {
         // The evade rule's fields of each side with a new frame, read once for every reader below.
         const state::Sides now = state::Read(players, g_tracker);
+        g_latest.Update(players, now);  // and each side's latest reading, for the readers comparing both sides
         ghosts::OnFrame(now, g_gameCallsAllowed);
         moves::OnFrame(players, g_tracker);  // J3 study: with log_moves, the move record behind each move (MOVE_REC)
         recorder::OnFrame(players);          // J3 study: with record, both player structs into a file
-        state::OnFrame(now);                 // with log_state, the evade rule's fields of both sides (STATE)
+        state::OnFrame(now, g_latest);       // with log_state, the evade rule's fields of both sides (STATE)
     }
 }
 

@@ -92,6 +92,16 @@ Sides Read(const uintptr_t players[2], const track::Tracker& tracker) {
     return out;
 }
 
+void Latest::Update(const uintptr_t players[2], const Sides& now) {
+    for (int s = 0; s < 2; ++s) {
+        std::optional<Fighter>& kept = sides_[s];
+        if (now[s])
+            kept = now[s];
+        else if (kept && kept->player != players[s])
+            kept.reset();
+    }
+}
+
 bool Changed(const Fighter& before, const Fighter& now) {
     Fighter a = before, b = now;
     a.frame = b.frame = a.moveFrame = b.moveFrame = 0;
@@ -144,7 +154,7 @@ std::string Where(int s, const Fighter& f, const std::optional<Fighter>& other) 
     return out;
 }
 
-void OnFrame(const Sides& now) {
+void OnFrame(const Sides& now, const Latest& latest) {
     if (!settings::Current().logState) return;
     for (int s = 0; s < 2; ++s) {
         const std::optional<Fighter>& f = now[s];
@@ -154,7 +164,7 @@ void OnFrame(const Sides& now) {
         if (!active && !Changed(g_last[s], *f)) continue;  // a new player struct is a change
         g_last[s] = *f;
         Log("STATE P%d frame %u%s: %s | %s", s + 1, f->frame, active ? " (first active frame)" : "",
-            Describe(*f).c_str(), Where(s, *f, now[1 - s]).c_str());
+            Describe(*f).c_str(), Where(s, *f, latest[1 - s]).c_str());
     }
 }
 
