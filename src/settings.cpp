@@ -38,13 +38,14 @@ const std::vector<Key>& Keys() {
                  "tools/find_fields.py reads it); each switch to 1 starts a new file / 0 = no recording"},
         {.name = "ghosts",
          .member = &Settings::ghosts,
-         .help = "1 = an afterimage of the fighter on a sidestep tap: it follows the fighter ghost_delay frames\n"
-                 "late while fading out, stops where the fighter stops, follows its next movements (test version:\n"
-                 "no evade check yet, a jump or a crouch shows one too) / 0 = none",
+         .help = "1 = an afterimage of each fighter when it steps aside (the game's sidestep or sidewalk state: the\n"
+                 "CPU's and the dummy's steps too, none on a jump or a crouch): it follows the fighter ghost_delay\n"
+                 "frames late while fading out, stops where the fighter stops, follows its next movements (test\n"
+                 "version: every step shows one, no evade check yet) / 0 = none",
          .section = "AFTERIMAGES"},
         {.name = "ghost_frames",
          .member = &Settings::ghostFrames,
-         .help = "how long the afterimage stays from the tap, in frames (60 = one second)",
+         .help = "how long the afterimage stays from the start of the step, in frames (60 = one second)",
          .lo = 1,
          .hi = 600},
         {.name = "ghost_delay",

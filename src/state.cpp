@@ -64,31 +64,33 @@ const char* ContactName(evade::Contact c) {
     return "?";
 }
 
-// Game thread only: each side's struct and values last written in a STATE line.
-uintptr_t g_player[2] = {};
+// Game thread only: each side's values last written in a STATE line.
 Fighter g_last[2];
 
 }  // namespace
 
-bool Read(uintptr_t player, const game::Offsets& o, Fighter& out) {
-    Fighter f;
-    if (!Rd(player + o.move, f.move) || !Rd(player + o.moveFrame, f.moveFrame) ||
-        !Rd(player + kAttackType, f.attackType) || !Rd(player + kHitOutcome, f.hitOutcome) ||
-        !Rd(player + kSimpleState, f.simpleState) || !Rd(player + kStun, f.stun) ||
-        !Rd(player + kComplexState, f.complexState))
-        return false;
-    uint32_t window[2] = {};
-    if (SafeCopy(window, RdOr<uintptr_t>(player + kCurrentMove, 0) + kActiveWindow, sizeof window)) {
-        f.activeStart = window[0];
-        f.activeEnd = window[1];
+Sides Read(const uintptr_t players[2], const track::Tracker& tracker) {
+    Sides out;
+    for (int s = 0; s < 2; ++s) {
+        if (!tracker.Fresh(s)) continue;
+        const uintptr_t p = players[s];
+        Fighter f{.player = p, .frame = tracker.Frame(s), .move = tracker.Move(s), .moveFrame = tracker.MoveFrame(s)};
+        if (!Rd(p + kAttackType, f.attackType) || !Rd(p + kHitOutcome, f.hitOutcome) ||
+            !Rd(p + kSimpleState, f.simpleState) || !Rd(p + kStun, f.stun) || !Rd(p + kComplexState, f.complexState))
+            continue;
+        uint32_t window[2] = {};
+        if (SafeCopy(window, RdOr<uintptr_t>(p + kCurrentMove, 0) + kActiveWindow, sizeof window)) {
+            f.activeStart = window[0];
+            f.activeEnd = window[1];
+        }
+        out[s] = f;
     }
-    out = f;
-    return true;
+    return out;
 }
 
 bool Changed(const Fighter& before, const Fighter& now) {
     Fighter a = before, b = now;
-    a.moveFrame = b.moveFrame = 0;
+    a.frame = b.frame = a.moveFrame = b.moveFrame = 0;
     return !(a == b);
 }
 
@@ -102,14 +104,13 @@ std::string Describe(const Fighter& f) {
     return b;
 }
 
-void OnFrame(const uintptr_t players[2], const game::Offsets& o) {
+void OnFrame(const Sides& now) {
     if (!settings::Current().logState) return;
     for (int s = 0; s < 2; ++s) {
-        Fighter f;
-        if (!Read(players[s], o, f) || (players[s] == g_player[s] && !Changed(g_last[s], f))) continue;
-        g_player[s] = players[s];
-        g_last[s] = f;
-        Log("STATE P%d frame %u: %s", s + 1, RdOr<uint32_t>(players[s] + o.frame, 0), Describe(f).c_str());
+        const std::optional<Fighter>& f = now[s];
+        if (!f || !Changed(g_last[s], *f)) continue;  // a new player struct is a change
+        g_last[s] = *f;
+        Log("STATE P%d frame %u: %s", s + 1, f->frame, Describe(*f).c_str());
     }
 }
 

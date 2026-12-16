@@ -79,6 +79,20 @@ Contact ContactOf(uint32_t hitOutcome) {
     return Contact::Hit;  // hits, counter hits, juggles, screws, grounded hits, and any value not known
 }
 
+bool StepWatch::Feed(Step step, uint64_t frame) {
+    if (step == Step::None) {
+        since_.reset();
+        return false;
+    }
+    if (since_) return false;  // the step goes on
+    since_ = frame;
+    return true;
+}
+
+void StepWatch::Rewind(uint64_t frame) {
+    if (since_ && *since_ > frame) since_.reset();
+}
+
 const char* Name(Reason r) {
     switch (r) {
         case Reason::Evaded:
@@ -137,7 +151,8 @@ void Judge::Activate(const Fighter& a, const Fighter& d) {
     // Where the hitboxes go: where A faces now (a tracking move may have turned it), or else the axis of the start.
     const Vec axis = a.facingKnown ? Facing(a.yaw) : Between(at_.startA, at_.startD);
     at_.v.angleAtActive = Angle(axis, toD);
-    at_.v.stepLead = d.step != Step::None && stepSince_ ? static_cast<int>(frames_ - *stepSince_) : -1;
+    const std::optional<uint64_t> since = step_.Since();  // D's step at this frame, fed just before
+    at_.v.stepLead = since ? static_cast<int>(frames_ - *since) : -1;
 }
 
 std::optional<Verdict> Judge::Close() {
@@ -169,10 +184,7 @@ std::optional<Verdict> Judge::Close() {
 
 std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
     ++frames_;
-    if (d.step == Step::None)
-        stepSince_.reset();
-    else if (!stepSince_)
-        stepSince_ = frames_;
+    step_.Feed(d.step, frames_);
 
     std::optional<Verdict> out;
     if (at_.on && (a.move != at_.move || a.moveFrame < at_.lastFrame)) {  // A's move changed, or started again
@@ -197,7 +209,7 @@ std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
 bool Judge::Rewind(uint32_t frames) {
     const uint64_t to = frames_ > frames ? frames_ - frames : 0;  // the last frame kept
     frames_ = to;
-    if (stepSince_ && *stepSince_ > to) stepSince_.reset();
+    step_.Rewind(to);
     if (!at_.on) return false;
     if (at_.openedAt > to) {  // the move started in the frames undone
         const bool withdrawn = at_.decided;

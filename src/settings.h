@@ -15,7 +15,7 @@ struct Settings {
     bool logMoves = false;  // every move change of both sides in the log
     bool logState = false;  // the evade rule's fields of both sides in the log, at each change (STATE)
     bool record = false;    // both player structs at every frame into Zanzo-<date>-<time>.rec (J3 study)
-    bool ghosts = true;     // an afterimage of the fighter on a sidestep tap, following its moves late
+    bool ghosts = true;     // an afterimage of each fighter when it steps aside, following its moves late
     int ghostFrames = 40;   // how long it stays, in frames
     int ghostDelay = 8;     // how many frames late it follows the fighter
     int ghostMaterial = 0;  // 0 = the ghost material, -1 = the fighter's own, N = the material numbered N in the log

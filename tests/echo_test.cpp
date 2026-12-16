@@ -1,7 +1,7 @@
 // Checks the delayed echo on made-up sidesteps and on steps measured in game: the ring (the copy shown holds the
 // fighter of `delay` frames ago, the copy written is never the one shown), a step followed late then frozen on the last
 // pose it replayed, never on the fighter standing still, whatever the delay; another movement after it, followed from
-// where it stopped without a jump; a tap during the echo; a crouch (no step), a slow step, two still frames inside a
+// where it stopped without a jump; a step during the echo; a crouch (no step), a slow step, two still frames inside a
 // step, a restart, an echo shorter than its delay, the fade (whole for half its life, then down to 0), and what the
 // log says. No Windows: runs on Linux too.
 #include <functional>
@@ -26,7 +26,7 @@ Sample Sidestep(int k) {
     return s;
 }
 
-// A trajectory from how far the body moved at each frame after the tap's (as GHOST_ECHO's "per frame" says), still
+// A trajectory from how far the body moved at each frame after the first (as GHOST_ECHO's "per frame" says), still
 // after the last. `moved` must outlive it.
 std::function<Sample(int)> Measured(const std::vector<double>& moved) {
     return [&moved](int k) {
@@ -80,7 +80,7 @@ Ring Play(Echo& e, const echo::Rules& rules, const std::function<Sample(int)>& a
 
 int Run() {
     {
-        // The ring's arithmetic, for every delay: the copy shown holds the frame `delay` ago (the tap's before that),
+        // The ring's arithmetic, for every delay: the copy shown holds the frame `delay` ago (the first before that),
         // the copy written is never the one shown, and the copy that stops being shown is the one written then.
         bool ok = true;
         for (int d = 1; d <= echo::kMaxDelay; ++d) {
@@ -108,7 +108,7 @@ int Run() {
             if (k < 23) late = late && g.visible == (k < 8 ? 0 : k - 8);
             if (st.over) overAt = k;
         });
-        Check(ring.ok && late, "it shows the fighter of 8 frames ago (of the tap before), one copy at a time");
+        Check(ring.ok && late, "it shows the fighter of 8 frames ago (of the first frame before), one copy at a time");
         Check(e.Ended() == echo::End::Stopped && e.FrozenOn() == 14 && ring.lastShown == 14,
               "the step stops at frame 20, seen still at 23: it froze on frame 14 | " + e.Describe());
         Check(overAt == 40 && ring.visible == -1 && !e.On(), "its time is up at frame 40: hidden");
@@ -152,9 +152,9 @@ int Run() {
         Check(!e.Frozen(), "two still frames inside the step: it goes on following | " + e.Describe());
     }
     {
-        // Two of Reina's steps measured in game (2026-12-15, cm a frame from the tap, GHOST_ECHO lines). A down step:
-        // frozen as in game. A tap at the end of another move: that move's last frame, a pause, then the step; it
-        // froze at frame 4 on the tap's copy, it now waits for the step.
+        // Two of Reina's steps measured in game (2026-12-15, cm a frame from the up or down tap that started the echo
+        // then, GHOST_ECHO lines). A down step: frozen as in game. A tap at the end of another move: that move's last
+        // frame, a pause, then the step; it froze at frame 4 on its first copy, it now waits for the step.
         const std::vector<double> down = {0.0, 2.0, 2.6, 4.6, 6.5, 7.7, 9.0, 8.9, 10.4, 9.4, 8.5, 7.3, 6.1, 4.6,
                                           3.6, 2.9, 2.4, 2.0, 1.8, 1.6, 1.5, 1.6, 1.6,  1.7, 1.7, 1.7, 1.6, 1.4};
         const std::vector<double> late = {5.1, 0.7, 0.2, 0.7, 1.7, 5.0, 6.8, 7.9, 9.0, 8.9, 10.4,
@@ -198,15 +198,15 @@ int Run() {
               "the log says each freeze and each new movement");
     }
     {
-        // A tap during the echo: it goes on (no new echo), noted for the log.
+        // A step during the echo: it goes on (no new echo), noted for the log.
         Echo e;
         echo::Rules r;
         e.Start(r);
         for (int k = 0; k < 14; ++k) e.Feed(Sidestep(k));
-        e.Tapped();
+        e.Stepped();
         const echo::Step next = e.Feed(Sidestep(14));
-        Check(next.write == echo::Written(14, 8) && e.Describe().find("taps at 0 14,") != std::string::npos,
-              "a tap at frame 14: the echo goes on | " + e.Describe());
+        Check(next.write == echo::Written(14, 8) && e.Describe().find("steps at 0 14,") != std::string::npos,
+              "a step at frame 14: the echo goes on | " + e.Describe());
     }
     {
         // A new echo (once the last one is over): the copy shown goes, the new echo starts from the fighter as it is.
@@ -222,7 +222,7 @@ int Run() {
               "stopped: its copy hidden, nothing more");
     }
     {
-        // Shorter than its delay: the tap's copy until the end.
+        // Shorter than its delay: its first copy until the end.
         Echo e;
         echo::Rules r;
         r.delay = 8;
@@ -231,7 +231,7 @@ int Run() {
         const Ring ring = Play(e, r, Sidestep, 6, [&](int k, const Ring& g, const echo::Step&) {
             if (k < 5) same = same && g.visible == 0;
         });
-        Check(same && ring.visible == -1 && !e.On(), "a life of 5, a delay of 8: the tap's copy, then hidden");
+        Check(same && ring.visible == -1 && !e.On(), "a life of 5, a delay of 8: the first copy, then hidden");
         r.delay = 0;
         e.Start(r);
         Check(e.RulesInForce().delay == 1, "a delay under 1 frame: 1");
@@ -259,7 +259,7 @@ int Run() {
               "the fade: whole for the first half (frames 0 to 20 of 40), then down to 0.5 at 30, 0.05 at 39");
         const std::string said = e.Describe();
         Check(
-            said.find("taps at 0, tap in move 32769, moves 99@1 2258@3 32769@30") != std::string::npos &&
+            said.find("steps at 0, first move 32769, moves 99@1 2258@3 32769@30") != std::string::npos &&
                 said.find("moving from 3 (108.0 in all); frozen at 23 on frame 14 (stopped) |") != std::string::npos &&
                 said.find("per frame: 0.0 0.0 6.0 6.0") != std::string::npos,
             "the log says the moves, the movement and the freeze: " + said);

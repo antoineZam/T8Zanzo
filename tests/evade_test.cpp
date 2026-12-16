@@ -1,9 +1,10 @@
 // Checks the evade rule on made-up frame sequences, one per case of the design: an evade (just or not), a hit, a
 // block, no step, too far, not in line, still in line, a homing move, a throw, a move cut before its first active
 // frame, a chain, frames skipped, a tracking move with the facing known, moves that are not attacks, rollbacks (a
-// replay gives the same verdict; a verdict given in the frames undone is withdrawn), and the player data's values.
-// No Windows: runs on Linux too.
+// replay gives the same verdict; a verdict given in the frames undone is withdrawn), the player data's values, and when
+// a step begins on the states seen in game. No Windows: runs on Linux too.
 #include <cmath>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -281,6 +282,31 @@ int Run() {
         Check(evade::ContactOf(0) == Contact::None && evade::ContactOf(2) == Contact::Blocked &&
                   evade::ContactOf(12) == Contact::Hit && evade::ContactOf(77) == Contact::Hit,
               "hit outcome: none, blocked, hit; an unknown value counts as a contact");
+    }
+    {
+        // When a step begins, on the complex states seen in game (2026-12-15): a step up (16 first, then 15), a step
+        // down cut by a jab then a sidewalk, steps and sidewalks one after the other, a crouch (0, 16, 12, 3) and a
+        // jump (16), a block (11). Only a frame of 15 or 28 after a frame of neither starts one.
+        const uint32_t states[] = {0, 16, 16, 16, 15, 15, 15, 16, 0,  15, 5,  10, 28, 28, 15, 28,
+                                   0, 16, 12, 3,  0,  16, 16, 0,  11, 0,  28, 15, 28, 15, 16, 0};
+        evade::StepWatch w;
+        std::string starts;
+        for (uint64_t f = 0; f < std::size(states); ++f)
+            if (w.Feed(evade::StepOf(states[f]), f)) starts += " " + std::to_string(f);
+        Check(starts == " 4 9 12 26", "steps start at 4 (after 16), 9, 12 (after a jab), 26, nowhere else:" + starts);
+        Check(!w.Since(), "no step at the end: none going on");
+        evade::StepWatch r;
+        for (uint64_t f = 0; f <= 12; ++f) r.Feed(f >= 4 ? Step::Sidestep : Step::None, f);
+        r.Rewind(6);
+        Check(r.Since() == 4u, "a rollback to frame 6 keeps a step begun at 4");
+        r.Rewind(3);
+        Check(!r.Since() && r.Feed(Step::Sidestep, 4) && r.Since() == 4u,
+              "a rollback to frame 3 forgets it: the replay starts it again");
+        evade::StepWatch e;  // fed as the echo feeds it: a frame counter that goes back as it comes, no Rewind
+        for (uint64_t f = 0; f <= 12; ++f) e.Feed(f >= 4 ? Step::Sidestep : Step::None, f);
+        Check(!e.Feed(Step::Sidestep, 4) && !e.Feed(Step::Sidestep, 5) && e.Since() == 4u,
+              "frames 4 and 5 played again with no Rewind: the step going on does not start again");
+        Check(!e.Feed(Step::Sidestep, 1), "the counter starting again at 1 during the step: it does not start again");
     }
     return testing::Verdict();
 }

@@ -7,11 +7,13 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "echo.h"
+#include "evade.h"
 #include "fighters.h"
 #include "log.h"
 #include "materials.h"
@@ -46,7 +48,6 @@ constexpr int kRing = echo::Slots(echo::kMaxDelay);  // copies a side can have: 
 constexpr size_t kMaxParts = 8;                      // costume parts per copy (seen in game: 4 to 5 follow the body)
 constexpr size_t kMaxRigid = 4;          // rigid pieces per copy (seen in game: 2 to 3: glasses, accessories)
 constexpr int32_t kMaxCustomData = 256;  // floats of one component's custom data: more is not plausible
-constexpr uint32_t kTapGap = 10;         // frames between two echoes of one side
 constexpr int kMaxHosts = 3;             // hosts spawned in one match before giving up
 
 // A game function: found once by the watch thread with its empty parameters, which the game thread copies per call.
@@ -129,21 +130,21 @@ struct Copy {
 };
 struct Side {
     Copy ring[kRing];
-    int made = 0;         // copies of the ring made in this host
-    echo::Echo echo;      // the side's echo: one at a time, a tap starts it again
-    uint32_t echoes = 0;  // echoes started in this match (the one a copy was made ready for)
-    fighters::Look look;  // the fighter's meshes at the echo's tap
+    int made = 0;            // copies of the ring made in this host
+    echo::Echo echo;         // the side's echo: one at a time, a step starts it again
+    evade::StepWatch steps;  // when the side's step began: a new one starts the echo
+    uint32_t echoes = 0;     // echoes started in this match (the one a copy was made ready for)
+    fighters::Look look;     // the fighter's meshes at the echo's start
     // The side's ghost material (a MID on the chosen parent), shared by its copies: their fade is one parameter a
     // frame. A new look (an ini save, a match start) gets a new MID, so a parameter left out of the ini since is not
     // kept at the value it was given.
     uintptr_t mid = 0, midParent = 0;
     const GhostLook* midLook = nullptr;
     bool ghost = false;  // this echo wears it (and fades); otherwise the fighter's own materials
-    float opacity = 0;   // at the tap
-    uint32_t lastFrame = 0, frames = 0, nextTap = 0;
-    // Game calls of the echo, for the log: at the tap, at most in a frame while its copies get ready (their first
+    float opacity = 0;   // at the echo's start
+    // Game calls of the echo, for the log: at its start, at most in a frame while its copies get ready (their first
     // write: meshes, materials), at most in a frame after.
-    uint64_t tapCalls = 0, readyCalls = 0, maxCalls = 0;
+    uint64_t startCalls = 0, readyCalls = 0, maxCalls = 0;
     bool materialsLogged = false;  // GHOST_MATERIALS written for this side in this match
     std::string lookLogged;        // the ghost_material and ghost_base last said in the log (GHOST_LOOK)
 };
@@ -503,7 +504,7 @@ bool Paint(uintptr_t mid, const GhostLook& look, float opacity) {
     return true;
 }
 
-// A copy made ready for the side's echo, at its first write in it: the fighter's meshes as they were at the tap, and
+// A copy made ready for the side's echo, at its first write in it: the fighter's meshes as they were at its start, and
 // the side's ghost material on every slot (or the fighter's own materials, as they are now).
 bool Prepare(Side& side, int s, Copy& c) {
     const fighters::Look& look = side.look;
@@ -577,7 +578,7 @@ void LogEcho(const Side& side, int s, const char* why) {
             " copies of a body, " + std::to_string(parts) + " part(s), " + std::to_string(rigid) + " rigid piece(s)" +
             (side.look.parts.size() > kMaxParts || side.look.rigid.size() > kMaxRigid ? " (more than the slots)" : "") +
             (side.ghost ? ", ghost material" : ", the fighter's materials") + " | game calls: " +
-            std::to_string(side.tapCalls) + " at the tap, at most " + std::to_string(side.readyCalls) +
+            std::to_string(side.startCalls) + " at the start, at most " + std::to_string(side.readyCalls) +
             " in a frame while the copies get ready, at most " + std::to_string(side.maxCalls) + " in a frame after");
 }
 
@@ -589,7 +590,7 @@ bool EndEcho(Side& side, int s, const char* why) {
     return shown < 0 || SetVisible(side.ring[shown].body, false);
 }
 
-// A sidestep tap with no echo on the side: one starts from its fighter as it is now (if its meshes are known yet).
+// A step begins on a side with no echo: one starts from its fighter as it is now (if its meshes are known yet).
 bool StartEcho(int s) {
     Side& side = g.sides[s];
     fighters::Look look;
@@ -616,7 +617,7 @@ bool StartEcho(int s) {
     }
     side.look = std::move(look);
     ++side.echoes;
-    side.tapCalls = side.readyCalls = side.maxCalls = 0;
+    side.startCalls = side.readyCalls = side.maxCalls = 0;
     side.echo.Start(rules);
     ++g_echoes;
     return true;
@@ -625,17 +626,15 @@ bool StartEcho(int s) {
 // A frame of the side's echo: the copy shown before hidden, the fighter as it is now copied into it (pose, place,
 // rigid pieces), the copy of `delay` frames ago shown; nothing while it is frozen (the fighter stands still). Then the
 // fade.
-bool EchoFrame(int s, uintptr_t player, const game::Offsets& o, bool on) {
+bool EchoFrame(int s, uint32_t move, bool on) {
     Side& side = g.sides[s];
     const fighters::Look& look = side.look;
     if (!on) return EndEcho(side, s, "the copies are off");
     if (look.actor != fighters::Holding(s) || !ue::IsLiveObject(look.body)) return EndEcho(side, s, "the fighter left");
     Transform where{};
     if (!WorldOf(look.body, where)) return false;
-    const echo::Step step = side.echo.Feed({.x = where.translation[0],
-                                            .y = where.translation[1],
-                                            .z = where.translation[2],
-                                            .move = RdOr<uint32_t>(player + o.move, 0)});
+    const echo::Step step =
+        side.echo.Feed({.x = where.translation[0], .y = where.translation[1], .z = where.translation[2], .move = move});
     if (step.hide >= 0 && !SetVisible(side.ring[step.hide].body, false)) return false;
     if (step.over) {
         LogEcho(side, s, "its time is up");
@@ -654,7 +653,7 @@ bool EchoFrame(int s, uintptr_t player, const game::Offsets& o, bool on) {
         }
     }
     if (step.show >= 0 && !SetVisible(side.ring[step.show].body, true)) return false;
-    // The ghost fades: its opacity as painted at the tap for the first half of its life, then down to 0 when its time
+    // The ghost fades: its opacity as painted at the start for the first half of its life, then down to 0 when its time
     // is up.
     if (const float left = side.echo.Fade(); side.ghost && settings::Current().ghostFade && left < 1.0F)
         for (const ue::FName& n : side.midLook->opacities)  // the names its MID was painted with
@@ -768,13 +767,21 @@ std::string MatchLeft() {
     return b;
 }
 
-void OnFrame(const uintptr_t players[2], const game::Offsets& o, const track::Tracker& tracker, bool callsAllowed) {
+void OnFrame(const state::Sides& now, bool callsAllowed) {
     if (!g_ready.load(std::memory_order_acquire)) return;
     const uint32_t match = g_match.load();
     if (match != g.match) {  // a new match: the last host went with its level
         g = State{};
         g.match = match;
     }
+    // The steps that begin at this frame. Every frame of a side is watched, also while no echo can start (copies off,
+    // safe mode, ghosts = 0), so that a step already going on then is not taken for a new one. A frame counter that
+    // goes back (a rollback, or the counter starting again at 1, also seen in Practice) is watched as it comes: a step
+    // still going on then is not a new one either.
+    bool stepStarts[2] = {};
+    for (int s = 0; s < 2; ++s)
+        if (const std::optional<state::Fighter>& f = now[s])
+            stepStarts[s] = g.sides[s].steps.Feed(evade::StepOf(f->complexState), f->frame);
     if (!g_running.load() || g.off || !callsAllowed) return;
     const bool on = settings::Current().ghosts;
     if (!g.host || !ue::IsLiveObject(g.host)) {
@@ -783,26 +790,23 @@ void OnFrame(const uintptr_t players[2], const game::Offsets& o, const track::Tr
         if (!SpawnHost()) return;
     }
     for (int s = 0; s < 2; ++s) {
+        const std::optional<state::Fighter>& f = now[s];
+        if (!f) continue;  // no new frame of this side
         Side& side = g.sides[s];
-        const uint32_t frame = RdOr<uint32_t>(players[s] + o.frame, 0);
-        if (frame == side.lastFrame) continue;
-        side.lastFrame = frame;
-        ++side.frames;
         const uint64_t before = g_calls;
-        if (on && side.frames >= side.nextTap && track::SidestepTap(tracker.Inputs(s))) {
-            side.nextTap = side.frames + kTapGap;
+        if (on && stepStarts[s]) {
             if (side.echo.On())
-                side.echo.Tapped();  // the echo goes on and follows this step too, fading
+                side.echo.Stepped();  // the echo goes on and follows this step too, fading
             else if (!StartEcho(s))
                 return;
         }
         if (!side.echo.On()) continue;
-        if (!EchoFrame(s, players[s], o, on)) return;
+        if (!EchoFrame(s, f->move, on)) return;
         const uint64_t calls = g_calls - before;
         const int age = side.echo.Age();
         uint64_t& most = side.echo.Followed() <= side.echo.RulesInForce().delay ? side.readyCalls : side.maxCalls;
         if (age == 0)
-            side.tapCalls = calls;
+            side.startCalls = calls;
         else if (calls > most)
             most = calls;
     }

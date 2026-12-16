@@ -23,12 +23,6 @@ void History::DropNewest(int k) {
     n -= k;
 }
 
-bool SidestepTap(const History& h) {
-    if (h.n < 2) return false;
-    const uint32_t now = h.w[0] & DIRECTIONS, before = h.w[1] & DIRECTIONS;
-    return (now == UP || now == DOWN) && !(before & (UP | DOWN));
-}
-
 std::string Show(uint32_t word) {
     std::string out;
     uint32_t d = word & DIRECTIONS;
@@ -99,6 +93,7 @@ bool Tracker::Sample(const uintptr_t players[2], const game::Offsets& o) {
         for (Side& s : side_) ResetSide(s, 0, true);
     for (int side = 0; side < 2; ++side) {
         Side& s = side_[side];
+        s.fresh = false;
         uintptr_t p = players[side];
         if (p != s.player) ResetSide(s, p, false);
         uint32_t frame, move, input, moveFrame = 0;
@@ -149,7 +144,7 @@ bool Tracker::Sample(const uintptr_t players[2], const game::Offsets& o) {
         s.moveFrame = moveFrame;
         s.moveAt[frame % 32] = move;
         s.frameAt[frame % 32] = frame;
-        s.seen = true;
+        s.seen = s.fresh = true;
         any = true;
         if (changed) {
             ++s.moves;

@@ -11,7 +11,9 @@ misses for another reason (range, crouching, backdash), and nothing changes in t
 > effect materials are not built for animated meshes (drawn grey and opaque); a character material with a fade of its
 > own works (`ghost_base`, `ghost_opacity_params` try others live). Now: the afterimage is a delayed echo, it follows
 > the fighter `ghost_delay` frames late while fading out, waits on the last pose it replayed when the fighter stops,
-> and follows its next movements (another step, a dash) from there.
+> and follows its next movements (another step, a dash) from there. It starts when the game's player data says a
+> fighter starts a sidestep or a sidewalk: either fighter, the CPU too, and never on a jump or a crouch; there is no
+> evade check yet.
 
 Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
 (`dinput8.dll`). It does not need T8VFX or T8Mods, and works next to
@@ -25,7 +27,7 @@ Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/Thirtee
 | J1 | Spike: a frozen copy of the fighter on every sidestep (no detection) | works; colours and glasses missing |
 | J2 | Ghost material: translucent, tinted, fading | paused: a character material with its own fade works, not yet one every match loads; the delayed echo is written |
 | J3 | Measure the evade (positions, active frames, contact) and prove the rule outside the mod | in progress: both player structs recorded in Practice (`record`) and searched offline (`tools/find_fields.py`): the sidestep state, the attack type, the hit outcome and the move's active window are found; the mod reads them every frame (`log_state`) |
-| J4 | The real mod: evade detection, afterimages, sound, settings | — |
+| J4 | The real mod: evade detection, afterimages, sound, settings | started: the afterimage comes with every real sidestep (the sidestep state, both fighters); the evade rule is not wired yet |
 | J5 | Test matrix, performance, release | — |
 
 ## Build
@@ -68,8 +70,8 @@ Offline only until it has been tested online. It changes no byte of the game: on
 `Zanzo.ini` is re-read when saved, so the afterimages can be tuned while playing (Training is the easiest place):
 | Key | Default | |
 |---|---|---|
-| `ghosts` | 1 | the afterimages on (1) or off (0) |
-| `ghost_frames` | 40 | how long an afterimage stays from the tap, in frames |
+| `ghosts` | 1 | the afterimages on (1) or off (0): one each time a fighter starts a sidestep or a sidewalk (the game's sidestep state: the CPU's steps too, none on a jump or a crouch) |
+| `ghost_frames` | 40 | how long an afterimage stays from the start of the step, in frames |
 | `ghost_delay` | 8 | how many frames late it replays the fighter's moves (1 to 30); it waits where the fighter stops, short of it, and follows its next movements |
 | `ghost_material` | 0 | 0: the ghost material, built on `ghost_base`; -1: the fighter's own materials (J1's look); N: the material numbered N in `Zanzo.log` (`MAT_BASE`, `MAT_INSTANCE` lines, numbers valid for one session) as the base |
 | `ghost_red`, `ghost_green`, `ghost_blue` | 0.25, 0.6, 1 | the ghost's colour |
@@ -95,7 +97,7 @@ py tools\find_fields.py "...\Win64\Zanzo-20261215-224500.rec"
 
 What it found (first recording, 2026-12-15) is read every frame; `log_state = 1` writes a `STATE` line for each side
 whenever it changes: the move and its active frames, the attack type, the sidestep state (or how the move tracks),
-the hit outcome.
+the hit outcome. The sidestep state is what starts an afterimage.
 
 An `.ini` written by an older build lacks the newer keys: they take their defaults until added (or delete the file to
 get a new one, with every key).
@@ -105,13 +107,13 @@ get a new one, with every key).
 |---|---|
 | `src/log`, `mem`, `ue`, `game`, `hook`, `fighters`, `track` | engine layer from MishimaSparks: log, safe memory reads, Unreal objects / names / reflection / `ProcessEvent`, battle data, vtable hook, fighter actors, per-frame tracking with rollbacks |
 | `src/settings` | `Zanzo.ini`, re-read when saved |
-| `src/ghosts` | the copies' host actor, spawned at each match, and each side's echo: a ring of `ghost_delay` + 1 copies, the fighter copied into one each frame, the one of `ghost_delay` frames ago shown |
+| `src/ghosts` | the copies' host actor, spawned at each match, and each side's echo, started when the side's step begins: a ring of `ghost_delay` + 1 copies, the fighter copied into one each frame, the one of `ghost_delay` frames ago shown |
 | `src/echo` | the delayed echo in pure logic: which copy of the ring to write and to show at each frame, when to wait (the body moves no more) and when to follow again; a `GHOST_ECHO` line says what each echo did |
 | `src/materials` | J2 study (log only): the game's translucent materials and the overlays it sets on the fighters |
-| `src/evade` | J4 core, written ahead (pure logic, not called yet): the evade rule, fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends; rollbacks withdraw it |
+| `src/evade` | J4 core, in pure logic: the evade rule (not called yet), fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends; rollbacks withdraw it. Its `StepWatch` says when a fighter's step begins: that starts the echo |
 | `src/moves` | J3 study (log only, with `log_moves`): whether the player struct leads to the move record being played and its active window, as TKMovesets documents this build; its struct may start elsewhere than ours, so the shift is searched (`MOVE_REC_SHIFT`, `MOVE_REC` lines) |
 | `src/recfile`, `src/recorder` | J3 study (with `record`): the recording's file in pure logic (each side's words that changed since its frame before), and the recorder (the game thread copies both player structs and where both fighters are, the watch thread writes the file) |
-| `src/state` | the evade rule's fields read every frame where the first recording found them (attack type, hit outcome, sidestep state, active window), `STATE` lines with `log_state` |
+| `src/state` | the evade rule's fields read where the first recording found them (attack type, hit outcome, sidestep state, active window), once per side and frame for every reader (the echo's start, `STATE` lines with `log_state`) |
 | `src/needs` | the Unreal names the next milestones use, logged at the first match |
 | `src/main.cpp` | start-up, match watch, game-thread callback |
 | `tests/` | tests run outside the game, listed in `tests/tests.txt` (those of `tests/linux.txt` also run on Linux); `tests/testing.h` holds what they share |

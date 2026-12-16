@@ -26,10 +26,6 @@ struct History {
 // "df+2", "n", "b+0x40"... as probe.py shows inputs.
 std::string Show(uint32_t word);
 
-// J1's trigger: up or down alone (no forward or back) on the newest frame, after a frame with neither: the tap that
-// starts a sidestep. A jump or a crouch starts the same way; J1 does not tell them apart (the evade check is J3-J4).
-bool SidestepTap(const History& h);
-
 // Whether the player data read at the offsets of game::Offsets looks right (on a TEKKEN build this version was not
 // made on, the offsets may have moved): the frame counter goes up by one, a new move starts at move frame 1 or 2,
 // and the move frame goes up by one while the move lasts. Counted over the whole session.
@@ -57,6 +53,13 @@ class Tracker {
     bool Sample(const uintptr_t players[2], const game::Offsets& o);
     // A side's inputs, newest first, frames played again after a rollback counted once (owning thread).
     const History& Inputs(int side) const { return side_[side].hist; }
+    // A side at the last Sample (owning thread): whether it showed a new frame (false: the same frame again, or it
+    // could not be read), and the frame counter, move and move frame read at its newest frame. Read here once for
+    // every reader of the frame.
+    bool Fresh(int side) const { return side_[side].fresh; }
+    uint32_t Frame(int side) const { return side_[side].frame; }
+    uint32_t Move(int side) const { return side_[side].move; }
+    uint32_t MoveFrame(int side) const { return side_[side].moveFrame; }
     // Every move change in the log (as probe.py shows them), or not.
     void SetLogMoves(bool on) { logMoves_ = on; }
     // Coverage of the match that just ended (any thread); the owning thread forgets it at its next Sample.
@@ -69,6 +72,7 @@ class Tracker {
         uintptr_t player = 0;
         uint32_t frame = 0, move = 0, moveFrame = 0;
         bool seen = false;
+        bool fresh = false;  // a new frame at the last Sample
         History hist;
         uint32_t moveAt[32] = {}, frameAt[32] = {};  // the move of each recent frame (index frame % 32)
         // The match so far (several rounds): counters, and the frames spanned by the rounds before this one.

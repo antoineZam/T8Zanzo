@@ -27,6 +27,26 @@ Tracking TrackingOf(uint32_t complexState);  // complex_move_state of the attack
 Step StepOf(uint32_t complexState);          // complex_move_state of the defender
 Contact ContactOf(uint32_t hitOutcome);      // hit_outcome of the defender
 
+// When a fighter's step began, fed frame by frame: a sidestep held, the sidewalk after it, a sidestep again are one
+// step as long as no frame without one comes between them (seen in game: 15 for ~40 frames, 15 then 28 then 15). What
+// starts an echo of the fighter (src/ghosts.*), and how long before an attack's first active frame a step began
+// (Judge).
+class StepWatch {
+   public:
+    // The fighter's step at `frame`, counted by the caller. True if a step starts there, that is, if the frame fed
+    // before had none. A frame counter that goes back (a rollback, or the counter starting again at 1, also seen in
+    // Practice) may be fed as it comes, with no Rewind (the echo does): a step still going on then does not start
+    // again, but Since() may then be later than the frame fed.
+    bool Feed(Step step, uint64_t frame);
+    // The frames after `frame` are undone (a rollback): a step that began in them is forgotten.
+    void Rewind(uint64_t frame);
+    // The frame the current step began at; none when the fighter is not stepping.
+    std::optional<uint64_t> Since() const { return since_; }
+
+   private:
+    std::optional<uint64_t> since_;
+};
+
 // One fighter at one game frame.
 struct Fighter {
     uint32_t move = 0;                        // move id
@@ -105,8 +125,8 @@ class Judge {
 
     Rules rules_;
     Attempt at_;
-    uint64_t frames_ = 0;                // frames fed
-    std::optional<uint64_t> stepSince_;  // frame D's current step began
+    uint64_t frames_ = 0;  // frames fed
+    StepWatch step_;       // when D's current step began, in frames fed
 };
 
 }  // namespace zanzo::evade
