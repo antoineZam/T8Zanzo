@@ -140,6 +140,11 @@ class Judge {
     // replay decides again. (Two verdicts in the frames undone would take two moves judged within as many frames: a
     // rollback lasts 1 to 4 frames online.)
     std::optional<Verdict> Rewind(uint32_t frames);
+    // Whether an EVADE may still come: A's active window began with D stepping, and as things stand at the frame fed
+    // last it would be one (a contact may still come before the window ends; nothing else changes once it began). D's
+    // afterimage waits for it: in Practice on 2026-12-16, 7 of 75 evades were given on the frame D left its step (a jab
+    // or a walk out of it), or the frame after.
+    bool Pending() const { return at_.on && at_.active && !at_.decided && Why() == Reason::Evaded; }
 
    private:
     struct Attempt {
@@ -151,6 +156,7 @@ class Judge {
         Verdict v;
         Contact contact = Contact::None;
     };
+    Reason Why() const;  // the verdict on the attempt, were its window over now
     std::optional<Verdict> Close();
     void Open(const Fighter& a, const Fighter& d);
     void Activate(const Fighter& a, const Fighter& d);
