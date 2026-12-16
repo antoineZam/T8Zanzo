@@ -14,57 +14,11 @@ namespace {
 
 constexpr float kDegreesPerRadian = 180.0F / std::numbers::pi_v<float>;
 
-const char* AttackName(evade::Attack a) {
-    switch (a) {
-        case evade::Attack::None:
-            return "none";
-        case evade::Attack::High:
-            return "high";
-        case evade::Attack::Mid:
-            return "mid";
-        case evade::Attack::Low:
-            return "low";
-        case evade::Attack::SpecialMid:
-            return "special mid";
-        case evade::Attack::Unblockable:
-            return "unblockable";
-        case evade::Attack::Throw:
-            return "throw";
-    }
-    return "?";
-}
-
 // The complex state as the rule reads it: a step for the defender, else how the move tracks for the attacker.
 const char* StateName(uint32_t complexState, const evade::Fighter& r) {
-    switch (r.step) {
-        case evade::Step::Sidestep:
-            return "sidestep";
-        case evade::Step::Sidewalk:
-            return "sidewalk";
-        case evade::Step::None:
-            break;
-    }
-    switch (r.tracking) {
-        case evade::Tracking::Homing:
-            return "homing";
-        case evade::Tracking::Linear:
-            return "linear";
-        case evade::Tracking::Unknown:
-            break;
-    }
+    if (r.step != evade::Step::None) return evade::Name(r.step);
+    if (r.tracking != evade::Tracking::Unknown) return evade::Name(r.tracking);
     return complexState == 16 ? "recovering" : "other";
-}
-
-const char* ContactName(evade::Contact c) {
-    switch (c) {
-        case evade::Contact::None:
-            return "none";
-        case evade::Contact::Blocked:
-            return "blocked";
-        case evade::Contact::Hit:
-            return "hit";
-    }
-    return "?";
 }
 
 // Game thread only: each side's values last written in a STATE line, and at its frame before.
@@ -135,8 +89,8 @@ std::string Describe(const Fighter& f) {
     char b[256];
     snprintf(b, sizeof b,
              "move %u@%u active %u-%u | attack %s (%#x) | state %u (%s) | outcome %u (%s) | simple %u | stun %#x",
-             f.move, f.moveFrame, f.activeStart, f.activeEnd, AttackName(r.attack), f.attackType, f.complexState,
-             StateName(f.complexState, r), f.hitOutcome, ContactName(r.contact), f.simpleState, f.stun);
+             f.move, f.moveFrame, f.activeStart, f.activeEnd, evade::Name(r.attack), f.attackType, f.complexState,
+             StateName(f.complexState, r), f.hitOutcome, evade::Name(r.contact), f.simpleState, f.stun);
     return b;
 }
 

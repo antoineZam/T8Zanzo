@@ -26,6 +26,11 @@ Attack AttackOf(uint32_t attackType);        // attack_type of the attacker
 Tracking TrackingOf(uint32_t complexState);  // complex_move_state of the attacker
 Step StepOf(uint32_t complexState);          // complex_move_state of the defender
 Contact ContactOf(uint32_t hitOutcome);      // hit_outcome of the defender
+// What those are called in the log: "high", "special mid", "sidestep", "homing", "blocked"...
+const char* Name(Attack a);
+const char* Name(Tracking t);
+const char* Name(Step s);
+const char* Name(Contact c);
 
 // When a fighter's step began, fed frame by frame: a sidestep held, the sidewalk after it, a sidestep again are one
 // step as long as no frame without one comes between them (seen in game: 15 for ~40 frames, 15 then 28 then 15). What

@@ -79,6 +79,62 @@ Contact ContactOf(uint32_t hitOutcome) {
     return Contact::Hit;  // hits, counter hits, juggles, screws, grounded hits, and any value not known
 }
 
+const char* Name(Attack a) {
+    switch (a) {
+        case Attack::None:
+            return "none";
+        case Attack::High:
+            return "high";
+        case Attack::Mid:
+            return "mid";
+        case Attack::Low:
+            return "low";
+        case Attack::SpecialMid:
+            return "special mid";
+        case Attack::Unblockable:
+            return "unblockable";
+        case Attack::Throw:
+            return "throw";
+    }
+    return "?";
+}
+
+const char* Name(Tracking t) {
+    switch (t) {
+        case Tracking::Unknown:
+            return "unknown";
+        case Tracking::Linear:
+            return "linear";
+        case Tracking::Homing:
+            return "homing";
+    }
+    return "?";
+}
+
+const char* Name(Step s) {
+    switch (s) {
+        case Step::None:
+            return "none";
+        case Step::Sidestep:
+            return "sidestep";
+        case Step::Sidewalk:
+            return "sidewalk";
+    }
+    return "?";
+}
+
+const char* Name(Contact c) {
+    switch (c) {
+        case Contact::None:
+            return "none";
+        case Contact::Blocked:
+            return "blocked";
+        case Contact::Hit:
+            return "hit";
+    }
+    return "?";
+}
+
 bool StepWatch::Feed(Step step, uint64_t frame) {
     if (step == Step::None) {
         since_.reset();

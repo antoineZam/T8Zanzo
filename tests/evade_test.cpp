@@ -1,8 +1,9 @@
 // Checks the evade rule on made-up frame sequences, one per case of the design: an evade (just or not), a hit, a
 // block, no step, too far, not in line, still in line, a homing move, a throw, a move cut before its first active
 // frame, a chain, frames skipped, a tracking move with the facing known, moves that are not attacks, rollbacks (a
-// replay gives the same verdict; a verdict given in the frames undone is withdrawn), the player data's values, and when
-// a step begins on the states seen in game, the distance and the angle off A's facing. No Windows: runs on Linux too.
+// replay gives the same verdict; a verdict given in the frames undone is withdrawn), the player data's values and their
+// names, when a step begins on the states seen in game, the distance and the angle off A's facing. No Windows: runs on
+// Linux too.
 #include <cmath>
 #include <iterator>
 #include <optional>
@@ -301,6 +302,11 @@ int Run() {
         Check(evade::ContactOf(0) == Contact::None && evade::ContactOf(2) == Contact::Blocked &&
                   evade::ContactOf(12) == Contact::Hit && evade::ContactOf(77) == Contact::Hit,
               "hit outcome: none, blocked, hit; an unknown value counts as a contact");
+        Check(std::string(evade::Name(evade::Attack::SpecialMid)) == "special mid" &&
+                  std::string(evade::Name(evade::Tracking::Homing)) == "homing" &&
+                  std::string(evade::Name(Step::Sidewalk)) == "sidewalk" &&
+                  std::string(evade::Name(Contact::Blocked)) == "blocked",
+              "what the log calls them: special mid, homing, sidewalk, blocked");
     }
     {
         // When a step begins, on the complex states seen in game (2026-12-15): a step up (16 first, then 15), a step
