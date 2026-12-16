@@ -105,6 +105,7 @@ enum class Reason : uint8_t {
     NotInLine,    // C6: D was already off the axis when the move started
     StillInLine,  // C6: D was still on the axis at the first active frame
 };
+constexpr int kReasons = static_cast<int>(Reason::StillInLine) + 1;  // how many: the last one above, plus one
 const char* Name(Reason r);
 
 struct Verdict {

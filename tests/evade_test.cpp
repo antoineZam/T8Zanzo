@@ -415,6 +415,10 @@ int Run() {
                   std::string(evade::Name(Step::Sidewalk)) == "sidewalk" &&
                   std::string(evade::Name(Contact::Blocked)) == "blocked",
               "what the log calls them: special mid, homing, sidewalk, blocked");
+        bool named = std::string(evade::Name(static_cast<Reason>(evade::kReasons))) == "?";
+        for (int r = 0; r < evade::kReasons; ++r)
+            named = named && std::string(evade::Name(static_cast<Reason>(r))) != "?";
+        Check(named, "kReasons reasons, each with its name (the counts of STATS EVADE go through them)");
     }
     {
         // When a step begins, on the complex states seen in game (2026-12-15): a step up (16 first, then 15), a step

@@ -13,7 +13,7 @@ namespace zanzo::verdicts {
 
 namespace {
 
-constexpr int kReasons = static_cast<int>(evade::Reason::StillInLine) + 1;
+using evade::kReasons;
 constexpr const char* kSide[2] = {"P1", "P2"};
 
 // One direction's verdicts in the match: written on the game thread, read and cleared on the watch thread when the
