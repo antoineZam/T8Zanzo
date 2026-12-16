@@ -4,6 +4,8 @@
 #include <variant>
 #include <vector>
 
+#include "evade.h"
+
 // Zanzo.ini, next to the .asi. Written with the defaults when missing; re-read when saved. A key missing from the
 // file takes its default; a value that cannot be used keeps the one in force, and the log says why (NOT AS WRITTEN),
 // so a typo while playing changes nothing.
@@ -14,7 +16,13 @@ struct Settings {
     bool log = true;        // Zanzo.log written (on while the mod is in development)
     bool logMoves = false;  // every move change of both sides in the log
     bool logState = false;  // the evade rule's fields of both sides in the log, at each change and first active frame
+    bool logEvade = true;   // the evade rule's verdict on each attack in the log, their counts at each match's end
     bool record = false;    // both player structs at every frame into Zanzo-<date>-<time>.rec (J3 study)
+    // The evade rule's thresholds: evade::Rules, whose defaults were measured in Practice, are theirs.
+    float evadeMaxDistance = evade::Rules{}.maxDistance;
+    float evadeStartAngle = evade::Rules{}.startAngle;
+    float evadeAngle = evade::Rules{}.evadeAngle;
+    int evadeJustWindow = static_cast<int>(evade::Rules{}.justWindow);
     bool ghosts = true;     // an afterimage of each fighter when it steps aside, following its moves late
     int ghostFrames = 40;   // how long it stays, in frames
     int ghostDelay = 8;     // how many frames late it follows the fighter
@@ -43,6 +51,8 @@ const std::vector<Key>& Keys();
 
 // The settings in force (never freed: a reload publishes a new copy). Any thread.
 const Settings& Current();
+// The evade rule's thresholds they give.
+evade::Rules EvadeRules(const Settings& s);
 // Reads the ini (64 KiB at most), writing it first with the defaults if it is missing. `report` says what happened.
 void Load(const std::wstring& path, std::string& report);
 // Re-reads the ini if it changed since the last read; true when new settings are in force.
