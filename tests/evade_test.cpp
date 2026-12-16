@@ -302,6 +302,11 @@ int Run() {
         r.Rewind(3);
         Check(!r.Since() && r.Feed(Step::Sidestep, 4) && r.Since() == 4u,
               "a rollback to frame 3 forgets it: the replay starts it again");
+        evade::StepWatch e;  // fed as the echo feeds it: a frame counter that goes back as it comes, no Rewind
+        for (uint64_t f = 0; f <= 12; ++f) e.Feed(f >= 4 ? Step::Sidestep : Step::None, f);
+        Check(!e.Feed(Step::Sidestep, 4) && !e.Feed(Step::Sidestep, 5) && e.Since() == 4u,
+              "frames 4 and 5 played again with no Rewind: the step going on does not start again");
+        Check(!e.Feed(Step::Sidestep, 1), "the counter starting again at 1 during the step: it does not start again");
     }
     return testing::Verdict();
 }

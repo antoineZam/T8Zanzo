@@ -775,7 +775,9 @@ void OnFrame(const state::Sides& now, bool callsAllowed) {
         g.match = match;
     }
     // The steps that begin at this frame. Every frame of a side is watched, also while no echo can start (copies off,
-    // safe mode, ghosts = 0), so that a step already going on then is not taken for a new one.
+    // safe mode, ghosts = 0), so that a step already going on then is not taken for a new one. A frame counter that
+    // goes back (a rollback, or the counter starting again at 1, also seen in Practice) is watched as it comes: a step
+    // still going on then is not a new one either.
     bool stepStarts[2] = {};
     for (int s = 0; s < 2; ++s)
         if (const std::optional<state::Fighter>& f = now[s])

@@ -33,7 +33,10 @@ Contact ContactOf(uint32_t hitOutcome);      // hit_outcome of the defender
 // (Judge).
 class StepWatch {
    public:
-    // The fighter's step at `frame` (in order, counted by the caller). True if a step starts there.
+    // The fighter's step at `frame`, counted by the caller. True if a step starts there, that is, if the frame fed
+    // before had none. A frame counter that goes back (a rollback, or the counter starting again at 1, also seen in
+    // Practice) may be fed as it comes, with no Rewind (the echo does): a step still going on then does not start
+    // again, but Since() may then be later than the frame fed.
     bool Feed(Step step, uint64_t frame);
     // The frames after `frame` are undone (a rollback): a step that began in them is forgotten.
     void Rewind(uint64_t frame);
