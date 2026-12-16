@@ -77,11 +77,19 @@ bool Changed(const Fighter& before, const Fighter& now);
 // The frame as the evade rule takes it: what its values mean, where the fighter stands (cm) and faces (degrees) in
 // Unreal's world.
 evade::Fighter ForRule(const Fighter& f);
+// Whether `now` is the first frame of its move at or past the move's first active frame (where C5 and C6 are measured),
+// `before` being the side's frame before: once a move, even if its move frame stays there (hit stop) or goes back
+// within the window (a rollback); a frame missed before it does not hide it.
+bool FirstActive(const Fighter& before, const Fighter& now);
 // "move 1552@1 active 10-10 | attack high | state 5 (linear) | outcome 0 (none) | simple 3 | stun 0": the raw values
 // with what the evade rule makes of them.
 std::string Describe(const Fighter& f);
+// "at -158.8 610.4 cm facing 24.3 deg | P2 116 cm away, 16.9 deg off P1's facing (P1 7.4 off P2's)": where side `s`
+// stands and faces in Unreal's world and, with the other side at the same frame, what C5 and C6 measure between them.
+std::string Where(int s, const Fighter& f, const std::optional<Fighter>& other);
 
-// Game thread, after Read: with log_state on, a STATE line per side when its values change.
+// Game thread, after Read: with log_state on, a STATE line per side when its values change and at the first active
+// frame of its move.
 void OnFrame(const Sides& now);
 
 }  // namespace zanzo::state

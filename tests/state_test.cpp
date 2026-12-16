@@ -1,8 +1,8 @@
 // Checks the reading of the evade rule's fields (src/state.*) on fake player structs at the offsets measured in game,
 // on top of what the tracker read of the same frame: the values read, the active window through the move record (0-0
 // without one), where the fighter stands and faces and what the rule makes of it, a side without a new frame or whose
-// struct cannot be read, a change that is only the frame or the place, and what a STATE line says of a jab, a sidestep,
-// a hit, a throw tried.
+// struct cannot be read, a change that is only the frame or the place, which frame is a move's first active one, and
+// what a STATE line says of a jab, a sidestep, a hit, a throw tried, where both fighters are.
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -78,6 +78,11 @@ int wmain() {
           "facing 180");
     Check(Near(evade::Distance(r1, r2), 200.4F) && Near(evade::AngleOff(r1, r2), 0) && Near(evade::AngleOff(r2, r1), 0),
           "200 cm apart, each straight ahead of the other");
+    text = state::Where(0, f, Of(now, 1));
+    Check(text == "at -100.2 600.0 cm facing 0.0 deg | P2 200 cm away, 0.0 deg off P1's facing (P1 0.0 off P2's)",
+          "where a STATE line says they are: " + text);
+    Check(state::Where(1, Of(now, 1), std::nullopt).find("at 100.2 600.0 cm facing") == 0,
+          "without the other side at the same frame, only where it is: " + state::Where(1, Of(now, 1), std::nullopt));
 
     now = read();
     Check(now[0] && !now[1], "P2 shows the same frame again: nothing read of it");
@@ -114,6 +119,25 @@ int wmain() {
 
     Put(p, state::kFacing, std::nanf(""));
     Check(!state::ForRule(Of(read(), 0)).facingKnown, "a facing that is not a number: not known");
+
+    // The first active frame of a jab active from its frame 10, the frame before being `was`.
+    auto first = [&](uint32_t move, uint32_t was, uint32_t moveFrame) {
+        state::Fighter before = f, at = f;
+        before.moveFrame = was;
+        at.move = move;
+        at.moveFrame = moveFrame;
+        return state::FirstActive(before, at);
+    };
+    Check(!first(1552, 8, 9) && first(1552, 9, 10) && !first(1552, 10, 11),
+          "the first active frame: frame 10 after 9, not 9 nor 11");
+    Check(!first(1552, 10, 10) && !first(1552, 14, 11),
+          "once a move: not again in a hit stop (10 then 10) nor in a rollback within the window (14 then 11)");
+    Check(first(1552, 8, 11) && !first(1552, 25, 1) && first(1554, 12, 12),
+          "a frame missed (8 then 11) does not hide it; the same move again starts before its window; another move "
+          "already past its window: at once");
+    state::Fighter idle = f;
+    idle.activeStart = idle.activeEnd = 0;
+    Check(!state::FirstActive(f, idle), "a move without a hitbox has no first active frame");
 
     const uintptr_t unreadable[2] = {players[0], 0x10};
     m.tracker.Sample(unreadable, game::Offsets{});

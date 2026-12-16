@@ -67,8 +67,8 @@ const char* ContactName(evade::Contact c) {
     return "?";
 }
 
-// Game thread only: each side's values last written in a STATE line.
-Fighter g_last[2];
+// Game thread only: each side's values last written in a STATE line, and at its frame before.
+Fighter g_last[2], g_before[2];
 
 }  // namespace
 
@@ -100,7 +100,7 @@ bool Changed(const Fighter& before, const Fighter& now) {
 }
 
 evade::Fighter ForRule(const Fighter& f) {
-    const float* at = f.place.position;  // -y, z, x
+    const float* at = f.place.position;  // -y, z, x; 0 - v rather than -v below: a log shows no -0
     return {.move = f.move,
             .moveFrame = f.moveFrame,
             .activeStart = f.activeStart,
@@ -110,9 +110,14 @@ evade::Fighter ForRule(const Fighter& f) {
             .step = evade::StepOf(f.complexState),
             .contact = evade::ContactOf(f.hitOutcome),
             .x = at[2] / kUnitsPerCm,
-            .y = -at[0] / kUnitsPerCm,
-            .yaw = -f.place.facing * kDegreesPerRadian,
+            .y = 0 - at[0] / kUnitsPerCm,
+            .yaw = 0 - f.place.facing * kDegreesPerRadian,
             .facingKnown = std::isfinite(f.place.facing)};
+}
+
+bool FirstActive(const Fighter& before, const Fighter& now) {
+    const bool past = now.activeStart > 0 && now.moveFrame >= now.activeStart;
+    return past && !(before.move == now.move && before.moveFrame >= now.activeStart);
 }
 
 std::string Describe(const Fighter& f) {
@@ -125,13 +130,31 @@ std::string Describe(const Fighter& f) {
     return b;
 }
 
+std::string Where(int s, const Fighter& f, const std::optional<Fighter>& other) {
+    const evade::Fighter me = ForRule(f);
+    char b[128];
+    snprintf(b, sizeof b, "at %.1f %.1f cm facing %.1f deg", me.x, me.y, me.yaw);
+    std::string out = b;
+    if (other) {
+        const evade::Fighter them = ForRule(*other);
+        snprintf(b, sizeof b, " | P%d %.0f cm away, %.1f deg off P%d's facing (P%d %.1f off P%d's)", 2 - s,
+                 evade::Distance(me, them), evade::AngleOff(me, them), s + 1, s + 1, evade::AngleOff(them, me), 2 - s);
+        out += b;
+    }
+    return out;
+}
+
 void OnFrame(const Sides& now) {
     if (!settings::Current().logState) return;
     for (int s = 0; s < 2; ++s) {
         const std::optional<Fighter>& f = now[s];
-        if (!f || !Changed(g_last[s], *f)) continue;  // a new player struct is a change
+        if (!f) continue;
+        const bool active = FirstActive(g_before[s], *f);
+        g_before[s] = *f;
+        if (!active && !Changed(g_last[s], *f)) continue;  // a new player struct is a change
         g_last[s] = *f;
-        Log("STATE P%d frame %u: %s", s + 1, f->frame, Describe(*f).c_str());
+        Log("STATE P%d frame %u%s: %s | %s", s + 1, f->frame, active ? " (first active frame)" : "",
+            Describe(*f).c_str(), Where(s, *f, now[1 - s]).c_str());
     }
 }
 
