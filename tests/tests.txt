@@ -16,3 +16,4 @@ moves_test: src/moves.cpp src/mem.cpp src/log.cpp src/settings.cpp
 recfile_test: src/recfile.cpp
 state_test: src/state.cpp src/track.cpp src/evade.cpp src/mem.cpp src/log.cpp src/settings.cpp
 verdicts_test: src/verdicts.cpp src/state.cpp src/track.cpp src/evade.cpp src/mem.cpp src/log.cpp src/settings.cpp
+perf_test: src/perf.cpp
