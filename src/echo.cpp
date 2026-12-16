@@ -107,8 +107,7 @@ void Echo::Follow(double moved, Step& out) {
     if (k_ > 0 && end_ == End::None) {  // following: does the body stop?
         if (stepFrom_ < 0 && moved >= rules_.moving) stepFrom_ = k_;
         if (stepFrom_ >= 0) {
-            if (moved > fastest_) fastest_ = moved;
-            stillRun_ = moved < rules_.stillRatio * fastest_ ? stillRun_ + 1 : 0;
+            stillRun_ = moved < rules_.moving ? stillRun_ + 1 : 0;
             if (stillRun_ >= rules_.stillFrames && k_ >= rules_.minFrames) end_ = End::Stopped;
         } else if (k_ >= rules_.startFrames) {
             end_ = End::NeverMoved;
@@ -120,14 +119,12 @@ void Echo::Follow(double moved, Step& out) {
             return;
         }
     } else if (end_ != End::None) {  // frozen: does the body move again?
-        const double still = rules_.stillRatio * fastest_;
-        if (moved < rules_.moving || moved < still) {  // the same copy, fading
+        if (moved < rules_.moving) {  // the same copy, fading
             uncopied_ = std::max(uncopied_, moved);
             return;
         }
-        end_ = End::None;                                        // a new movement: followed from where the echo stopped
+        end_ = End::None;  // a new movement: followed from where the echo stopped
         stepFrom_ = k_;
-        fastest_ = moved;
         stillRun_ = 0;
         turn(End::None, -1);
     }

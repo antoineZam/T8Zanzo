@@ -164,8 +164,11 @@ int Run() {
     }
     {
         // Two of Reina's steps measured in game (2026-12-15, cm a frame from the up or down tap that started the echo
-        // then, GHOST_ECHO lines). A down step: frozen as in game. A tap at the end of another move: that move's last
-        // frame, a pause, then the step; it froze at frame 4 on its first copy, it now waits for the step.
+        // then, GHOST_ECHO lines). A down step: it goes on at 1.4 to 2 cm a frame to frame 28, then stops; the echo
+        // follows it to the end and freezes on frame 22 (the rule before froze on frame 11, in the middle of the step,
+        // the fighter going on). A tap at the end of another move: that move's last frame, a slow frame, then the
+        // step, slower again after it (1.5 to 3 cm a frame): followed all along (the rule before froze at 15 on frame
+        // 6 and followed again at 18).
         const std::vector<double> down = {0.0, 2.0, 2.6, 4.6, 6.5, 7.7, 9.0, 8.9, 10.4, 9.4, 8.5, 7.3, 6.1, 4.6,
                                           3.6, 2.9, 2.4, 2.0, 1.8, 1.6, 1.5, 1.6, 1.6,  1.7, 1.7, 1.7, 1.6, 1.4};
         const std::vector<double> late = {5.1, 0.7, 0.2, 0.7, 1.7, 5.0, 6.8, 7.9, 9.0, 8.9, 10.4,
@@ -173,14 +176,18 @@ int Run() {
         Echo e;
         echo::Rules r;
         r.life = 60;
-        Play(e, r, Measured(down), 30);
-        Check(e.Ended() == echo::End::Stopped && e.FrozenOn() == 11,
-              "a down step: frozen on frame 11 | " + e.Describe());
+        Play(e, r, Measured(down), 35);
+        Check(e.Describe().find("; frozen at 31 on frame 22 (stopped) |") != std::string::npos &&
+                  e.Seen().held == 0 && e.Seen().skipped == 0,
+              "a down step: followed to its end, frozen on frame 22 once the fighter stands | " + e.Describe());
         Play(e, r, Measured(late), 24);
-        Check(e.Describe().find("; frozen at 15 on frame 6 (stopped), follows again at 18 |") != std::string::npos,
-              "a tap at the end of another move: no stop before frame 10, frozen on frame 6, then it follows the "
-              "movement after the step | " +
-                  e.Describe());
+        Check(!e.Frozen() && e.Describe().find("; never frozen |") != std::string::npos,
+              "a tap at the end of another move: followed all along, the slower frames too | " + e.Describe());
+        // A pause of 4 still frames right after the first frame (a tap at the end of another move): no stop before
+        // frame 10, it waits for the step.
+        const std::vector<double> paused = {5.1, 0.2, 0.2, 0.2, 0.2, 1.7, 5.0, 6.8, 7.9, 9.0, 8.9, 10.4, 9.4};
+        Play(e, r, Measured(paused), 14);
+        Check(!e.Frozen(), "a pause before frame 10: not the end of the step | " + e.Describe());
     }
     {
         // Another movement after the step (another step, a dash): the frozen echo follows it, from the frame it
@@ -379,17 +386,19 @@ int Run() {
         Check(e.Describe().find(", shown from 0 (15 new pose(s), 25 waiting, 0 held, 0 skipped): ") !=
                   std::string::npos,
               "the log says it: " + e.Describe());
-        // A step slowing to 1.5 cm a frame for 5 frames (under a fifth of its fastest), then going on at 10: the echo
-        // froze though the fighter moved (the pose held), then followed again past the frames it did not copy (a
-        // jump).
+        // A step slowing to 1.5 cm a frame for 5 frames (under a fifth of its fastest), then going on at 10: followed
+        // all along, a new pose a frame (the rule before froze the echo, held its pose 3 frames while the fighter
+        // moved, then jumped past the frames it had not copied).
         std::vector<double> slows(40, 10.0);
         for (size_t i = 10; i < 15; ++i) slows[i] = 1.5;
         Play(e, r, Measured(slows), 41);
         const echo::Cadence slow = e.Seen();
-        Check(slow.held == 3 && slow.skipped == 1,
-              "a step slowing for 5 frames: 3 frames held, 1 jump | " + e.Describe());
+        Check(slow.fresh == 32 && slow.waiting == 8 && slow.held == 0 && slow.skipped == 0 && !e.Frozen(),
+              "a step slowing for 5 frames: a new pose every frame once there is one of 8 frames ago | " +
+                  e.Describe());
         // Seen in game (step 6, 2026-12-16, P1's echo revealed at frame 9 of its step, ghost_delay 12): the body went on
-        // at 0.7 to 1.1 cm a frame, the echo frozen on it.
+        // at 0.7 to 1.1 cm a frame, then stood (0.2 cm, then 0). The rule before froze the echo at frame 29 and held its
+        // pose 14 frames while the fighter moved; now it follows to the stand.
         const std::vector<double> inGame = {1.7, 5.0, 6.8, 8.0, 9.0, 8.9, 10.4, 8.7, 6.7, 8.2, 6.1, 4.6, 3.6,
                                             2.9, 2.2, 1.9, 1.7, 1.7, 2.1, 2.8, 4.1, 5.2, 5.5, 5.2, 3.5, 2.0,
                                             0.8, 0.7, 0.7, 0.7, 0.7, 0.7, 0.9, 1.0, 1.1, 1.1, 1.0, 0.9, 0.9,
@@ -402,7 +411,9 @@ int Run() {
         for (int k = 0; k <= 9; ++k) g.Feed(at(k), true);
         g.Reveal();
         for (int k = 10; k < 50; ++k) g.Feed(at(k), false);
-        Check(g.Seen().held == 14, "seen in game: 14 frames held while the fighter moved | " + g.Describe());
+        Check(g.Seen().held == 0 && g.Seen().skipped == 0 &&
+                  g.Describe().find("; frozen at 44 on frame 31 (stopped) |") != std::string::npos,
+              "seen in game: followed until the fighter stands, nothing held or skipped | " + g.Describe());
     }
     {
         // The fade, and the log's line.

@@ -27,13 +27,20 @@
 //
 // Frozen: the fighter's body moves no more. The step state cannot say when: it lasts ~40 frames, and the body stops 10
 // to 58 frames after it began (median 17, 71 steps seen in game on 2026-12-15); nor can the moves, which change in the
-// middle of the step or long after it. Once a frame has moved the body at least Rules::moving, a frame moving it less
-// than Rules::stillRatio of the fastest frame of the movement is still, and Rules::stillFrames still frames in a row
-// freeze the echo (a ratio, not a distance: a slow step stops as well as a fast one), not before Rules::minFrames (set
+// middle of the step or long after it. A frame moving the body less than Rules::moving is still. Once a frame has moved
+// it at least that much, Rules::stillFrames still frames in a row freeze the echo, not before Rules::minFrames (set
 // when an up or down tap started the echo: a tap at the end of another move saw that move's last frames, then a pause
-// before the step's own). No movement within Rules::startFrames of its first frame: frozen too. Frozen, a frame that is
-// not still again (at least Rules::moving, and not under the ratio of the movement before) starts a new movement: the
-// echo follows it. The move changes are only noted, for the log.
+// before the step's own). No movement within Rules::startFrames of its first frame: frozen too. Frozen, the first frame
+// moving the body again starts a new movement: the echo follows it. So the frames left out are frames where the fighter
+// stood still, and while the fighter moves the echo shows a new pose at every frame, the game's 60 a second: it holds
+// no pose and jumps over none. Until the reactivity work (2026-12-16), a frame under a fifth of the movement's fastest
+// was still too, so that a slow step would stop as a fast one: the echo froze when the fighter slowed (the end of a
+// step, a sidewalk after it, at 1.5 to 2 cm a frame), held its pose while the fighter went on, then followed again past
+// the frames it had not copied. In the Practice logs of 2026-12-16 (step 5, every step's echo shown), 257 of its 502
+// freezes went on again, 1,149 frames were held while the fighter moved at least 0.5 cm, and the jumps on going on were
+// 4.7 cm in median, 128 over 5 cm, up to 65; replayed on the same frames, this rule holds none and jumps 1.4 cm at most.
+// Its echo goes further along the fighter's way before it waits (60 cm in median), and waits in fewer of them (179 of
+// 551 within the frames logged). The move changes are only noted, for the log.
 namespace zanzo::echo {
 
 constexpr int kMaxDelay = 30;  // ghost_delay's upper bound: a ring of 31 copies a side
@@ -56,9 +63,8 @@ struct Rules {
     int delay = 8;            // frames the echo is behind the fighter (ghost_delay), 1 to kMaxDelay
     int life = 40;            // frames from the first frame it is shown to its end (ghost_frames)
     bool hidden = false;      // it starts hidden, until Reveal (only on an evade); else shown from its first frame
-    double moving = 0.5;      // a frame that moves the body this far or more is a frame of the step
-    double stillRatio = 0.2;  // once it moved: a frame moving it less than this share of the fastest one is still
-    int stillFrames = 3;      // that many still frames in a row end the step
+    double moving = 0.5;      // a frame moving the body this far or more is one of a movement; less, a still one
+    int stillFrames = 3;      // that many still frames in a row end the movement
     int minFrames = 10;       // ... from this frame on (in game, a step's body stops 10 frames into it or later)
     int startFrames = 15;     // no movement this long after the first frame: frozen
 };
@@ -148,7 +154,7 @@ class Echo {
     double gap_[kMaxDelay + 1] = {}, uncopied_ = 0;
     Cadence seen_;
     Sample last_;
-    double fastest_ = 0, travelled_ = 0;  // fastest: the frame that moved the body most in this movement
+    double travelled_ = 0;
     int movingFrom_ = -1, stepFrom_ = -1, stillRun_ = 0;  // stepFrom: this movement's first frame, -1 before one
     uint32_t firstMove_ = 0;
     float moved_[kKept] = {};  // how far each frame moved the body
