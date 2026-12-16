@@ -14,7 +14,7 @@
 // Seen (detection step 6): an echo may start hidden, and follow the fighter all the same, copies written, none shown.
 // Reveal shows it (the evade rule said the fighter evaded an attack): the copy of `delay` frames ago at once, then as
 // it goes on. Its life counts from the reveal, so a late one is seen whole as long as an early one: in Practice on
-// 2026-12-16 the verdicts that would reveal it came 8 to 45 frames after the step began (median 13, 2 of 75 past 20,
+// 2026-12-16 the verdicts that would reveal it came 8 to 45 frames after the step began (median 14, 2 of 75 past 20,
 // the middle of a 40-frame life, 1 past 40). A hidden echo nothing awaits any more (the step is over and no attack on
 // the fighter is left to judge) is dropped. Withdraw hides it again (a rollback undid the evade): its life goes on, a
 // Reveal shows it again where it is.
