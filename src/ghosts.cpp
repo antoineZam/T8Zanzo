@@ -633,8 +633,8 @@ bool EchoFrame(int s, uint32_t move, bool on) {
     if (look.actor != fighters::Holding(s) || !ue::IsLiveObject(look.body)) return EndEcho(side, s, "the fighter left");
     Transform where{};
     if (!WorldOf(look.body, where)) return false;
-    const echo::Step step =
-        side.echo.Feed({.x = where.translation[0], .y = where.translation[1], .z = where.translation[2], .move = move});
+    const echo::Step step = side.echo.Feed(
+        {.x = where.translation[0], .y = where.translation[1], .z = where.translation[2], .move = move}, true);
     if (step.hide >= 0 && !SetVisible(side.ring[step.hide].body, false)) return false;
     if (step.over) {
         LogEcho(side, s, "its time is up");
