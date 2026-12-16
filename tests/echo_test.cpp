@@ -293,7 +293,7 @@ int Run() {
         }
         Check(ring.ok && late && whole == 1.0F && half == 0.5F && overAt == 53 && !dropped && ring.visible == -1,
               "its life counts from the reveal: whole to frame 33, half at 43, over at 53 | " + e.Describe());
-        Check(e.Describe().find(" frame(s), shown from 13: steps at 0,") != std::string::npos,
+        Check(e.Describe().find(" frame(s), shown from 13 (") != std::string::npos,
               "the log says when it was first shown: " + e.Describe());
     }
     {
@@ -358,11 +358,51 @@ int Run() {
         }
         ring.Set(e.Reveal(), true);
         Check(ring.ok && unseen && ring.visible == 9 && e.RevealedAt() == 13 &&
-                  e.Describe().find(", shown from 13, hidden again at 14: ") != std::string::npos,
+                  e.Describe().find(", shown from 13, hidden again at 14 (") != std::string::npos,
               "withdrawn at frame 14: hidden, the ring going on; shown again at 17 on frame 9, its life from 13 | " +
                   e.Describe());
         Check(e.Reveal() == -1 && e.Withdraw() == -1 && e.Visible(),
               "a 2nd reveal while shown, withdrawn: the echo stays shown");
+    }
+    {
+        // How the pose shown goes, frame by frame: the sidestep shown from its first frame, 8 frames late, for 40
+        // frames. Frame 0 shows its first pose; until frame 8 there is no copy of 8 frames ago (waiting); frames 9 to
+        // 22 show frames 1 to 14, one new pose a frame; frozen from 23 while the fighter stands (waiting).
+        Echo e;
+        echo::Rules r;
+        r.life = 40;
+        Play(e, r, Sidestep, 41);
+        const echo::Cadence& c = e.Seen();
+        Check(c.fresh == 15 && c.waiting == 25 && c.held == 0 && c.skipped == 0,
+              "a sidestep: 15 new poses, 25 waiting (the first copy, then the fighter standing), none held or skipped "
+              "| " + e.Describe());
+        Check(e.Describe().find(", shown from 0 (15 new pose(s), 25 waiting, 0 held, 0 skipped): ") !=
+                  std::string::npos,
+              "the log says it: " + e.Describe());
+        // A step slowing to 1.5 cm a frame for 5 frames (under a fifth of its fastest), then going on at 10: the echo
+        // froze though the fighter moved (the pose held), then followed again past the frames it did not copy (a
+        // jump).
+        std::vector<double> slows(40, 10.0);
+        for (size_t i = 10; i < 15; ++i) slows[i] = 1.5;
+        Play(e, r, Measured(slows), 41);
+        const echo::Cadence slow = e.Seen();
+        Check(slow.held == 3 && slow.skipped == 1,
+              "a step slowing for 5 frames: 3 frames held, 1 jump | " + e.Describe());
+        // Seen in game (step 6, 2026-12-16, P1's echo revealed at frame 9 of its step, ghost_delay 12): the body went on
+        // at 0.7 to 1.1 cm a frame, the echo frozen on it.
+        const std::vector<double> inGame = {1.7, 5.0, 6.8, 8.0, 9.0, 8.9, 10.4, 8.7, 6.7, 8.2, 6.1, 4.6, 3.6,
+                                            2.9, 2.2, 1.9, 1.7, 1.7, 2.1, 2.8, 4.1, 5.2, 5.5, 5.2, 3.5, 2.0,
+                                            0.8, 0.7, 0.7, 0.7, 0.7, 0.7, 0.9, 1.0, 1.1, 1.1, 1.0, 0.9, 0.9,
+                                            0.9, 0.9, 0.2, 0.2, 0.2, 0.2, 0.0, 0.0, 0.0, 0.0};
+        Echo g;
+        r.delay = 12;
+        r.hidden = true;
+        g.Start(r);
+        const auto at = Measured(inGame);
+        for (int k = 0; k <= 9; ++k) g.Feed(at(k), true);
+        g.Reveal();
+        for (int k = 10; k < 50; ++k) g.Feed(at(k), false);
+        Check(g.Seen().held == 14, "seen in game: 14 frames held while the fighter moved | " + g.Describe());
     }
     {
         // The fade, and the log's line.
