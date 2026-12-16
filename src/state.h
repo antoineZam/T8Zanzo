@@ -4,13 +4,15 @@
 #include <optional>
 #include <string>
 
+#include "evade.h"
 #include "track.h"
 
 // What the player data says of a fighter at one frame, for the evade rule (src/evade.*): the fields TekkenBot reads
 // (TEKKEN 8 fork, offsets of October 2024) found again on this build in the first recording (2026-12-15, Practice,
 // Reina against Reina, record = 1 and tools/find_fields.py), and the active window of the move being played, read
-// where TKMovesets documents this build (MOVE_REC_SHIFT found it at +0 the same evening). Measured values in the
-// comments; the vault's note on the gradual plan of the detection has the details.
+// where TKMovesets documents this build (MOVE_REC_SHIFT found it at +0 the same evening), and where the fighter stands
+// and faces, found in the same recording. Measured values in the comments; the vault's note on the gradual plan of the
+// detection has the details.
 namespace zanzo::state {
 
 // Build 26651490 (v3.03.02). TekkenBot's offsets moved by 0x20 to 0x48: fields were added before them since its build.
@@ -32,6 +34,26 @@ constexpr uint32_t kCurrentMove = 0x3E0;   // the move record being played (TKMo
                                            // record of the attacker's moveset
 constexpr uint32_t kActiveWindow = 0x158;  // in a move record: first and last active frames (0, 0: no hitbox)
 
+// Where the fighter stands and faces, in the game's own frame: found on 2026-12-16 in the first recording
+// (tools/find_fields.py, against the root component's location and the other side's direction). The position is the
+// root's location (cm, Unreal's world) in mm with its axes turned (-y, z, x), at the same frame: 0.007 cm apart on
+// average for P1 over 2,602 frames, up to 20 cm in some hit reactions and on the ground. The facing is in radians,
+// minus Unreal's yaw: the axis the fighter's moves go along. Seen in the recording: it is the other side's direction
+// while walking, turns toward it during an attack's start-up (Reina's jab: 1.5 degrees a frame, then fixed from its
+// state 10, the end of the start-up), and holds while the fighter stands or is hit (the dummy kept 180 degrees while
+// P1 went all around it). Not the axis of a move: 0x370, a yaw at most 30 degrees off the facing that turns toward the
+// other side even then (the head's?), and 0x374, the other side's direction (u16, 65,536 a turn).
+constexpr uint32_t kPosition = 0x270;  // 3 floats
+constexpr uint32_t kFacing = 0x190;    // a float
+constexpr float kUnitsPerCm = 10;
+
+// Where a fighter stands and faces, as its player struct holds them (ForRule turns them into the rule's frame).
+struct Place {
+    float position[3] = {};  // kPosition
+    float facing = 0;        // kFacing
+    bool operator==(const Place&) const = default;
+};
+
 // The raw values of the fighter whose player struct is at `player`, at one frame: the frame counter, move and move
 // frame as the tracker read them, the rest read here.
 struct Fighter {
@@ -39,6 +61,7 @@ struct Fighter {
     uint32_t frame = 0, move = 0, moveFrame = 0;
     uint32_t attackType = 0, hitOutcome = 0, simpleState = 0, stun = 0, complexState = 0;
     uint32_t activeStart = 0, activeEnd = 0;
+    Place place;
     bool operator==(const Fighter&) const = default;
 };
 // Both sides at one frame: a side with a new frame, or nothing.
@@ -48,8 +71,12 @@ using Sides = std::array<std::optional<Fighter>, 2>;
 // frame (the echo's trigger, the STATE lines). Nothing for a side whose fields cannot be read; the window is 0-0 if
 // only the move record cannot.
 Sides Read(const uintptr_t players[2], const track::Tracker& tracker);
-// Whether two frames differ in more than the frame counter and the move frame (what a STATE line is written for).
+// Whether two frames differ in more than the frame counter, the move frame and the place (what a STATE line is
+// written for).
 bool Changed(const Fighter& before, const Fighter& now);
+// The frame as the evade rule takes it: what its values mean, where the fighter stands (cm) and faces (degrees) in
+// Unreal's world.
+evade::Fighter ForRule(const Fighter& f);
 // "move 1552@1 active 10-10 | attack high | state 5 (linear) | outcome 0 (none) | simple 3 | stun 0": the raw values
 // with what the evade rule makes of them.
 std::string Describe(const Fighter& f);

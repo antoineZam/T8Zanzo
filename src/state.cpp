@@ -1,8 +1,9 @@
 #include "state.h"
 
+#include <cmath>
 #include <cstdio>
+#include <numbers>
 
-#include "evade.h"
 #include "log.h"
 #include "mem.h"
 #include "settings.h"
@@ -10,6 +11,8 @@
 namespace zanzo::state {
 
 namespace {
+
+constexpr float kDegreesPerRadian = 180.0F / std::numbers::pi_v<float>;
 
 const char* AttackName(evade::Attack a) {
     switch (a) {
@@ -32,8 +35,8 @@ const char* AttackName(evade::Attack a) {
 }
 
 // The complex state as the rule reads it: a step for the defender, else how the move tracks for the attacker.
-const char* StateName(uint32_t complexState) {
-    switch (evade::StepOf(complexState)) {
+const char* StateName(uint32_t complexState, const evade::Fighter& r) {
+    switch (r.step) {
         case evade::Step::Sidestep:
             return "sidestep";
         case evade::Step::Sidewalk:
@@ -41,7 +44,7 @@ const char* StateName(uint32_t complexState) {
         case evade::Step::None:
             break;
     }
-    switch (evade::TrackingOf(complexState)) {
+    switch (r.tracking) {
         case evade::Tracking::Homing:
             return "homing";
         case evade::Tracking::Linear:
@@ -76,7 +79,8 @@ Sides Read(const uintptr_t players[2], const track::Tracker& tracker) {
         const uintptr_t p = players[s];
         Fighter f{.player = p, .frame = tracker.Frame(s), .move = tracker.Move(s), .moveFrame = tracker.MoveFrame(s)};
         if (!Rd(p + kAttackType, f.attackType) || !Rd(p + kHitOutcome, f.hitOutcome) ||
-            !Rd(p + kSimpleState, f.simpleState) || !Rd(p + kStun, f.stun) || !Rd(p + kComplexState, f.complexState))
+            !Rd(p + kSimpleState, f.simpleState) || !Rd(p + kStun, f.stun) || !Rd(p + kComplexState, f.complexState) ||
+            !Rd(p + kPosition, f.place.position) || !Rd(p + kFacing, f.place.facing))
             continue;
         uint32_t window[2] = {};
         if (SafeCopy(window, RdOr<uintptr_t>(p + kCurrentMove, 0) + kActiveWindow, sizeof window)) {
@@ -91,16 +95,33 @@ Sides Read(const uintptr_t players[2], const track::Tracker& tracker) {
 bool Changed(const Fighter& before, const Fighter& now) {
     Fighter a = before, b = now;
     a.frame = b.frame = a.moveFrame = b.moveFrame = 0;
+    a.place = b.place = Place{};
     return !(a == b);
 }
 
+evade::Fighter ForRule(const Fighter& f) {
+    const float* at = f.place.position;  // -y, z, x
+    return {.move = f.move,
+            .moveFrame = f.moveFrame,
+            .activeStart = f.activeStart,
+            .activeEnd = f.activeEnd,
+            .attack = evade::AttackOf(f.attackType),
+            .tracking = evade::TrackingOf(f.complexState),
+            .step = evade::StepOf(f.complexState),
+            .contact = evade::ContactOf(f.hitOutcome),
+            .x = at[2] / kUnitsPerCm,
+            .y = -at[0] / kUnitsPerCm,
+            .yaw = -f.place.facing * kDegreesPerRadian,
+            .facingKnown = std::isfinite(f.place.facing)};
+}
+
 std::string Describe(const Fighter& f) {
+    const evade::Fighter r = ForRule(f);
     char b[256];
     snprintf(b, sizeof b,
              "move %u@%u active %u-%u | attack %s (%#x) | state %u (%s) | outcome %u (%s) | simple %u | stun %#x",
-             f.move, f.moveFrame, f.activeStart, f.activeEnd, AttackName(evade::AttackOf(f.attackType)), f.attackType,
-             f.complexState, StateName(f.complexState), f.hitOutcome, ContactName(evade::ContactOf(f.hitOutcome)),
-             f.simpleState, f.stun);
+             f.move, f.moveFrame, f.activeStart, f.activeEnd, AttackName(r.attack), f.attackType, f.complexState,
+             StateName(f.complexState, r), f.hitOutcome, ContactName(r.contact), f.simpleState, f.stun);
     return b;
 }
 
