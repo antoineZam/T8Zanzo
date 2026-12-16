@@ -18,6 +18,8 @@ struct Settings {
     bool logState = false;  // the evade rule's fields of both sides in the log, at each change and first active frame
     bool logEvade = true;   // the evade rule's verdict on each attack in the log, their counts at each match's end
     bool record = false;    // both player structs at every frame into Zanzo-<date>-<time>.rec (J3 study)
+    bool evade = true;      // an afterimage only when the evade rule says a fighter evaded; 0: every step
+    std::string evadeSides = "both";  // whose evades show one: "both", "p1" or "p2"
     // The evade rule's thresholds: evade::Rules, whose defaults were measured in Practice, are theirs.
     float evadeMaxDistance = evade::Rules{}.maxDistance;
     float evadeStartAngle = evade::Rules{}.startAngle;
@@ -38,7 +40,7 @@ struct Settings {
 };
 
 // One key of the ini: its name, the member it sets (its type says how the value is read), the comment written
-// above it in the default ini, and the range of a number (a switch is 0 or 1).
+// above it in the default ini, the range of a number (a switch is 0 or 1), the words a text may be.
 struct Key {
     using Member = std::variant<bool Settings::*, int Settings::*, float Settings::*, std::string Settings::*>;
     const char* name;
@@ -46,6 +48,7 @@ struct Key {
     const char* help;               // comment lines ('\n' between lines)
     const char* section = nullptr;  // starts a section of the default ini
     double lo = 0, hi = 1;          // a text: hi is its longest length
+    const char* choices = nullptr;  // a text that is one of these words (separated by spaces), in any case
 };
 const std::vector<Key>& Keys();
 
@@ -53,6 +56,8 @@ const std::vector<Key>& Keys();
 const Settings& Current();
 // The evade rule's thresholds they give.
 evade::Rules EvadeRules(const Settings& s);
+// Whether side `side`'s evades (0: P1's) show an afterimage (evade_sides).
+bool EvadeSide(const Settings& s, int side);
 // Reads the ini (64 KiB at most), writing it first with the defaults if it is missing. `report` says what happened.
 void Load(const std::wstring& path, std::string& report);
 // Re-reads the ini if it changed since the last read; true when new settings are in force.

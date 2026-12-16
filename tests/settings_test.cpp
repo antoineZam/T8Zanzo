@@ -1,7 +1,8 @@
 // Checks Zanzo.ini: the default text reads back as the defaults, a value that cannot be used keeps the one in force,
 // a number out of range is clamped, an unknown key is reported, the evade rule's thresholds default to the rule's own
-// and are read, the ghost material's names and lists are read, Load writes the file when it is missing and refuses one
-// over 64 KiB (its report saying only what it did), and ReloadIfChanged reads it again once saved.
+// and are read, the afterimage waits for an evade of either side unless evade and evade_sides say otherwise (a side
+// that is none is refused), the ghost material's names and lists are read, Load writes the file when it is missing and
+// refuses one over 64 KiB (its report saying only what it did), and ReloadIfChanged reads it again once saved.
 #include <windows.h>
 
 #include <cstdio>
@@ -40,6 +41,23 @@ int wmain() {
     Check(set.maxDistance == 0 && set.startAngle == 35.5F && set.evadeAngle == 180 && set.justWindow == 3 &&
               !s.logEvade && notes.find("evade_angle = 200: outside 0-180, 180 used") != std::string::npos,
           "the evade keys read: any distance, 35.5 degrees, an angle over 180 clamped, 3 frames, lines off:" + notes);
+
+    // The afterimage only on an evade, of both sides, unless the ini says otherwise; evade_sides is one of its words.
+    Check(d.evade && d.evadeSides == "both" && settings::EvadeSide(d, 0) && settings::EvadeSide(d, 1),
+          "by default the afterimage waits for an evade, of either side");
+    notes.clear();
+    s = settings::Parse("evade = 0\nevade_sides = P2\n", d, notes);
+    Check(notes.empty() && !s.evade && s.evadeSides == "p2" && !settings::EvadeSide(s, 0) && settings::EvadeSide(s, 1),
+          "evade = 0 (every step), the dummy's evades only (written P2, read p2):" + notes);
+    notes.clear();
+    s = settings::Parse("evade_sides = left\n", s, notes);
+    Check(s.evadeSides == "p2" &&
+              notes.find("evade_sides = left: not one of both p1 p2, the value in force kept") != std::string::npos,
+          "a side that is none keeps the one in force:" + notes);
+    s = settings::Parse("evade_sides = p1\n", d, notes);
+    Check(settings::EvadeSide(s, 0) && !settings::EvadeSide(s, 1) &&
+              settings::Summary(s).find("; evade 1; evade_sides 'p1'; evade_max_distance 130;") != std::string::npos,
+          "P1's evades only, as the summary says: " + settings::Summary(s));
 
     settings::Settings off = d;
     off.log = false;
