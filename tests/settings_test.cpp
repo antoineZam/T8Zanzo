@@ -1,7 +1,7 @@
 // Checks Zanzo.ini: the default text reads back as the defaults, a value that cannot be used keeps the one in force,
-// a number out of range is clamped, an unknown key is reported, the ghost material's names and lists are read, Load
-// writes the file when it is missing and refuses one over 64 KiB (its report saying only what it did), and
-// ReloadIfChanged reads it again once saved.
+// a number out of range is clamped, an unknown key is reported, the evade rule's thresholds default to the rule's own
+// and are read, the ghost material's names and lists are read, Load writes the file when it is missing and refuses one
+// over 64 KiB (its report saying only what it did), and ReloadIfChanged reads it again once saved.
 #include <windows.h>
 
 #include <cstdio>
@@ -21,9 +21,25 @@ int wmain() {
     std::string notes;
 
     settings::Settings s = settings::Parse(settings::DefaultText(), d, notes);
-    Check(notes.empty() && s.enabled && s.log && !s.logMoves && !s.logState && !s.record && s.ghosts &&
+    Check(notes.empty() && s.enabled && s.log && !s.logMoves && !s.logState && s.logEvade && !s.record && s.ghosts &&
               s.ghostFrames == 40 && s.ghostDelay == 8 && s.ghostMaterial == 0 && s.ghostOpacity > 0 && s.ghostFade,
           "default text = defaults, no note" + notes);
+
+    // The evade rule's thresholds: the rule's own defaults (measured in Practice), read and clamped as any number.
+    const evade::Rules r = settings::EvadeRules(s), rule;
+    Check(r.maxDistance == rule.maxDistance && r.startAngle == rule.startAngle && r.evadeAngle == rule.evadeAngle &&
+              r.justWindow == rule.justWindow && rule.maxDistance == 130 && rule.startAngle == 30 &&
+              rule.evadeAngle == 25 && rule.justWindow == 6,
+          "the evade keys default to the rule's thresholds: 130 cm, 30 and 25 degrees, 6 frames");
+    notes.clear();
+    s = settings::Parse(
+        "evade_max_distance = 0\nevade_start_angle = 35.5\nevade_angle = 200\nevade_just_window = 3\n"
+        "log_evade = 0\n",
+        d, notes);
+    const evade::Rules set = settings::EvadeRules(s);
+    Check(set.maxDistance == 0 && set.startAngle == 35.5F && set.evadeAngle == 180 && set.justWindow == 3 &&
+              !s.logEvade && notes.find("evade_angle = 200: outside 0-180, 180 used") != std::string::npos,
+          "the evade keys read: any distance, 35.5 degrees, an angle over 180 clamped, 3 frames, lines off:" + notes);
 
     settings::Settings off = d;
     off.log = false;

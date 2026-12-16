@@ -1,7 +1,7 @@
 // The tracker on a frame counter that goes back (rollback: the game plays some frames again) and on a new round:
 // the inputs before the frames played again are kept (a sidestep tap is not lost), the frames played again count
 // once, with the inputs of their new play; a new round starts a new history. And what it read of each side at its
-// newest frame, fresh or not.
+// newest frame, fresh or not, and how many frames a rollback plays again.
 #include "../src/track.h"
 #include "testing.h"
 
@@ -50,13 +50,22 @@ int wmain() {
     const track::Tracker& t = m.tracker;
     m.p1.Set(4, 1552, N, 1);
     m.Sample();  // P2 still on frame 3
-    Check(t.Fresh(0) && t.Frame(0) == 4 && t.Move(0) == 1552 && t.MoveFrame(0) == 1 && !t.Fresh(1),
-          "P1's new frame: fresh, with its frame, move and move frame; P2's frame again: not fresh");
+    Check(
+        t.Fresh(0) && t.Frame(0) == 4 && t.Move(0) == 1552 && t.MoveFrame(0) == 1 && t.Replayed(0) == 0 && !t.Fresh(1),
+        "P1's new frame: fresh, with its frame, move and move frame, nothing played again; P2's frame again: not "
+        "fresh");
     m.Sample();
     Check(!t.Fresh(0) && !t.Fresh(1) && t.Move(0) == 1552, "nothing new: no side fresh, the values kept");
     m.p1.Set(3, 2264, N, 1);
     m.Sample();
-    Check(t.Fresh(0) && t.Frame(0) == 3 && t.Move(0) == 2264, "frame 3 played again with another move: fresh");
+    Check(t.Fresh(0) && t.Frame(0) == 3 && t.Move(0) == 2264 && t.Replayed(0) == 2,
+          "frame 3 played again with another move: fresh, frames 3 and 4 played again");
+    m.p1.Set(4, 2264, N, 2);
+    m.Sample();
+    Check(t.Fresh(0) && t.Replayed(0) == 0, "frame 4 after it: a new frame again, nothing more played again");
+    m.p1.Set(1, 32769, N, 1);
+    m.Sample();
+    Check(t.Fresh(0) && t.Replayed(0) == 0, "frame 4 -> 1: a new round, not a rollback");
 
     track::History d;
     for (uint32_t w = 1; w <= 10; ++w) d.Push(w);  // newest first: 10 9 8 ... 1

@@ -33,18 +33,52 @@ const std::vector<Key>& Keys() {
                  "first active frame of each move (STATE lines): the attack and its kind, a sidestep, a hit or a\n"
                  "block, the move's active frames, where the fighter stands and faces, how far the other one is and\n"
                  "how far each is off the other's facing"},
+        {.name = "log_evade",
+         .member = &Settings::logEvade,
+         .help = "with log = 1: the evade rule's verdict on each attack of both sides (EVADE or NO_EVADE lines, with\n"
+                 "why, the distance, the angles and what the defender was doing), and their counts at the end of each\n"
+                 "match (STATS EVADE lines; test version: the afterimage does not wait for them yet)"},
         {.name = "record",
          .member = &Settings::record,
          .help = "1 = record both fighters' data at every frame into Zanzo-<date>-<time>.rec next to Zanzo.asi,\n"
                  "to find where the game keeps the sidestep, the attack and its outcome, where the fighters stand\n"
                  "and face (development: tools/find_fields.py reads it); each switch to 1 starts a new file / 0 = no\n"
                  "recording"},
+        {.name = "evade_max_distance",
+         .member = &Settings::evadeMaxDistance,
+         .help = "the evade rule, which says whether an attack missed because the defender stepped aside (EVADE lines\n"
+                 "with log_evade). How far the defender may be at the attack's first active frame, in cm (0 = any\n"
+                 "distance): farther, the attack may have missed for its range (Reina's jab hit up to 110 cm and was\n"
+                 "blocked at 122)",
+         .section = "EVADE RULE",
+         .lo = 0,
+         .hi = 1000},
+        {.name = "evade_start_angle",
+         .member = &Settings::evadeStartAngle,
+         .help =
+             "how far off the attacker's facing the defender may be when the attack starts, in degrees: farther,\n"
+             "it was not in line (the 2nd hit of a string after an evade starts 43 degrees off or more); an attack\n"
+             "turns toward the defender during its start-up (jabs that hit started up to 25 degrees off)",
+         .lo = 0,
+         .hi = 180},
+        {.name = "evade_angle",
+         .member = &Settings::evadeAngle,
+         .help = "how far off the attacker's facing the defender must be at the attack's first active frame, in\n"
+                 "degrees (evades seen: 38 to 73; a jab that missed a defender stepping in line: 8)",
+         .lo = 0,
+         .hi = 180},
+        {.name = "evade_just_window",
+         .member = &Settings::evadeJustWindow,
+         .help = "a step begun at most this many frames before the attack's first active frame makes a just evade\n"
+                 "(JUST in the log)",
+         .lo = 0,
+         .hi = 60},
         {.name = "ghosts",
          .member = &Settings::ghosts,
          .help = "1 = an afterimage of each fighter when it steps aside (the game's sidestep or sidewalk state: the\n"
                  "CPU's and the dummy's steps too, none on a jump or a crouch): it follows the fighter ghost_delay\n"
                  "frames late while fading out, stops where the fighter stops, follows its next movements (test\n"
-                 "version: every step shows one, no evade check yet) / 0 = none",
+                 "version: every step shows one; the evade rule's verdicts are only in the log, log_evade) / 0 = none",
          .section = "AFTERIMAGES"},
         {.name = "ghost_frames",
          .member = &Settings::ghostFrames,
@@ -298,6 +332,13 @@ std::string Summary(const Settings& s) {
             out += "; " + std::string(k.name) + " " + (text ? "'" + ValueText(k, s) + "'" : ValueText(k, s));
         }
     return out;
+}
+
+evade::Rules EvadeRules(const Settings& s) {
+    return {.maxDistance = s.evadeMaxDistance,
+            .startAngle = s.evadeStartAngle,
+            .evadeAngle = s.evadeAngle,
+            .justWindow = static_cast<uint32_t>(s.evadeJustWindow)};
 }
 
 const Settings& Current() {

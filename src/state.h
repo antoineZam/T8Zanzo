@@ -82,9 +82,19 @@ class Latest {
     // Game thread, after Read at each pass: the sides read now replace theirs.
     void Update(const uintptr_t players[2], const Sides& now);
     const std::optional<Fighter>& operator[](int side) const { return sides_[side]; }
+    // Whether both sides showed a new frame since the pass that last paired them: true once a game frame, at the pass
+    // of the side whose new frame comes second, when both latest readings are of the same game frame (what a reader
+    // comparing them frame by frame takes, as the evade rule does). The frame counters cannot pair them: they are not
+    // one clock (in Practice on 2026-12-16, P1's started again at 1 twenty times while P2's went on). In the first
+    // recording, both new frames came at the same pass (2,552 of 2,603 frames) or P1's one pass before P2's (25),
+    // never one side's twice before the other's: should that happen (the other side unreadable for a while), its
+    // first new frame is not paired.
+    bool Paired() const { return paired_; }
 
    private:
     Sides sides_;
+    bool waiting_[2] = {};  // a new frame since the last pair
+    bool paired_ = false;
 };
 // Whether two frames differ in more than the frame counter, the move frame and the place (what a STATE line is
 // written for).

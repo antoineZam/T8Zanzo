@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <utility>
 
 namespace zanzo::evade {
 
@@ -79,6 +80,62 @@ Contact ContactOf(uint32_t hitOutcome) {
     return Contact::Hit;  // hits, counter hits, juggles, screws, grounded hits, and any value not known
 }
 
+const char* Name(Attack a) {
+    switch (a) {
+        case Attack::None:
+            return "none";
+        case Attack::High:
+            return "high";
+        case Attack::Mid:
+            return "mid";
+        case Attack::Low:
+            return "low";
+        case Attack::SpecialMid:
+            return "special mid";
+        case Attack::Unblockable:
+            return "unblockable";
+        case Attack::Throw:
+            return "throw";
+    }
+    return "?";
+}
+
+const char* Name(Tracking t) {
+    switch (t) {
+        case Tracking::Unknown:
+            return "unknown";
+        case Tracking::Linear:
+            return "linear";
+        case Tracking::Homing:
+            return "homing";
+    }
+    return "?";
+}
+
+const char* Name(Step s) {
+    switch (s) {
+        case Step::None:
+            return "none";
+        case Step::Sidestep:
+            return "sidestep";
+        case Step::Sidewalk:
+            return "sidewalk";
+    }
+    return "?";
+}
+
+const char* Name(Contact c) {
+    switch (c) {
+        case Contact::None:
+            return "none";
+        case Contact::Blocked:
+            return "blocked";
+        case Contact::Hit:
+            return "hit";
+    }
+    return "?";
+}
+
 bool StepWatch::Feed(Step step, uint64_t frame) {
     if (step == Step::None) {
         since_.reset();
@@ -121,14 +178,20 @@ const char* Name(Reason r) {
     return "?";
 }
 
-std::string Describe(const Verdict& v) {
-    char b[200];
+std::string Describe(const Verdict& v, const char* attacker, const char* defender) {
     char step[48] = "no step";
     if (v.stepLead >= 0) snprintf(step, sizeof step, "step %d frames before", v.stepLead);
-    snprintf(b, sizeof b, "%s move %u active %u-%u: distance %.0f, angle %.0f -> %.0f, %s -> %s",
-             v.reason == Reason::Evaded ? "EVADE" : "NO_EVADE", v.move, v.activeStart, v.activeEnd, v.distance,
-             v.angleAtStart, v.angleAtActive, step,
-             v.reason == Reason::Evaded ? (v.just ? "JUST" : "evaded") : Name(v.reason));
+    const Fighter& d = v.defender;
+    const bool stepping = d.step != Step::None, attacking = d.attack != Attack::None;
+    char b[320];
+    snprintf(b, sizeof b,
+             "%s %s vs %s move %u active %u-%u: distance %.0f, angle %.1f -> %.1f, %s -> %s | %s in move %u: %s%s"
+             "simple %u%s%s",
+             v.reason == Reason::Evaded ? "EVADE" : "NO_EVADE", attacker, defender, v.move, v.activeStart, v.activeEnd,
+             v.distance, v.angleAtStart, v.angleAtActive, step,
+             v.reason == Reason::Evaded ? (v.just ? "JUST" : "evaded") : Name(v.reason), defender, d.move,
+             stepping ? Name(d.step) : "", stepping ? ", " : "", d.simpleState, attacking ? ", attack " : "",
+             attacking ? Name(d.attack) : "");
     return b;
 }
 
@@ -156,6 +219,7 @@ void Judge::Activate(const Fighter& a, const Fighter& d) {
     at_.v.angleAtActive = Angle(axis, Between(a, d));
     const std::optional<uint64_t> since = step_.Since();  // D's step at this frame, fed just before
     at_.v.stepLead = since ? static_cast<int>(frames_ - *since) : -1;
+    at_.v.defender = d;
 }
 
 std::optional<Verdict> Judge::Close() {
@@ -181,8 +245,16 @@ std::optional<Verdict> Judge::Close() {
         v.reason = Reason::Evaded;
     v.just = v.reason == Reason::Evaded && static_cast<uint32_t>(v.stepLead) <= rules_.justWindow;
     at_.decided = true;
-    at_.decidedAt = frames_;
+    given_ = v;
+    givenAt_ = frames_;
     return v;
+}
+
+void Judge::Touch(const Fighter& d) {
+    if (d.contact != at_.contact && (d.contact == Contact::Hit || at_.contact == Contact::None)) {
+        at_.contact = d.contact;
+        at_.contactAt = frames_;
+    }
 }
 
 std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
@@ -191,39 +263,39 @@ std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
 
     std::optional<Verdict> out;
     if (at_.on && (a.move != at_.move || a.moveFrame < at_.lastFrame)) {  // A's move changed, or started again
-        if (at_.active && !at_.decided) out = Close();                    // ended inside its window: decided now
-        at_ = Attempt{};                                                  // ended before it: nothing to say
+        if (at_.active && !at_.decided) {  // ended inside its window, or on the frame after: decided now
+            // D shows a contact a frame late: what it shows now is the ended move's, A's new one is at its start
+            // (in Practice the 2nd hit of a string came out on the very frame its 1st one's hit showed).
+            Touch(d);
+            out = Close();
+        }
+        at_ = Attempt{};  // ended before it: nothing to say
     }
-    if (!at_.on && IsAttack(a)) Open(a, d);
+    // An attack from its start-up, or at the latest its first active frame: what comes later has no start to judge by.
+    if (!at_.on && IsAttack(a) && a.moveFrame <= a.activeStart) Open(a, d);
     if (!at_.on) return out;
     at_.lastFrame = a.moveFrame;
     if (at_.decided) return out;
     if (!at_.active && a.tracking == Tracking::Homing) at_.homing = true;  // the start-up says how it tracks
     if (!at_.active && a.moveFrame >= at_.v.activeStart) Activate(a, d);
     if (!at_.active) return out;
-    if (d.contact != at_.contact && (d.contact == Contact::Hit || at_.contact == Contact::None)) {
-        at_.contact = d.contact;  // a hit wins over a block
-        at_.contactAt = frames_;
-    }
+    Touch(d);
     if (a.moveFrame > at_.v.activeEnd) out = Close();  // the window is over (what D shows now counts too)
     return out;
 }
 
-bool Judge::Rewind(uint32_t frames) {
+std::optional<Verdict> Judge::Rewind(uint32_t frames) {
     const uint64_t to = frames_ > frames ? frames_ - frames : 0;  // the last frame kept
     frames_ = to;
     step_.Rewind(to);
-    if (!at_.on) return false;
+    std::optional<Verdict> withdrawn;
+    if (given_ && givenAt_ > to) withdrawn = std::exchange(given_, std::nullopt);
+    if (!at_.on) return withdrawn;
     if (at_.openedAt > to) {  // the move started in the frames undone
-        const bool withdrawn = at_.decided;
         at_ = Attempt{};
         return withdrawn;
     }
-    bool withdrawn = false;
-    if (at_.decided && at_.decidedAt > to) {
-        at_.decided = false;
-        withdrawn = true;
-    }
+    if (withdrawn) at_.decided = false;  // its own: the move before is decided at the latest when this one starts
     if (at_.active && at_.activatedAt > to) at_.active = false;
     if (at_.contactAt > to) {
         at_.contact = Contact::None;

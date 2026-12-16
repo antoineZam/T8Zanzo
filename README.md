@@ -12,8 +12,9 @@ misses for another reason (range, crouching, backdash), and nothing changes in t
 > own works (`ghost_base`, `ghost_opacity_params` try others live). Now: the afterimage is a delayed echo, it follows
 > the fighter `ghost_delay` frames late while fading out, waits on the last pose it replayed when the fighter stops,
 > and follows its next movements (another step, a dash) from there. It starts when the game's player data says a
-> fighter starts a sidestep or a sidewalk: either fighter, the CPU too, and never on a jump or a crouch; there is no
-> evade check yet.
+> fighter starts a sidestep or a sidewalk: either fighter, the CPU too, and never on a jump or a crouch. The evade
+> rule now judges every attack of both fighters, in the log only (`EVADE` / `NO_EVADE` lines): the afterimage does
+> not wait for it yet.
 
 Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
 (`dinput8.dll`). It does not need T8VFX or T8Mods, and works next to
@@ -26,8 +27,8 @@ Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/Thirtee
 | J0 | Preparation: engine layer, names of the Unreal functions to call, test moves | done |
 | J1 | Spike: a frozen copy of the fighter on every sidestep (no detection) | works; colours and glasses missing |
 | J2 | Ghost material: translucent, tinted, fading | paused: a character material with its own fade works, not yet one every match loads; the delayed echo is written |
-| J3 | Measure the evade (positions, active frames, contact) and prove the rule outside the mod | in progress: both player structs recorded in Practice (`record`) and searched offline (`tools/find_fields.py`): the sidestep state, the attack type, the hit outcome, the move's active window and where each fighter stands and faces are found; the mod reads them every frame (`log_state`) |
-| J4 | The real mod: evade detection, afterimages, sound, settings | started: the afterimage comes with every real sidestep (the sidestep state, both fighters); the evade rule is not wired yet |
+| J3 | Measure the evade (positions, active frames, contact) and prove the rule outside the mod | in progress: both player structs recorded in Practice (`record`) and searched offline (`tools/find_fields.py`): the sidestep state, the attack type, the hit outcome, the move's active window and where each fighter stands and faces are found; the mod reads them every frame (`log_state`); the rule's thresholds are measured |
+| J4 | The real mod: evade detection, afterimages, sound, settings | started: the afterimage comes with every real sidestep (the sidestep state, both fighters); the evade rule judges each attack, in the log only (`log_evade`) |
 | J5 | Test matrix, performance, release | — |
 
 ## Build
@@ -104,6 +105,26 @@ The facing is the axis of the fighter's moves: it follows the other fighter when
 start-up, and holds while the fighter stands (a dummy does not turn when circled). The sidestep state is what starts
 an afterimage.
 
+The evade rule judges every attack of both fighters from these fields, in the log only for now (`log_evade = 1`, the
+default): once the attack's active window is over, an `EVADE` line if it missed because the defender stepped aside,
+otherwise a `NO_EVADE` line with the first condition that failed (`throw`, `homing`, `hit`, `blocked`,
+`not_stepping`, `out_of_range`, `not_in_line`, `still_in_line`), then what the defender was doing at the attack's first
+active frame (its move, its step, its simple state, its own attack):
+
+```
+EVADE P2 vs P1 move 1552 active 10-10: distance 71, angle 2.5 -> 42.8, step 8 frames before -> evaded | P1 in move 2264: sidestep, simple 1
+```
+
+`STATS EVADE` lines count them by reason when the match is left. Both fighters are judged once a game frame, with
+both readings of that frame (each fighter's new frame comes at its own pass of the hook). The thresholds were measured
+in Practice and are re-read when saved, as the other keys:
+| Key | Default | |
+|---|---|---|
+| `evade_max_distance` | 130 | the defender at most this far at the attack's first active frame, in cm (0: any distance); Reina's jab hit up to 110 cm, was blocked at 122 |
+| `evade_start_angle` | 30 | the defender at most this far off the attacker's facing when the attack starts, in degrees: an attack turns toward the defender during its start-up (jabs that hit started up to 25 degrees off), the 2nd hit of a string after an evade starts 43 degrees off or more |
+| `evade_angle` | 25 | the defender at least this far off the attacker's facing at the first active frame, in degrees (evades seen: 38 to 73) |
+| `evade_just_window` | 6 | a step begun at most this many frames before the first active frame makes a just evade (`JUST`) |
+
 An `.ini` written by an older build lacks the newer keys: they take their defaults until added (or delete the file to
 get a new one, with every key).
 
@@ -115,10 +136,11 @@ get a new one, with every key).
 | `src/ghosts` | the copies' host actor, spawned at each match, and each side's echo, started when the side's step begins: a ring of `ghost_delay` + 1 copies, the fighter copied into one each frame, the one of `ghost_delay` frames ago shown |
 | `src/echo` | the delayed echo in pure logic: which copy of the ring to write and to show at each frame, when to wait (the body moves no more) and when to follow again; a `GHOST_ECHO` line says what each echo did |
 | `src/materials` | J2 study (log only): the game's translucent materials and the overlays it sets on the fighters |
-| `src/evade` | J4 core, in pure logic: the evade rule (not called yet), fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends; rollbacks withdraw it. Its `StepWatch` says when a fighter's step begins: that starts the echo; `Distance` and `AngleOff` are the range and the angle off the attacker's facing it measures, and the `STATE` lines show |
+| `src/evade` | J4 core, in pure logic: the evade rule, fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends; rollbacks withdraw it. Its `StepWatch` says when a fighter's step begins: that starts the echo; `Distance` and `AngleOff` are the range and the angle off the attacker's facing it measures, and the `STATE` lines show |
 | `src/moves` | J3 study (log only, with `log_moves`): whether the player struct leads to the move record being played and its active window, as TKMovesets documents this build; its struct may start elsewhere than ours, so the shift is searched (`MOVE_REC_SHIFT`, `MOVE_REC` lines) |
 | `src/recfile`, `src/recorder` | J3 study (with `record`): the recording's file in pure logic (each side's words that changed since its frame before), and the recorder (the game thread copies both player structs and where both fighters are, the watch thread writes the file) |
-| `src/state` | the evade rule's fields read where the first recording found them (attack type, hit outcome, sidestep state, active window, position and facing), once per side and frame for every reader (the echo's start, `STATE` lines with `log_state`), and turned into what the rule takes (`ForRule`: cm and degrees in Unreal's world) |
+| `src/state` | the evade rule's fields read where the first recording found them (attack type, hit outcome, sidestep state, active window, position and facing), once per side and frame for every reader (the echo's start, `STATE` lines with `log_state`, the evade rule), each side's latest reading and when both are of the same game frame (`Latest`), and turned into what the rule takes (`ForRule`: cm and degrees in Unreal's world) |
+| `src/verdicts` | the evade rule run on the match: a judge for each fighter attacking the other, fed once a game frame with both fighters' readings of it (`state::Latest::Paired`), `EVADE` / `NO_EVADE` lines and their counts (`STATS EVADE`) with `log_evade`; nothing on screen depends on them yet |
 | `src/needs` | the Unreal names the next milestones use, logged at the first match |
 | `src/main.cpp` | start-up, match watch, game-thread callback |
 | `tests/` | tests run outside the game, listed in `tests/tests.txt` (those of `tests/linux.txt` also run on Linux); `tests/testing.h` holds what they share |
