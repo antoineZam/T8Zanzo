@@ -1,11 +1,11 @@
 // Checks the evade rule on made-up frame sequences, one per case of the design: an evade (just or not), a hit, a
 // block, no step, too far, not in line, still in line, a homing move, a throw, a move cut before its first active
 // frame, the cases measured in Practice that set the thresholds (a jab turning toward D during its start-up, the 2nd
-// hit of a string after an evade, the range), a chain, frames skipped, a move first seen past its window, a tracking
-// move with the facing known, moves that are not attacks, rollbacks (a replay gives the same verdict; a verdict given
-// in the frames undone is withdrawn and given back, also once its move is over; a move's end played again gives none),
-// the player data's values and their names, when a step begins on the states seen in game, the distance and the angle
-// off A's facing. No Windows: runs on Linux too.
+// hit of a string after an evade, the range), a chain, the hit of a move shown as the next one starts, frames skipped,
+// a move first seen past its window, a tracking move with the facing known, moves that are not attacks, rollbacks (a
+// replay gives the same verdict; a verdict given in the frames undone is withdrawn and given back, also once its move
+// is over; a move's end played again gives none), the player data's values and their names, when a step begins on the
+// states seen in game, the distance and the angle off A's facing. No Windows: runs on Linux too.
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -272,6 +272,24 @@ int Run() {
         if (auto x = j.Feed(next, scene.d)) v.push_back(*x);
         Check(One(v, Reason::Evaded) && v[0].move == 1452,
               "a move cut inside its window is decided when it ends" + Said(v));
+    }
+    {
+        evade::Judge j;  // seen in Practice: the 2nd hit of a string comes out on the frame the 1st one's hit shows
+        std::vector<evade::Verdict> v;
+        for (uint32_t f = 1; f <= 14; ++f) {
+            Fighter a = scene.a, d = scene.d;
+            a.moveFrame = f;
+            Sidestep(8)(f, a, d);  // 31 off the axis at the first active frame: an evade, but for the hit
+            if (auto x = j.Feed(a, d)) v.push_back(*x);
+        }
+        Fighter next = scene.a, d = scene.d;
+        next.move = 1453;
+        next.moveFrame = 1;
+        Sidestep(8)(15, next, d);
+        d.contact = Contact::Hit;
+        if (auto x = j.Feed(next, d)) v.push_back(*x);
+        Check(One(v, Reason::Hit) && v[0].move == 1452,
+              "a hit shown as the next move starts is the ended move's: hit, not an evade" + Said(v));
     }
     {
         evade::Judge j;  // frames 11 and 12 never seen (a hitch): the first active frame is the first seen after

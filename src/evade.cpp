@@ -250,14 +250,26 @@ std::optional<Verdict> Judge::Close() {
     return v;
 }
 
+void Judge::Touch(const Fighter& d) {
+    if (d.contact != at_.contact && (d.contact == Contact::Hit || at_.contact == Contact::None)) {
+        at_.contact = d.contact;
+        at_.contactAt = frames_;
+    }
+}
+
 std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
     ++frames_;
     step_.Feed(d.step, frames_);
 
     std::optional<Verdict> out;
     if (at_.on && (a.move != at_.move || a.moveFrame < at_.lastFrame)) {  // A's move changed, or started again
-        if (at_.active && !at_.decided) out = Close();                    // ended inside its window: decided now
-        at_ = Attempt{};                                                  // ended before it: nothing to say
+        if (at_.active && !at_.decided) {  // ended inside its window, or on the frame after: decided now
+            // D shows a contact a frame late: what it shows now is the ended move's, A's new one is at its start
+            // (in Practice the 2nd hit of a string came out on the very frame its 1st one's hit showed).
+            Touch(d);
+            out = Close();
+        }
+        at_ = Attempt{};  // ended before it: nothing to say
     }
     // An attack from its start-up, or at the latest its first active frame: what comes later has no start to judge by.
     if (!at_.on && IsAttack(a) && a.moveFrame <= a.activeStart) Open(a, d);
@@ -267,10 +279,7 @@ std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
     if (!at_.active && a.tracking == Tracking::Homing) at_.homing = true;  // the start-up says how it tracks
     if (!at_.active && a.moveFrame >= at_.v.activeStart) Activate(a, d);
     if (!at_.active) return out;
-    if (d.contact != at_.contact && (d.contact == Contact::Hit || at_.contact == Contact::None)) {
-        at_.contact = d.contact;  // a hit wins over a block
-        at_.contactAt = frames_;
-    }
+    Touch(d);
     if (a.moveFrame > at_.v.activeEnd) out = Close();  // the window is over (what D shows now counts too)
     return out;
 }

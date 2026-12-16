@@ -154,6 +154,7 @@ class Judge {
     std::optional<Verdict> Close();
     void Open(const Fighter& a, const Fighter& d);
     void Activate(const Fighter& a, const Fighter& d);
+    void Touch(const Fighter& d);  // D's contact at this frame, a hit winning over a block
 
     Rules rules_;
     Attempt at_;
