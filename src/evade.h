@@ -85,8 +85,8 @@ struct Rules {
     // a string after an evade starts 42.8 and 53.9 degrees off (D is where the 1st hit's step took it): not in line.
     float startAngle = 30;
     // C6: D at least this far off A's facing at the first active frame (degrees). With D stepping and no contact:
-    // 38 to 73 degrees, but 7.7 once (a jab that missed D in line). The angle alone does not tell an evade from a hit
-    // (hits while stepping went up to 39 degrees): C3 does.
+    // 38 to 73 degrees, but 7.7 and 19.9 once each (moves that missed D in line, at 92 and 129 cm). The angle alone
+    // does not tell an evade from a hit (hits while stepping went up to 39 degrees): C3 does.
     float evadeAngle = 25;
     // The step began at most this many frames before the first active frame: "just" (the evades of a jab: 2 to 15
     // frames, mostly 6 to 10; to be set with the just tier, step 7).
