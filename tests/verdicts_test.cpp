@@ -1,0 +1,126 @@
+// Checks the evade rule run on a match (src/verdicts.*) on fake player structs read by the tracker and state::Read, as
+// in game: each side's new frame at its own pass of the hook (P1's first, as at the start of most moves in Practice)
+// and the two frame counters apart. The dummy's jab sidestepped by P1 is one evade, judged once a game frame; a jab
+// that hits is one hit; a rollback withdraws the verdict given in the frames it plays again and the replay gives it
+// again; other fighters (a player struct that changed) are judged from nothing, the move of the fighter gone left
+// undecided. What MatchLeft counts, cleared at each call.
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <numbers>
+#include <string>
+
+#include "../src/state.h"
+#include "../src/verdicts.h"
+#include "testing.h"
+
+using namespace zanzo;
+using testing::Check;
+
+namespace {
+
+template <class T>
+void Put(testing::FakePlayer& p, uint32_t offset, const T& v) {
+    memcpy(p.mem + offset, &v, sizeof v);
+}
+
+bool Has(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
+
+constexpr uint32_t kStanding = 32769, kJab = 1552, kStep = 2264, kAtRest = 0xC00000, kHigh = 0xA00005;
+
+// One side of the match, shown one game frame at a time: its frame counter, move, move frame and the fields the rule
+// reads, where it stands (cm) and faces (degrees), in the player struct as the game keeps them.
+struct Side {
+    testing::FakePlayer p;
+    uint32_t frame;
+    uint8_t jab[0x448] = {};  // the jab's move record, active on its frame 10 (read by copy: no alignment needed)
+    explicit Side(uint32_t firstFrame) : frame(firstFrame) {
+        const uint32_t window[2] = {10, 10};
+        memcpy(jab + state::kActiveWindow, window, sizeof window);
+    }
+    uintptr_t Address() const { return p.Address(); }
+    void Show(uint32_t move, uint32_t moveFrame, uint32_t attack, uint32_t complexState, uint32_t outcome, float x,
+              float y, float yaw) {
+        p.Set(++frame, move, 0, moveFrame);
+        const uintptr_t record = move == kJab ? reinterpret_cast<uintptr_t>(jab) : 0;
+        Put(p, state::kCurrentMove, record);
+        Put(p, state::kAttackType, attack);
+        Put(p, state::kComplexState, complexState);
+        Put(p, state::kHitOutcome, outcome);
+        Put(p, state::kSimpleState, uint32_t{1});
+        Put(p, state::kPosition, std::array<float, 3>{-y * state::kUnitsPerCm, 0.0F, x * state::kUnitsPerCm});
+        Put(p, state::kFacing, -yaw * std::numbers::pi_v<float> / 180);
+    }
+    void Back(uint32_t frames) { frame -= frames; }  // a rollback: the next frame shown is a frame seen before
+};
+
+// The hook's passes: the tracker, state::Read, Latest and the verdicts, as main.cpp calls them.
+struct Match {
+    Side p1{500}, p2{7200};  // apart, as in Practice on 2026-12-16 (P1's counter starts again, P2's goes on)
+    uintptr_t players[2] = {p1.Address(), p2.Address()};
+    track::Tracker tracker{"TEST"};
+    state::Latest latest;
+    Match() { tracker.SetLogMoves(false); }
+    void Pass() {
+        if (!tracker.Sample(players, game::Offsets{})) return;
+        latest.Update(players, state::Read(players, tracker));
+        verdicts::OnFrame(latest, tracker);
+    }
+    // Game frame k of a scene: P1, then (at the next pass) P2. The dummy (P2, at x 40 facing -x) jabs from frame 1;
+    // P1 (at x -40, 80 cm away) sidesteps from frame `step` on, 6 cm a frame off the jab's axis, or is hit from frame
+    // 10 on (`hit`). Frame 21: the dummy stands again.
+    void Frame(uint32_t k, uint32_t step, bool hit) {
+        const bool stepping = k >= step;
+        const float aside = stepping ? 6.0F * static_cast<float>(k - step + 1) : 0;
+        p1.Show(stepping ? kStep : kStanding, k, kAtRest, stepping ? 15 : 0, hit && k >= 10 ? 12 : 0, -40, 600 + aside,
+                0);
+        Pass();
+        if (k <= 20)
+            p2.Show(kJab, k, kHigh, k < 10 ? 5 : 10, 0, 40, 600, 180);
+        else
+            p2.Show(kStanding, k - 20, kAtRest, 0, 0, 40, 600, 180);
+        Pass();
+    }
+};
+
+}  // namespace
+
+int wmain() {
+    Match m;
+    for (uint32_t k = 1; k <= 21; ++k) m.Frame(k, 4, false);
+    std::array<std::string, 2> said = verdicts::MatchLeft();
+    Check(Has(said[1], "P2 vs P1 judged=1 evaded=1 ") && Has(said[1], " just=1 withdrawn=0 frames=21"),
+          "the dummy's jab sidestepped 6 frames before its first active frame: one just evade, 21 game frames judged "
+          "once each though each came at two passes: " +
+              said[1]);
+    Check(Has(said[0], "P1 vs P2 judged=0 ") && Has(said[0], " frames=21"), "P1 attacked nothing: " + said[0]);
+    said = verdicts::MatchLeft();
+    Check(Has(said[1], "judged=0 ") && Has(said[1], " frames=0"), "counted from 0 again: " + said[1]);
+
+    for (uint32_t k = 1; k <= 21; ++k) m.Frame(k, 99, true);
+    said = verdicts::MatchLeft();
+    Check(Has(said[1], "judged=1 evaded=0 ") && Has(said[1], " hit=1 "), "the jab hits P1 standing: a hit: " + said[1]);
+
+    // A rollback: after frame 13, both sides play frames 11 to 13 again (P1 first, as their new frames come).
+    for (uint32_t k = 1; k <= 13; ++k) m.Frame(k, 4, false);
+    m.p1.Back(3);
+    m.p2.Back(3);
+    for (uint32_t k = 11; k <= 21; ++k) m.Frame(k, 4, false);
+    said = verdicts::MatchLeft();
+    Check(Has(said[1], "judged=1 evaded=1 ") && Has(said[1], " withdrawn=1 frames=24"),
+          "a rollback past the verdict (given at frame 11) withdraws it, the replay gives it again: one evade: " +
+              said[1]);
+
+    // Other fighters: P2's player struct changes during the jab's active frame. Nothing of the jab is judged, whereas
+    // the same judge would have decided it, cut inside its window.
+    for (uint32_t k = 1; k <= 10; ++k) m.Frame(k, 4, false);
+    Side other(900);
+    m.players[1] = other.Address();
+    m.p1.Show(kStep, 11, kAtRest, 15, 0, -40, 650, 0);
+    m.Pass();
+    other.Show(kStanding, 1, kAtRest, 0, 0, 40, 600, 180);
+    m.Pass();
+    said = verdicts::MatchLeft();
+    Check(Has(said[1], "judged=0 "), "a new player struct: the move of the fighter gone is not judged: " + said[1]);
+    return testing::Verdict();
+}

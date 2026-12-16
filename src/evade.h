@@ -125,7 +125,7 @@ std::string Describe(const Verdict& v, const char* attacker, const char* defende
 // One direction of the match: A attacking D (two of them for a match). Feed it every game frame, in order.
 class Judge {
    public:
-    explicit Judge(const Rules& rules = {}) : rules_(rules) {}
+    explicit Judge(const Rules& rules = {}) noexcept : rules_(rules) {}
     void SetRules(const Rules& rules) { rules_ = rules; }
 
     // A and D at this frame. A verdict on the frame A's active window is over (its move went past the window, or

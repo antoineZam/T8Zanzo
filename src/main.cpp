@@ -22,6 +22,7 @@
 #include "state.h"
 #include "track.h"
 #include "ue.h"
+#include "verdicts.h"
 #include "version.h"
 
 using namespace zanzo;
@@ -97,6 +98,7 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
         moves::OnFrame(players, g_tracker);  // J3 study: with log_moves, the move record behind each move (MOVE_REC)
         recorder::OnFrame(players);          // J3 study: with record, both player structs into a file
         state::OnFrame(now, g_latest);       // with log_state, the evade rule's fields of both sides (STATE)
+        verdicts::OnFrame(g_latest, g_tracker);  // the evade rule on both sides, once a game frame (EVADE lines)
     }
 }
 
@@ -244,6 +246,8 @@ void WatchMatches() {
                     static_cast<unsigned long long>(hook::Faults()));
                 g_tracker.LogStatsAndReset();
                 Log("GHOSTS %s", ghosts::MatchLeft().c_str());
+                for (const std::string& line : verdicts::MatchLeft())
+                    if (settings::Current().logEvade) Log("STATS EVADE %s", line.c_str());
                 break;
             case game::MatchClock::Event::None:
                 break;
