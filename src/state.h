@@ -20,13 +20,14 @@ constexpr uint32_t kHitOutcome = 0x634;   // on the defender, for the whole reac
                                           // standing, 10 counter hit standing (hit during its own move), 1 blocked
                                           // standing, 3 juggle, 4 screw, 9 and 16 (TekkenBot 0x5F0; 2 not seen yet)
 constexpr uint32_t kSimpleState = 0x688;  // 3 or 1 standing, 2 blocking, 7 / 6 / 5 crouching, 25 airborne, 12 down,
-                                          // 14 juggled (TekkenBot 0x640)
+                                          // 14 juggled, 20 rolling aside on the ground (TekkenBot 0x640)
 constexpr uint32_t kStun = 0x68C;         // 0x100 getting hit or blocking (TekkenBot's 0x01000100 for a block is not
                                           // what this build shows: the hit outcome tells them apart) (TekkenBot 0x644)
-constexpr uint32_t kComplexState =
-    0x6D4;  // 15 sidestep, 28 sidewalk, 16 recovering (the first frames of a step up,
-            // the end of a step), 11 blocking, 12 walking, never 15 crouching or in a
-            // jump; a move's tracking: 1 homing (a throw), 3 5 7 then 10 (TekkenBot 0x68C)
+// The complex state: 15 sidestep, 28 sidewalk, 16 recovering (the first frames of a step up, the end of a step), 11
+// blocking, 12 walking, never 15 crouching or in a jump. 15 also comes with a side roll on the ground (simple state 20:
+// the dummy's moves 436, 440, 449) and with an attack that starts by stepping aside (Reina's 1630, a mid), seen in game
+// on 2026-12-16. For a move, how it tracks: 1 homing (a throw), 3 5 7 then 10 (TekkenBot 0x68C).
+constexpr uint32_t kComplexState = 0x6D4;
 constexpr uint32_t kCurrentMove = 0x3E0;   // the move record being played (TKMovesets); a defender's reaction is a
                                            // record of the attacker's moveset
 constexpr uint32_t kActiveWindow = 0x158;  // in a move record: first and last active frames (0, 0: no hitbox)
