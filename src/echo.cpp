@@ -13,8 +13,28 @@ int Echo::Start(const Rules& rules) {
     if (rules_.delay > kMaxDelay) rules_.delay = kMaxDelay;
     if (rules_.life < 1) rules_.life = 1;
     on_ = true;
+    if (!rules_.hidden) {  // seen from its first frame
+        visible_ = true;
+        revealedAt_ = 0;
+    }
     Stepped();
     return hide;
+}
+
+int Echo::Reveal() {
+    if (!on_) return -1;
+    revealing_ = !visible_;
+    if (visible_) return -1;  // already shown (by an earlier reveal)
+    visible_ = true;
+    if (revealedAt_ < 0) revealedAt_ = k_ + 1;
+    return shown_;
+}
+
+int Echo::Withdraw() {
+    if (!on_ || !revealing_) return -1;
+    revealing_ = visible_ = false;
+    hiddenAt_ = k_;
+    return shown_;
 }
 
 void Echo::Stepped() {
@@ -24,13 +44,13 @@ void Echo::Stepped() {
 }
 
 int Echo::Stop() {
-    const int hide = on_ ? shown_ : -1;
-    on_ = false;
+    const int hide = on_ && visible_ ? shown_ : -1;
+    on_ = visible_ = revealing_ = false;
     shown_ = -1;
     return hide;
 }
 
-Step Echo::Feed(const Sample& now) {
+Step Echo::Feed(const Sample& now, bool awaited) {
     Step out;
     if (!on_) return out;
     ++k_;
@@ -53,8 +73,11 @@ Step Echo::Feed(const Sample& now) {
         if (movingFrom_ < 0 && moved >= rules_.moving) movingFrom_ = k_;
     }
     last_ = now;
-    if (k_ >= rules_.life) {  // its time is up
+    // Its time is up (counted from when it was first shown), or it is hidden and no evade can show it any more.
+    const bool timeUp = revealedAt_ >= 0 && k_ - revealedAt_ >= rules_.life;
+    if (timeUp || (!visible_ && !awaited)) {
         out.over = true;
+        out.dropped = !timeUp;
         out.hide = Stop();
         return out;
     }
@@ -90,16 +113,19 @@ Step Echo::Feed(const Sample& now) {
     writtenAt_[out.write] = k_;
     const int show = echo::Shown(v_, rules_.delay);
     if (show != shown_) {
-        out.hide = shown_;
-        out.show = show;
+        if (visible_) {  // hidden, the ring goes on all the same: a Reveal shows the copy of `delay` frames ago
+            out.hide = shown_;
+            out.show = show;
+        }
         shown_ = show;
     }
     return out;
 }
 
 float Echo::Fade() const {
+    if (revealedAt_ < 0) return 1.0F;
     const float life = static_cast<float>(rules_.life), half = life / 2;
-    const float k = static_cast<float>(k_);
+    const float k = static_cast<float>(k_ - revealedAt_);
     if (k <= half) return 1.0F;
     const float left = (life - k) / (life - half);
     return left > 0 ? left : 0.0F;
@@ -107,8 +133,11 @@ float Echo::Fade() const {
 
 std::string Echo::Describe() const {
     char b[256];
-    snprintf(b, sizeof b, "delay %d, life %d, %d frame(s): steps at", rules_.delay, rules_.life, k_ + 1);
+    snprintf(b, sizeof b, "delay %d, life %d, %d frame(s), ", rules_.delay, rules_.life, k_ + 1);
     std::string out = b;
+    out += revealedAt_ < 0 ? "never shown" : "shown from " + std::to_string(revealedAt_);
+    if (hiddenAt_ >= 0) out += ", hidden again at " + std::to_string(hiddenAt_);
+    out += ": steps at";
     for (int i = 0; i < steps_ && i < kNoted; ++i) out += " " + std::to_string(stepAt_[i]);
     if (steps_ > kNoted) out += " ...";
     out += ", first move " + std::to_string(firstMove_) + ", moves";

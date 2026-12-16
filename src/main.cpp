@@ -94,11 +94,13 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
         // The evade rule's fields of each side with a new frame, read once for every reader below.
         const state::Sides now = state::Read(players, g_tracker);
         g_latest.Update(players, now);  // and each side's latest reading, for the readers comparing both sides
-        ghosts::OnFrame(now, g_gameCallsAllowed);
+        state::OnFrame(now, g_latest);  // with log_state, the evade rule's fields of both sides (STATE)
+        // The evade rule on both sides, once a game frame (EVADE lines), then the afterimage: an echo is shown at the
+        // pass its EVADE is given.
+        const verdicts::Defenders rule = verdicts::OnFrame(g_latest, g_tracker);
+        ghosts::OnFrame(now, rule, g_gameCallsAllowed);
         moves::OnFrame(players, g_tracker);  // J3 study: with log_moves, the move record behind each move (MOVE_REC)
         recorder::OnFrame(players);          // J3 study: with record, both player structs into a file
-        state::OnFrame(now, g_latest);       // with log_state, the evade rule's fields of both sides (STATE)
-        verdicts::OnFrame(g_latest, g_tracker);  // the evade rule on both sides, once a game frame (EVADE lines)
     }
 }
 

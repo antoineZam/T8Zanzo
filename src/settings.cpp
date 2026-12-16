@@ -37,20 +37,29 @@ const std::vector<Key>& Keys() {
          .member = &Settings::logEvade,
          .help = "with log = 1: the evade rule's verdict on each attack of both sides (EVADE or NO_EVADE lines, with\n"
                  "why, the distance, the angles and what the defender was doing), and their counts at the end of each\n"
-                 "match (STATS EVADE lines; test version: the afterimage does not wait for them yet)"},
+                 "match (STATS EVADE lines); when an afterimage is shown or hidden for them (GHOST_SHOW, GHOST_HIDE)"},
         {.name = "record",
          .member = &Settings::record,
          .help = "1 = record both fighters' data at every frame into Zanzo-<date>-<time>.rec next to Zanzo.asi,\n"
                  "to find where the game keeps the sidestep, the attack and its outcome, where the fighters stand\n"
                  "and face (development: tools/find_fields.py reads it); each switch to 1 starts a new file / 0 = no\n"
                  "recording"},
+        {.name = "evade",
+         .member = &Settings::evade,
+         .help = "the evade rule says whether an attack missed because the defender stepped aside (EVADE lines with\n"
+                 "log_evade). 1 = an afterimage only then: each step is followed unseen, shown when the rule says it\n"
+                 "evaded an attack, dropped otherwise / 0 = an afterimage on every step (the verdicts only in the\n"
+                 "log). From the next step",
+         .section = "EVADE RULE"},
+        {.name = "evade_sides",
+         .member = &Settings::evadeSides,
+         .help = "whose evades show an afterimage (evade = 1): both, p1 or p2",
+         .hi = 4,
+         .choices = "both p1 p2"},
         {.name = "evade_max_distance",
          .member = &Settings::evadeMaxDistance,
-         .help = "the evade rule, which says whether an attack missed because the defender stepped aside (EVADE lines\n"
-                 "with log_evade). How far the defender may be at the attack's first active frame, in cm (0 = any\n"
-                 "distance): farther, the attack may have missed for its range (Reina's jab hit up to 110 cm and was\n"
-                 "blocked at 122)",
-         .section = "EVADE RULE",
+         .help = "how far the defender may be at the attack's first active frame, in cm (0 = any distance): farther,\n"
+                 "the attack may have missed for its range (Reina's jab hit up to 110 cm and was blocked at 122)",
          .lo = 0,
          .hi = 1000},
         {.name = "evade_start_angle",
@@ -75,14 +84,16 @@ const std::vector<Key>& Keys() {
          .hi = 60},
         {.name = "ghosts",
          .member = &Settings::ghosts,
-         .help = "1 = an afterimage of each fighter when it steps aside (the game's sidestep or sidewalk state: the\n"
-                 "CPU's and the dummy's steps too, none on a jump or a crouch): it follows the fighter ghost_delay\n"
-                 "frames late while fading out, stops where the fighter stops, follows its next movements (test\n"
-                 "version: every step shows one; the evade rule's verdicts are only in the log, log_evade) / 0 = none",
+         .help =
+             "1 = an afterimage of a fighter that evades an attack by stepping aside (evade = 1; on every step\n"
+             "with evade = 0): the game's sidestep or sidewalk state, the CPU's and the dummy's steps too, none on\n"
+             "a jump or a crouch. It follows the fighter ghost_delay frames late while fading out, stops where the\n"
+             "fighter stops, follows its next movements / 0 = none",
          .section = "AFTERIMAGES"},
         {.name = "ghost_frames",
          .member = &Settings::ghostFrames,
-         .help = "how long the afterimage stays from the start of the step, in frames (60 = one second)",
+         .help = "how long the afterimage stays once shown, in frames (60 = one second): shown when the evade rule\n"
+                 "decides, 8 to 45 frames after the step began in Practice (on every step: from the step's start)",
          .lo = 1,
          .hi = 600},
         {.name = "ghost_delay",
@@ -189,16 +200,27 @@ double Number(const std::string& key, const std::string& v, double lo, double hi
     return x;
 }
 
-// A text: kept as written (trimmed) if it fits in `longest` characters and holds no control character; otherwise
-// `keep`. A list of pairs (ghost_scalars) must also read as one.
-std::string Text(const std::string& key, const std::string& v, size_t longest, const std::string& keep,
-                 std::string& notes) {
+// A text: kept as written (trimmed) if it fits in the key's longest length and holds no control character; otherwise
+// `keep`. A list of pairs (ghost_scalars) must also read as one; a text with choices must be one of them (taken in
+// lower case).
+std::string Text(const Key& k, const std::string& v, const std::string& keep, std::string& notes) {
+    const std::string key = k.name;
+    const size_t longest = static_cast<size_t>(k.hi);
     const bool control =
         std::any_of(v.begin(), v.end(), [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; });
     if (v.size() > longest || control) {
         notes += " " + key + ": " +
                  (control ? "a control character" : "longer than " + Num(static_cast<double>(longest))) +
                  ", the value in force kept;";
+        return keep;
+    }
+    if (k.choices) {
+        std::string word = v;
+        for (char& c : word) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+        std::istringstream choices(k.choices);
+        for (std::string choice; choices >> choice;)
+            if (word == choice) return word;
+        notes += " " + key + " = " + v + ": not one of " + k.choices + ", the value in force kept;";
         return keep;
     }
     if (key == "ghost_scalars") {
@@ -285,7 +307,7 @@ Settings Parse(const std::string& text, const Settings& previous, std::string& n
             [&](auto member) {
                 using T = std::remove_cvref_t<decltype(s.*member)>;
                 if constexpr (std::is_same_v<T, std::string>) {
-                    s.*member = Text(key, value, static_cast<size_t>(k->hi), previous.*member, notes);
+                    s.*member = Text(*k, value, previous.*member, notes);
                 } else {
                     double kept = static_cast<double>(previous.*member);
                     s.*member = static_cast<T>(Number(key, value, k->lo, k->hi, kept, std::is_integral_v<T>, notes));
@@ -340,6 +362,8 @@ evade::Rules EvadeRules(const Settings& s) {
             .evadeAngle = s.evadeAngle,
             .justWindow = static_cast<uint32_t>(s.evadeJustWindow)};
 }
+
+bool EvadeSide(const Settings& s, int side) { return s.evadeSides == "both" || s.evadeSides == (side ? "p2" : "p1"); }
 
 const Settings& Current() {
     const Settings* p = g_current.load();

@@ -36,27 +36,24 @@ struct Judging {
 };
 Judging g;
 
-}  // namespace
-
-void OnFrame(const state::Latest& latest, const track::Tracker& tracker) {
-    g.replayed = std::max({g.replayed, tracker.Replayed(0), tracker.Replayed(1)});
-    const std::optional<state::Fighter>& one = latest[0];
-    const std::optional<state::Fighter>& two = latest[1];
-    if (!latest.Paired() || !one || !two) return;                      // the frame's other side is still to come
-    if (one->player != g.players[0] || two->player != g.players[1]) {  // other fighters: nothing of those before
+// Both judges fed a game frame: P1 and P2 as they were at it. What they decided goes into `out`.
+void JudgeFrame(const state::Fighter& one, const state::Fighter& two, Defenders& out) {
+    if (one.player != g.players[0] || two.player != g.players[1]) {  // other fighters: nothing of those before
         g = Judging();
-        g.players[0] = one->player;
-        g.players[1] = two->player;
+        g.players[0] = one.player;
+        g.players[1] = two.player;
     }
     const settings::Settings& set = settings::Current();
     const evade::Rules rules = settings::EvadeRules(set);
-    const evade::Fighter f[2] = {state::ForRule(*one), state::ForRule(*two)};
+    const evade::Fighter f[2] = {state::ForRule(one), state::ForRule(two)};
     for (int a = 0; a < 2; ++a) {
         evade::Judge& judge = g.judges[a];
+        Defender& d = out[1 - a];
         if (g.replayed)
             if (const std::optional<evade::Verdict> w = judge.Rewind(g.replayed)) {
                 g_counts[a].Add(*w, -1);
                 ++g_counts[a].withdrawn;
+                d.withdrawn = w->reason == evade::Reason::Evaded;
                 if (set.logEvade)
                     Log("EVADE_WITHDRAWN (a rollback plays %u frame(s) again): %s", g.replayed,
                         evade::Describe(*w, kSide[a], kSide[1 - a]).c_str());
@@ -65,10 +62,23 @@ void OnFrame(const state::Latest& latest, const track::Tracker& tracker) {
         if (const std::optional<evade::Verdict> v = judge.Feed(f[a], f[1 - a])) {
             g_counts[a].Add(*v, 1);
             if (set.logEvade) Log("%s", evade::Describe(*v, kSide[a], kSide[1 - a]).c_str());
+            if (v->reason == evade::Reason::Evaded) d.evaded = v;
         }
     }
     g.replayed = 0;
     ++g_frames;
+}
+
+}  // namespace
+
+Defenders OnFrame(const state::Latest& latest, const track::Tracker& tracker) {
+    Defenders out;
+    g.replayed = std::max({g.replayed, tracker.Replayed(0), tracker.Replayed(1)});
+    const std::optional<state::Fighter>& one = latest[0];
+    const std::optional<state::Fighter>& two = latest[1];
+    if (latest.Paired() && one && two) JudgeFrame(*one, *two, out);  // else the frame's other side is still to come
+    for (int a = 0; a < 2; ++a) out[1 - a].pending = g.judges[a].Pending();
+    return out;
 }
 
 std::array<std::string, 2> MatchLeft() {

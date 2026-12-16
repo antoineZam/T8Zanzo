@@ -222,27 +222,22 @@ void Judge::Activate(const Fighter& a, const Fighter& d) {
     at_.v.defender = d;
 }
 
+Reason Judge::Why() const {
+    const Verdict& v = at_.v;
+    if (at_.startA.attack == Attack::Throw) return Reason::Throw;
+    if (at_.homing) return Reason::Homing;
+    if (at_.contact == Contact::Hit) return Reason::Hit;
+    if (at_.contact == Contact::Blocked) return Reason::Blocked;
+    if (v.stepLead < 0) return Reason::NotStepping;
+    if (rules_.maxDistance > 0 && v.distance > rules_.maxDistance) return Reason::OutOfRange;
+    if (v.angleAtStart > rules_.startAngle) return Reason::NotInLine;
+    if (v.angleAtActive < rules_.evadeAngle) return Reason::StillInLine;
+    return Reason::Evaded;
+}
+
 std::optional<Verdict> Judge::Close() {
     Verdict v = at_.v;
-    const Fighter& a = at_.startA;
-    if (a.attack == Attack::Throw)
-        v.reason = Reason::Throw;
-    else if (at_.homing)
-        v.reason = Reason::Homing;
-    else if (at_.contact == Contact::Hit)
-        v.reason = Reason::Hit;
-    else if (at_.contact == Contact::Blocked)
-        v.reason = Reason::Blocked;
-    else if (v.stepLead < 0)
-        v.reason = Reason::NotStepping;
-    else if (rules_.maxDistance > 0 && v.distance > rules_.maxDistance)
-        v.reason = Reason::OutOfRange;
-    else if (v.angleAtStart > rules_.startAngle)
-        v.reason = Reason::NotInLine;
-    else if (v.angleAtActive < rules_.evadeAngle)
-        v.reason = Reason::StillInLine;
-    else
-        v.reason = Reason::Evaded;
+    v.reason = Why();
     v.just = v.reason == Reason::Evaded && static_cast<uint32_t>(v.stepLead) <= rules_.justWindow;
     at_.decided = true;
     given_ = v;

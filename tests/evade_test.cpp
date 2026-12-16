@@ -4,8 +4,9 @@
 // hit of a string after an evade, the range), a chain, the hit of a move shown as the next one starts, frames skipped,
 // a move first seen past its window, a tracking move with the facing known, moves that are not attacks, rollbacks (a
 // replay gives the same verdict; a verdict given in the frames undone is withdrawn and given back, also once its move
-// is over; a move's end played again gives none), the player data's values and their names, when a step begins on the
-// states seen in game, the distance and the angle off A's facing. No Windows: runs on Linux too.
+// is over; a move's end played again gives none), when an evade may still come (what D's afterimage waits for), the
+// player data's values and their names, when a step begins on the states seen in game, the distance and the angle off
+// A's facing. No Windows: runs on Linux too.
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -381,6 +382,49 @@ int Run() {
         }
         Check(!withdrawn && One(v, Reason::Evaded),
               "the end of a move decided before the rollback, played again: no 2nd verdict" + Said(v));
+    }
+    {
+        // Whether an evade may still come (D's afterimage waits for it): from the first active frame (12) of a move
+        // sidestepped to its verdict (15), also once D's step is over (seen in Practice: D jabbed out of it on the
+        // deciding frame); from no frame on after a contact, or with D not stepping; not after a rollback before the
+        // first active frame.
+        auto pending = [&](evade::Judge& j, auto shape, uint32_t frames) {
+            std::string at;
+            for (uint32_t f = 1; f <= frames; ++f) {
+                Fighter a = scene.a, d = scene.d;
+                a.moveFrame = f;
+                shape(f, a, d);
+                const std::optional<evade::Verdict> v = j.Feed(a, d);
+                if (j.Pending()) at += " " + std::to_string(f);
+                if (v) at += std::string(" -> ") + evade::Name(v->reason);
+            }
+            return at;
+        };
+        evade::Judge j, k, l, m, n;
+        const std::string evaded = pending(j, Sidestep(8), 16);
+        const std::string left = pending(
+            k,
+            [](uint32_t f, Fighter& a, Fighter& d) {
+                Sidestep(8)(f, a, d);
+                if (f >= 13) d.step = Step::None;  // D's step over after the first active frame
+            },
+            16);
+        const std::string hit = pending(
+            l,
+            [](uint32_t f, Fighter& a, Fighter& d) {
+                Sidestep(8)(f, a, d);
+                if (f >= 13) d.contact = Contact::Hit;
+            },
+            16);
+        const std::string standing = pending(m, [](uint32_t, Fighter&, Fighter&) {}, 16);
+        Check(
+            evaded == " 12 13 14 -> evaded" && left == evaded && hit == " 12 -> hit" && standing == " -> not_stepping",
+            "an evade may still come from the first active frame to the verdict, D's step over or not; not after "
+            "a contact, nor with D not stepping:" +
+                evaded + " |" + left + " |" + hit + " |" + standing);
+        const std::string before = pending(n, Sidestep(8), 13);
+        n.Rewind(3);  // back to frame 10: the first active frame is undone
+        Check(before == " 12 13" && !n.Pending(), "a rollback before the first active frame: no evade to wait for");
     }
     {
         evade::Judge j;  // frames 1 to 12 never seen: the move's start is missed
