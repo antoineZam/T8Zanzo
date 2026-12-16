@@ -71,9 +71,10 @@ struct Match {
         latest.Update(players, state::Read(players, tracker));
         const verdicts::Defenders said = verdicts::OnFrame(latest, tracker);
         for (int s = 0; s < 2; ++s) {
-            if (said[s].withdrawn) seen[s] += " withdrawn@" + at;
-            if (said[s].evaded) seen[s] += " EVADE@" + at + "(" + std::to_string(said[s].evaded->move) + ")";
-            if (said[s].pending) seen[s] += " pending@" + at;
+            const verdicts::Defender& d = said[s];  // one optional checked once, as clang-tidy 18 wants
+            if (d.withdrawn) seen[s] += " withdrawn@" + at;
+            if (d.evaded) seen[s] += " EVADE@" + at + "(" + std::to_string(d.evaded->move) + ")";
+            if (d.pending) seen[s] += " pending@" + at;
         }
     }
     std::string Seen(int s) { return std::exchange(seen[s], std::string()); }

@@ -4,7 +4,6 @@
 #include <atomic>
 #include <cstdio>
 #include <optional>
-#include <utility>
 
 #include "evade.h"
 #include "log.h"
@@ -60,10 +59,10 @@ void JudgeFrame(const state::Fighter& one, const state::Fighter& two, Defenders&
                         evade::Describe(*w, kSide[a], kSide[1 - a]).c_str());
             }
         judge.SetRules(rules);
-        if (std::optional<evade::Verdict> v = judge.Feed(f[a], f[1 - a])) {
+        if (const std::optional<evade::Verdict> v = judge.Feed(f[a], f[1 - a])) {
             g_counts[a].Add(*v, 1);
             if (set.logEvade) Log("%s", evade::Describe(*v, kSide[a], kSide[1 - a]).c_str());
-            if (v->reason == evade::Reason::Evaded) d.evaded = std::move(v);
+            if (v->reason == evade::Reason::Evaded) d.evaded = v;
         }
     }
     g.replayed = 0;
