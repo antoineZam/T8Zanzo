@@ -177,14 +177,20 @@ const char* Name(Reason r) {
     return "?";
 }
 
-std::string Describe(const Verdict& v) {
-    char b[200];
+std::string Describe(const Verdict& v, const char* attacker, const char* defender) {
     char step[48] = "no step";
     if (v.stepLead >= 0) snprintf(step, sizeof step, "step %d frames before", v.stepLead);
-    snprintf(b, sizeof b, "%s move %u active %u-%u: distance %.0f, angle %.0f -> %.0f, %s -> %s",
-             v.reason == Reason::Evaded ? "EVADE" : "NO_EVADE", v.move, v.activeStart, v.activeEnd, v.distance,
-             v.angleAtStart, v.angleAtActive, step,
-             v.reason == Reason::Evaded ? (v.just ? "JUST" : "evaded") : Name(v.reason));
+    const Fighter& d = v.defender;
+    const bool stepping = d.step != Step::None, attacking = d.attack != Attack::None;
+    char b[320];
+    snprintf(b, sizeof b,
+             "%s %s vs %s move %u active %u-%u: distance %.0f, angle %.1f -> %.1f, %s -> %s | %s in move %u: %s%s"
+             "simple %u%s%s",
+             v.reason == Reason::Evaded ? "EVADE" : "NO_EVADE", attacker, defender, v.move, v.activeStart, v.activeEnd,
+             v.distance, v.angleAtStart, v.angleAtActive, step,
+             v.reason == Reason::Evaded ? (v.just ? "JUST" : "evaded") : Name(v.reason), defender, d.move,
+             stepping ? Name(d.step) : "", stepping ? ", " : "", d.simpleState, attacking ? ", attack " : "",
+             attacking ? Name(d.attack) : "");
     return b;
 }
 
@@ -212,6 +218,7 @@ void Judge::Activate(const Fighter& a, const Fighter& d) {
     at_.v.angleAtActive = Angle(axis, Between(a, d));
     const std::optional<uint64_t> since = step_.Since();  // D's step at this frame, fed just before
     at_.v.stepLead = since ? static_cast<int>(frames_ - *since) : -1;
+    at_.v.defender = d;
 }
 
 std::optional<Verdict> Judge::Close() {

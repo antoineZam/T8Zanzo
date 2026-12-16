@@ -71,7 +71,7 @@ auto Sidestep(uint32_t from) {
 bool One(const std::vector<evade::Verdict>& v, Reason r) { return v.size() == 1 && v[0].reason == r; }
 std::string Said(const std::vector<evade::Verdict>& v) {
     std::string out;
-    for (const evade::Verdict& x : v) out += " | " + evade::Describe(x);
+    for (const evade::Verdict& x : v) out += " | " + evade::Describe(x, "P2", "P1");
     return out.empty() ? " | nothing" : out;
 }
 
@@ -83,9 +83,29 @@ int Run() {
         Check(One(v, Reason::Evaded) && v[0].just && v[0].stepLead == 4 && v[0].activeStart == 12 &&
                   v[0].distance > 100 && v[0].angleAtActive > 25,
               "a late sidestep: a just evade" + Said(v));
-        Check(Said(v).find("EVADE move 1452 active 12-14") != std::string::npos &&
-                  Said(v).find("JUST") != std::string::npos,
-              "the log line says it" + Said(v));
+        const std::string line = v.empty() ? "" : evade::Describe(v[0], "P2", "P1");
+        Check(line ==
+                  "EVADE P2 vs P1 move 1452 active 12-14: distance 117, angle 0.0 -> 31.0, step 4 frames before -> "
+                  "JUST | P1 in move 32769: sidestep, simple 0",
+              "the log line says it, and what D was doing at the first active frame: " + line);
+        // What D was doing, as the log shows it: the two cases the rule leaves open (seen in game on 2026-12-16), an
+        // attack that starts by stepping aside (Reina's 1630, a mid) and a side roll on the ground (simple state 20).
+        evade::Verdict x = v.empty() ? evade::Verdict{} : v[0];
+        x.defender.move = 1630;
+        x.defender.attack = evade::Attack::Mid;
+        x.defender.simpleState = 1;
+        Check(evade::Describe(x, "P2", "P1").ends_with("| P1 in move 1630: sidestep, simple 1, attack mid"),
+              "D attacking while it steps aside: " + evade::Describe(x, "P2", "P1"));
+        x.defender.move = 440;
+        x.defender.attack = evade::Attack::None;
+        x.defender.simpleState = 20;
+        Check(evade::Describe(x, "P2", "P1").ends_with("| P1 in move 440: sidestep, simple 20"),
+              "D rolling aside on the ground: " + evade::Describe(x, "P2", "P1"));
+        x.reason = Reason::NotStepping;
+        x.stepLead = -1;
+        x.defender = Fighter{.move = 32769, .simpleState = 3};
+        Check(evade::Describe(x, "P1", "P2").ends_with("no step -> not_stepping | P2 in move 32769: simple 3"),
+              "D standing: " + evade::Describe(x, "P1", "P2"));
     }
     {
         evade::Judge j;  // D steps from A's frame 1, slowly at first: 60 off the axis at the first active frame

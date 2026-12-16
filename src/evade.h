@@ -61,6 +61,7 @@ struct Fighter {
     Tracking tracking = Tracking::Unknown;  // read during the start-up: one frame saying homing is enough
     Step step = Step::None;
     Contact contact = Contact::None;
+    uint32_t simpleState = 0;  // the player data's (3 standing, 20 rolling aside on the ground): shown, not judged
     float x = 0, y = 0;        // where it stands on the floor, in cm (Unreal's world x and y)
     float yaw = 0;             // where it faces, in degrees from +x toward +y (Unreal's yaw)
     bool facingKnown = false;  // yaw was read; without it the attack's axis is the line A-D when the move starts
@@ -113,9 +114,13 @@ struct Verdict {
     float distance = 0;                         // A-D at the first active frame
     float angleAtStart = 0, angleAtActive = 0;  // D off A's axis, in degrees
     int stepLead = -1;                          // frames from D's step start to the first active frame; -1: no step
+    Fighter defender;                           // D at the first active frame
 };
-// "EVADE move 1452 active 12-14: distance 112, angle 4 -> 31, step 4 frames before -> JUST", or "NO_EVADE ...: hit".
-std::string Describe(const Verdict& v);
+// "EVADE P2 vs P1 move 1552 active 10-10: distance 71, angle 2.5 -> 42.8, step 8 frames before -> evaded | P1 in move
+// 2264: sidestep, simple 1", or "NO_EVADE ...: hit | ...": the verdict on the `attacker`'s move against the
+// `defender`, and what the defender was doing at the move's first active frame (its move, its step, its simple state,
+// its own attack: an attack that starts by stepping aside, Reina's 1630, shows "sidestep, simple 1, attack mid").
+std::string Describe(const Verdict& v, const char* attacker, const char* defender);
 
 // One direction of the match: A attacking D (two of them for a match). Feed it every game frame, in order.
 class Judge {

@@ -73,6 +73,7 @@ evade::Fighter ForRule(const Fighter& f) {
             .tracking = evade::TrackingOf(f.complexState),
             .step = evade::StepOf(f.complexState),
             .contact = evade::ContactOf(f.hitOutcome),
+            .simpleState = f.simpleState,
             .x = at[2] / kUnitsPerCm,
             .y = 0 - at[0] / kUnitsPerCm,
             .yaw = 0 - f.place.facing * kDegreesPerRadian,

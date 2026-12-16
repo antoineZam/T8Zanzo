@@ -71,8 +71,8 @@ int wmain() {
     const evade::Fighter r1 = state::ForRule(f), r2 = state::ForRule(Of(now, 1));
     Check(r1.move == 1552 && r1.moveFrame == 3 && r1.activeStart == 10 && r1.activeEnd == 10 &&
               r1.attack == evade::Attack::High && r1.tracking == evade::Tracking::Linear &&
-              r1.step == evade::Step::None && r1.contact == evade::Contact::None,
-          "what the rule makes of the jab: move, window, a linear high, no step, no contact");
+              r1.step == evade::Step::None && r1.contact == evade::Contact::None && r1.simpleState == 3,
+          "what the rule makes of the jab: move, window, a linear high, no step, no contact, standing (simple 3)");
     Check(Near(r1.x, -100.2F) && Near(r1.y, 600) && Near(r1.yaw, 0) && r1.facingKnown && Near(r2.x, 100.2F) &&
               Near(r2.y, 600) && Near(std::fabs(r2.yaw), 180) && r2.facingKnown,
           "where they stand (cm) and face (degrees) in Unreal's world: P1 at -100.2 600 facing 0, P2 at 100.2 600 "
