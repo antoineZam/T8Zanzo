@@ -78,7 +78,7 @@ const std::vector<Key>& Keys() {
          .help = "1 = an afterimage of each fighter when it steps aside (the game's sidestep or sidewalk state: the\n"
                  "CPU's and the dummy's steps too, none on a jump or a crouch): it follows the fighter ghost_delay\n"
                  "frames late while fading out, stops where the fighter stops, follows its next movements (test\n"
-                 "version: every step shows one, no evade check yet) / 0 = none",
+                 "version: every step shows one; the evade rule's verdicts are only in the log, log_evade) / 0 = none",
          .section = "AFTERIMAGES"},
         {.name = "ghost_frames",
          .member = &Settings::ghostFrames,

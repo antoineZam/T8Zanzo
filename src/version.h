@@ -5,7 +5,9 @@
 #define ZZ_VERSION_MAJOR 0
 #define ZZ_VERSION_MINOR 1
 #define ZZ_VERSION_PATCH 0
-#define ZZ_STAGE "J3 (in progress): a delayed echo of each fighter on every sidestep it makes, no evade check yet"
+#define ZZ_STAGE                                                                                                       \
+    "J3 (in progress): a delayed echo of each fighter on every sidestep it makes; the evade rule judges each attack, " \
+    "in the log only"
 
 #define ZZ_STRINGIFY_(x) #x
 #define ZZ_STRINGIFY(x) ZZ_STRINGIFY_(x)

@@ -4,7 +4,7 @@
 
 #include "state.h"
 
-// The afterimage, on each side's step (no evade check yet): when the player data says a fighter starts a sidestep or a
+// The afterimage, on each side's step (not on evades yet): when the player data says a fighter starts a sidestep or a
 // sidewalk (evade::StepWatch on the complex state, so the CPU's and the dummy's steps too, whose input word stays 0),
 // an echo of the fighter replays its pose and its place ghost_delay frames late, fading, hidden ghost_frames after
 // the step began. When the fighter stops moving it stays on the last pose it replayed; when the fighter moves again
