@@ -72,12 +72,24 @@ float Distance(const Fighter& a, const Fighter& d);
 // stands where A does.
 float AngleOff(const Fighter& a, const Fighter& d);
 
-// The thresholds. Defaults are careful placeholders until J3 measures them (precision before recall).
+// The thresholds, the defaults of Zanzo.ini's evade_ keys: measured in Practice on 2026-12-16 (Reina against Reina,
+// the dummy replaying 1,2; the vault's note on the gradual plan, steps 4 and 5). Precision before recall: an evade
+// that is not sure is none.
 struct Rules {
-    float maxDistance = 0;    // C5: D farther than this at the first active frame: out of range (0: not checked)
-    float startAngle = 15;    // C6: D at most this many degrees off A's axis when the move starts
-    float evadeAngle = 25;    // C6: and at least this many at the first active frame
-    uint32_t justWindow = 6;  // the step began at most this many frames before the first active frame: "just"
+    // C5: D farther than this at the first active frame (cm) may have been out of the move's range: no evade (0: any
+    // distance). Reina's jab hit up to 110 cm and was blocked at 122; the evades were at 71 to 91 cm.
+    float maxDistance = 130;
+    // C6: D at most this far off A's facing when the move starts (degrees). A move turns toward D during its start-up,
+    // so it may start well off D: jabs that hit or were blocked started up to 25 and 26.6 degrees off. The 2nd hit of
+    // a string after an evade starts 42.8 and 53.9 degrees off (D is where the 1st hit's step took it): not in line.
+    float startAngle = 30;
+    // C6: D at least this far off A's facing at the first active frame (degrees). With D stepping and no contact:
+    // 38 to 73 degrees, but 7.7 once (a jab that missed D in line). The angle alone does not tell an evade from a hit
+    // (hits while stepping went up to 39 degrees): C3 does.
+    float evadeAngle = 25;
+    // The step began at most this many frames before the first active frame: "just" (the evades of a jab: 2 to 15
+    // frames, mostly 6 to 10; to be set with the just tier, step 7).
+    uint32_t justWindow = 6;
 };
 
 // Why: an evade, or the first condition that failed.

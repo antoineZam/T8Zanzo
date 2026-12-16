@@ -1,13 +1,18 @@
 // Checks the evade rule on made-up frame sequences, one per case of the design: an evade (just or not), a hit, a
 // block, no step, too far, not in line, still in line, a homing move, a throw, a move cut before its first active
-// frame, a chain, frames skipped, a tracking move with the facing known, moves that are not attacks, rollbacks (a
-// replay gives the same verdict; a verdict given in the frames undone is withdrawn), the player data's values and their
-// names, when a step begins on the states seen in game, the distance and the angle off A's facing. No Windows: runs on
-// Linux too.
+// frame, the cases measured in Practice that set the thresholds (a jab turning toward D during its start-up, the 2nd
+// hit of a string after an evade, the range), a chain, frames skipped, a tracking move with the facing known, moves
+// that are not attacks, rollbacks (a replay gives the same verdict; a verdict given in the frames undone is withdrawn),
+// the player data's values and their names, when a step begins on the states seen in game, the distance and the angle
+// off A's facing. No Windows: runs on Linux too.
+#include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <numbers>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "../src/evade.h"
@@ -83,8 +88,11 @@ int Run() {
               "the log line says it" + Said(v));
     }
     {
-        evade::Judge j;
-        auto v = Play(j, scene, Sidestep(1));
+        evade::Judge j;  // D steps from A's frame 1, slowly at first: 60 off the axis at the first active frame
+        auto v = Play(j, scene, [](uint32_t f, Fighter&, Fighter& d) {
+            d.step = Step::Sidestep;
+            d.y = 5.0F * static_cast<float>(f);
+        });
         Check(One(v, Reason::Evaded) && !v[0].just && v[0].stepLead == 11,
               "an early sidestep: an evade, not just" + Said(v));
     }
@@ -118,13 +126,17 @@ int Run() {
         Check(One(v, Reason::NotStepping), "off the axis without a sidestep: not stepping" + Said(v));
     }
     {
-        evade::Rules rules;
-        rules.maxDistance = 150;
-        evade::Judge j(rules);
+        evade::Judge j;
         Scene far = scene;
-        far.d.x = 300;
+        far.d.x = 120;  // 134 away at the first active frame: Reina's jab hit up to 110 cm, was blocked at 122
         auto v = Play(j, far, Sidestep(8));
-        Check(One(v, Reason::OutOfRange), "too far at the first active frame: out of range" + Said(v));
+        Check(One(v, Reason::OutOfRange) && v[0].distance > 130,
+              "farther than 130 cm at the first active frame: out of range" + Said(v));
+        evade::Rules any;
+        any.maxDistance = 0;
+        evade::Judge k(any);
+        v = Play(k, far, Sidestep(8));
+        Check(One(v, Reason::Evaded), "evade_max_distance 0: any distance" + Said(v));
     }
     {
         evade::Judge j;
@@ -135,6 +147,46 @@ int Run() {
         auto v = Play(j, side, Sidestep(8));
         Check(One(v, Reason::NotInLine) && v[0].angleAtStart > 30,
               "off the axis from the start: not in line" + Said(v));
+    }
+    {
+        // Measured in Practice on 2026-12-16: a jab turns toward D during its start-up, so it may start well off D (up
+        // to 25 degrees for jabs that hit). A starts facing +x with D 80 cm away 25 degrees off, turns 2.5 degrees a
+        // frame toward D, and D steps away from frame 6: an evade (the placeholder of 15 degrees missed it).
+        Scene turn = scene;
+        turn.a.facingKnown = true;
+        const double off = 25 * std::numbers::pi / 180;
+        const auto at = [off](double along, double aside) {
+            return std::pair{static_cast<float>(along * std::cos(off) - aside * std::sin(off)),
+                             static_cast<float>(along * std::sin(off) + aside * std::cos(off))};
+        };
+        auto shape = [&](uint32_t f, Fighter& a, Fighter& d) {
+            a.yaw = std::min(25.0F, 2.5F * static_cast<float>(f - 1));
+            const double aside = f >= 6 ? 6.0 * (f - 5) : 0;
+            if (f >= 6) d.step = Step::Sidestep;
+            std::tie(d.x, d.y) = at(80, aside);
+        };
+        evade::Judge j;
+        auto v = Play(j, turn, shape);
+        Check(One(v, Reason::Evaded) && std::fabs(v[0].angleAtStart - 25) < 0.1F && v[0].angleAtActive > 25,
+              "a jab that starts 25 degrees off D and turns toward it, sidestepped: an evade" + Said(v));
+        evade::Rules placeholder;
+        placeholder.startAngle = 15;
+        evade::Judge k(placeholder);
+        v = Play(k, turn, shape);
+        Check(One(v, Reason::NotInLine), "with the placeholder of 15 degrees it was not in line" + Said(v));
+    }
+    {
+        // The 2nd hit of a string after an evade: D is where the 1st hit's step took it, 42.8 degrees off A's facing
+        // when the move starts (seen in game), and still stepping: not in line, one evade for one step.
+        Scene second = scene;
+        second.a.facingKnown = true;
+        second.d.x = 71 * std::cos(42.8F * std::numbers::pi_v<float> / 180);
+        second.d.y = 71 * std::sin(42.8F * std::numbers::pi_v<float> / 180);
+        second.d.step = Step::Sidewalk;
+        evade::Judge j;
+        auto v = Play(j, second, [](uint32_t f, Fighter&, Fighter& d) { d.y += 4.0F * static_cast<float>(f - 1); });
+        Check(One(v, Reason::NotInLine) && std::fabs(v[0].angleAtStart - 42.8F) < 0.1F,
+              "the 2nd hit of a string, D already 42.8 degrees off when it starts: not in line" + Said(v));
     }
     {
         evade::Judge j;
