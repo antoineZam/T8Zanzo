@@ -13,7 +13,7 @@ struct Settings {
     bool enabled = true;    // the whole mod
     bool log = true;        // Zanzo.log written (on while the mod is in development)
     bool logMoves = false;  // every move change of both sides in the log
-    bool logState = false;  // the evade rule's fields of both sides in the log, at each change (STATE)
+    bool logState = false;  // the evade rule's fields of both sides in the log, at each change and first active frame
     bool record = false;    // both player structs at every frame into Zanzo-<date>-<time>.rec (J3 study)
     bool ghosts = true;     // an afterimage of each fighter when it steps aside, following its moves late
     int ghostFrames = 40;   // how long it stays, in frames

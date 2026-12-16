@@ -26,7 +26,7 @@ Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/Thirtee
 | J0 | Preparation: engine layer, names of the Unreal functions to call, test moves | done |
 | J1 | Spike: a frozen copy of the fighter on every sidestep (no detection) | works; colours and glasses missing |
 | J2 | Ghost material: translucent, tinted, fading | paused: a character material with its own fade works, not yet one every match loads; the delayed echo is written |
-| J3 | Measure the evade (positions, active frames, contact) and prove the rule outside the mod | in progress: both player structs recorded in Practice (`record`) and searched offline (`tools/find_fields.py`): the sidestep state, the attack type, the hit outcome and the move's active window are found; the mod reads them every frame (`log_state`) |
+| J3 | Measure the evade (positions, active frames, contact) and prove the rule outside the mod | in progress: both player structs recorded in Practice (`record`) and searched offline (`tools/find_fields.py`): the sidestep state, the attack type, the hit outcome, the move's active window and where each fighter stands and faces are found; the mod reads them every frame (`log_state`) |
 | J4 | The real mod: evade detection, afterimages, sound, settings | started: the afterimage comes with every real sidestep (the sidestep state, both fighters); the evade rule is not wired yet |
 | J5 | Test matrix, performance, release | — |
 
@@ -89,7 +89,8 @@ save gives the next copies a fresh material: a parameter taken out of the `.ini`
 For the evade detection (J3), `record = 1` writes both fighters' data at every frame into
 `Zanzo-<date>-<time>.rec` next to the `.asi` (`RECORD` lines in the log; `record = 0` stops it, each switch to 1
 starts a new file). A short scene played in Practice is then searched offline for where the game keeps the sidestep,
-the kind of attack and its outcome on the defender:
+the kind of attack and its outcome on the defender, and where each fighter stands and faces (judged against the
+fighter's root component, whose location each frame holds, and the other fighter's direction):
 
 ```
 py tools\find_fields.py "...\Win64\Zanzo-20261215-224500.rec"
@@ -97,7 +98,11 @@ py tools\find_fields.py "...\Win64\Zanzo-20261215-224500.rec"
 
 What it found (first recording, 2026-12-15) is read every frame; `log_state = 1` writes a `STATE` line for each side
 whenever it changes: the move and its active frames, the attack type, the sidestep state (or how the move tracks),
-the hit outcome. The sidestep state is what starts an afterimage.
+the hit outcome, then where the side stands and faces, how far the other side is and how far each is off the other's
+facing. A line also comes at each move's first active frame, where the evade rule measures range and line (C5, C6).
+The facing is the axis of the fighter's moves: it follows the other fighter when walking and during an attack's
+start-up, and holds while the fighter stands (a dummy does not turn when circled). The sidestep state is what starts
+an afterimage.
 
 An `.ini` written by an older build lacks the newer keys: they take their defaults until added (or delete the file to
 get a new one, with every key).
@@ -110,16 +115,16 @@ get a new one, with every key).
 | `src/ghosts` | the copies' host actor, spawned at each match, and each side's echo, started when the side's step begins: a ring of `ghost_delay` + 1 copies, the fighter copied into one each frame, the one of `ghost_delay` frames ago shown |
 | `src/echo` | the delayed echo in pure logic: which copy of the ring to write and to show at each frame, when to wait (the body moves no more) and when to follow again; a `GHOST_ECHO` line says what each echo did |
 | `src/materials` | J2 study (log only): the game's translucent materials and the overlays it sets on the fighters |
-| `src/evade` | J4 core, in pure logic: the evade rule (not called yet), fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends; rollbacks withdraw it. Its `StepWatch` says when a fighter's step begins: that starts the echo |
+| `src/evade` | J4 core, in pure logic: the evade rule (not called yet), fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends; rollbacks withdraw it. Its `StepWatch` says when a fighter's step begins: that starts the echo; `Distance` and `AngleOff` are the range and the angle off the attacker's facing it measures, and the `STATE` lines show |
 | `src/moves` | J3 study (log only, with `log_moves`): whether the player struct leads to the move record being played and its active window, as TKMovesets documents this build; its struct may start elsewhere than ours, so the shift is searched (`MOVE_REC_SHIFT`, `MOVE_REC` lines) |
 | `src/recfile`, `src/recorder` | J3 study (with `record`): the recording's file in pure logic (each side's words that changed since its frame before), and the recorder (the game thread copies both player structs and where both fighters are, the watch thread writes the file) |
-| `src/state` | the evade rule's fields read where the first recording found them (attack type, hit outcome, sidestep state, active window), once per side and frame for every reader (the echo's start, `STATE` lines with `log_state`) |
+| `src/state` | the evade rule's fields read where the first recording found them (attack type, hit outcome, sidestep state, active window, position and facing), once per side and frame for every reader (the echo's start, `STATE` lines with `log_state`), and turned into what the rule takes (`ForRule`: cm and degrees in Unreal's world) |
 | `src/needs` | the Unreal names the next milestones use, logged at the first match |
 | `src/main.cpp` | start-up, match watch, game-thread callback |
 | `tests/` | tests run outside the game, listed in `tests/tests.txt` (those of `tests/linux.txt` also run on Linux); `tests/testing.h` holds what they share |
 | `tools/check_names.py` | the names of `src/needs` in the game exe on disk |
 | `tools/find_names.py` | the names of the game exe that contain some words |
-| `tools/find_fields.py` | where a recording's player structs keep the sidestep state, the attack type and the hit outcome (TekkenBot's values), judged against the scene's taps and presses |
+| `tools/find_fields.py` | where a recording's player structs keep the sidestep state, the attack type and the hit outcome (TekkenBot's values), judged against the scene's taps and presses, and where each fighter stands and faces, judged against its root component and the other fighter's direction |
 | `tools/xcheck.sh` | the build and the checks without Visual Studio |
 | `.clang-format`, `.clang-tidy`, `ruff.toml`, `.editorconfig` | style and analysis settings |
 

@@ -56,10 +56,16 @@ struct Fighter {
     Tracking tracking = Tracking::Unknown;  // read during the start-up: one frame saying homing is enough
     Step step = Step::None;
     Contact contact = Contact::None;
-    float x = 0, y = 0;        // where it stands, on the floor plane
-    float yaw = 0;             // where it faces, in degrees
+    float x = 0, y = 0;        // where it stands on the floor, in cm (Unreal's world x and y)
+    float yaw = 0;             // where it faces, in degrees from +x toward +y (Unreal's yaw)
     bool facingKnown = false;  // yaw was read; without it the attack's axis is the line A-D when the move starts
 };
+
+// A to D on the floor, in cm (C5).
+float Distance(const Fighter& a, const Fighter& d);
+// How far D is off the direction A faces, in degrees from 0 to 180 (C6); 0 when A's facing is not known, or when D
+// stands where A does.
+float AngleOff(const Fighter& a, const Fighter& d);
 
 // The thresholds. Defaults are careful placeholders until J3 measures them (precision before recall).
 struct Rules {
