@@ -2,7 +2,7 @@
 // block, no step, too far, not in line, still in line, a homing move, a throw, a move cut before its first active
 // frame, a chain, frames skipped, a tracking move with the facing known, moves that are not attacks, rollbacks (a
 // replay gives the same verdict; a verdict given in the frames undone is withdrawn), the player data's values, and when
-// a step begins on the states seen in game. No Windows: runs on Linux too.
+// a step begins on the states seen in game, the distance and the angle off A's facing. No Windows: runs on Linux too.
 #include <cmath>
 #include <iterator>
 #include <optional>
@@ -265,6 +265,25 @@ int Run() {
             if (auto x = m.Feed(a, d)) v.push_back(*x);
         }
         Check(!withdrawn && One(v, Reason::Evaded), "a contact in the frames undone is forgotten" + Said(v));
+    }
+    {
+        // Where D is from A, as C5 and C6 measure it: A at (10, 20) facing +y (90 degrees).
+        Fighter a, d;
+        a.x = 10, a.y = 20, a.yaw = 90, a.facingKnown = true;
+        auto near = [](float v, float want) { return std::fabs(v - want) < 0.01F; };
+        d.x = 10, d.y = 120;
+        Check(near(evade::Distance(a, d), 100) && near(evade::AngleOff(a, d), 0), "D 100 cm ahead: 100 cm, 0 off");
+        d.x = 110, d.y = 20;
+        Check(near(evade::AngleOff(a, d), 90), "D beside A: 90 off");
+        d.x = -90, d.y = 120;
+        Check(near(evade::Distance(a, d), 141.42F) && near(evade::AngleOff(a, d), 45), "D ahead and aside: 45 off");
+        d.x = 10, d.y = -80;
+        Check(near(evade::AngleOff(a, d), 180), "D behind: 180 off");
+        a.yaw = -270;
+        Check(near(evade::AngleOff(a, d), 180), "a yaw a turn away (-270) is the same facing");
+        Check(evade::AngleOff(a, a) == 0, "D where A stands: 0 off");
+        a.facingKnown = false;
+        Check(evade::AngleOff(a, d) == 0, "A's facing not known: 0 off");
     }
     {
         // The player data's values (TekkenBot's, to confirm on this build): unknown ones give the careful answer.

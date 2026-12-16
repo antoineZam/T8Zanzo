@@ -93,6 +93,10 @@ void StepWatch::Rewind(uint64_t frame) {
     if (since_ && *since_ > frame) since_.reset();
 }
 
+float Distance(const Fighter& a, const Fighter& d) { return static_cast<float>(Length(Between(a, d))); }
+
+float AngleOff(const Fighter& a, const Fighter& d) { return a.facingKnown ? Angle(Facing(a.yaw), Between(a, d)) : 0; }
+
 const char* Name(Reason r) {
     switch (r) {
         case Reason::Evaded:
@@ -140,17 +144,16 @@ void Judge::Open(const Fighter& a, const Fighter& d) {
     at_.v.activeStart = a.activeStart;
     at_.v.activeEnd = a.activeEnd;
     // The axis the move is thrown along: where A faces, or else the line to D, when it starts.
-    at_.v.angleAtStart = a.facingKnown ? Angle(Facing(a.yaw), Between(a, d)) : 0;
+    at_.v.angleAtStart = AngleOff(a, d);
 }
 
 void Judge::Activate(const Fighter& a, const Fighter& d) {
     at_.active = true;
     at_.activatedAt = frames_;
-    const Vec toD = Between(a, d);
-    at_.v.distance = static_cast<float>(Length(toD));
+    at_.v.distance = Distance(a, d);
     // Where the hitboxes go: where A faces now (a tracking move may have turned it), or else the axis of the start.
     const Vec axis = a.facingKnown ? Facing(a.yaw) : Between(at_.startA, at_.startD);
-    at_.v.angleAtActive = Angle(axis, toD);
+    at_.v.angleAtActive = Angle(axis, Between(a, d));
     const std::optional<uint64_t> since = step_.Since();  // D's step at this frame, fed just before
     at_.v.stepLead = since ? static_cast<int>(frames_ - *since) : -1;
 }
