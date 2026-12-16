@@ -17,8 +17,13 @@ each offset is compared with what the scene says it should hold. The scene is re
 
 Each search lists its best offsets: how many events show the value, how often it is seen elsewhere, the values the
 offset holds most, its distance to TekkenBot's offset moved by 0x28 (our move id is 0x28 past theirs: only a hint),
-and the value at each event, to compare with what was played. Nothing is decided here: an offset goes into the mod
-once checked.
+and the value at each event, to compare with what was played.
+
+Where each fighter stands and faces is judged against the root component's location that each frame holds (cm, in
+Unreal's world): a position is a float that follows one of its axes; the facing, an angle in radians that follows the
+direction of the other side (fighters face each other when they walk, an attack turns toward the other side) and holds
+while the fighter stands (in the first recording, an angle that follows the other side even then, at most 30 degrees
+off, was the head's). Nothing is decided here: an offset goes into the mod once checked.
 
 Usage: py tools/find_fields.py RECORDING [--top N]
 Standard library only (Python 3.8 or later). Exit code: 0 read, 2 the file cannot be read or is not a recording.
@@ -67,6 +72,10 @@ HINTS = {"sidestep": 0x68C + 0x28, "attack": 0x4F1 + 0x28, "contact": 0x5F0 + 0x
 PROBES = (3, 8, 15)
 TAP = 6  # frames up or down may be held in a sidestep's tap
 NEAR, NEAR_LISTED = 0x80, 3  # candidates this close to TekkenBot's moved offset are listed even with a lower score
+SAMPLED = 500  # frames the position and facing searches compare, spread over the recording
+FIT = 0.999  # a position follows a root axis at least this well (correlation)
+STILL = 0.05  # cm a frame: the fighter stands
+ANGLE_LISTED = 4  # facing candidates listed
 
 Changes = Tuple["array[int]", "array[int]"]  # frames where a value starts, and the values
 
@@ -128,6 +137,21 @@ def series(changes: Changes | None, frames: int) -> list[int]:
     for k, start in enumerate(starts):
         end = starts[k + 1] if k + 1 < len(starts) else frames
         out[start:end] = [values[k]] * (end - start)
+    return out
+
+
+def floats_at(changes: Changes, frames: list[int]) -> array[float]:
+    """Return a word's values at frames in order, read as 32-bit floats."""
+    starts, values = changes
+    words = array("I")
+    k, held = 0, 0
+    for f in frames:
+        while k < len(starts) and starts[k] <= f:
+            held = values[k]
+            k += 1
+        words.append(held)
+    out = array("f")
+    out.frombytes(words.tobytes())
     return out
 
 
@@ -470,8 +494,96 @@ def search_contact(scene: Scene, s: int, top: int) -> None:
     show(f"HIT OUTCOME (after a press of P{other + 1})", f"P{s + 1}", found, HINTS["contact"], labels)
 
 
+def line_fit(xs: list[float], ys: array[float]) -> tuple[float, float, float]:
+    """Return the correlation, slope and intercept of ys against xs (0s if either is constant)."""
+    n = len(xs)
+    mx, my = sum(xs) / n, sum(ys) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    syy = sum((y - my) ** 2 for y in ys)
+    sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    if sxx <= 0 or syy <= 0:
+        return 0.0, 0.0, 0.0
+    slope = sxy / sxx
+    return sxy / math.sqrt(sxx * syy), slope, my - slope * mx
+
+
+def follows(angles: array[float], toward: list[float]) -> tuple[float, int, float]:
+    """Return how well angles (radians) follow directions, either way round: 0 to 1, the sign, the mean gap (deg)."""
+    best = (0.0, 1, 0.0)
+    for sign in (1, -1):
+        c = sum(math.cos(sign * a - t) for a, t in zip(angles, toward))
+        s = sum(math.sin(sign * a - t) for a, t in zip(angles, toward))
+        if math.hypot(c, s) / len(toward) > best[0]:
+            best = (math.hypot(c, s) / len(toward), sign, math.degrees(math.atan2(s, c)))
+    return best
+
+
+@dataclass
+class Angle:
+    """How an angle word of one side follows the other side's direction, and holds while the side stands."""
+
+    follows: float  # 0 to 1
+    sign: int  # Unreal's yaw is the value (1) or minus it (-1)
+    gap: float  # degrees off the other side's direction, on average
+    held: float  # share of the frames standing it does not change on
+
+    def show(self) -> str:
+        """Return it as the report writes it."""
+        way = "-value" if self.sign < 0 else "value"
+        return f"yaw = {way}, follows {self.follows:.3f} (off by {self.gap:+.1f} deg), held {100 * self.held:.0f}%"
+
+
+def search_where(rec: Recording, s: int) -> dict[int, Angle]:
+    """Print the floats that follow a side's root location (where it stands); return its angles toward the other."""
+    side, other = rec.sides[s], rec.sides[1 - s]
+    known = [f for f in range(rec.frames) if not (math.isnan(side.poses[f][0]) or math.isnan(other.poses[f][0]))]
+    if len(known) < 2:
+        print(f"  P{s + 1}: no position in the recording (RECORD_POSES in Zanzo.log says why)")
+        return {}
+    frames = known[:: max(1, len(known) // SAMPLED)]
+    root = [[side.poses[f][k] for f in frames] for k in range(3)]
+    toward = [math.atan2(other.poses[f][1] - side.poses[f][1], other.poses[f][0] - side.poses[f][0]) for f in frames]
+    still = [
+        g for f, g in zip(known, known[1:]) if g == f + 1 and math.dist(side.poses[f][:2], side.poses[g][:2]) < STILL
+    ]
+    positions: dict[str, list[tuple[float, str]]] = {axis: [] for axis in "xyz"}
+    angles: dict[int, Angle] = {}
+    for word, changes in side.changes.items():
+        v = floats_at(changes, frames)
+        if not all(math.isfinite(x) for x in v) or max(v) - min(v) < 1e-3:
+            continue
+        for k, axis in enumerate("xyz"):
+            r, slope, intercept = line_fit(root[k], v)
+            if abs(r) >= FIT:
+                positions[axis].append(
+                    (abs(r), f"{word * 4:#06x} = {slope:.3f} x {axis} {intercept:+.1f} (r {r:+.5f})")
+                )
+        if max(abs(x) for x in v) <= math.pi + 0.01:
+            changed = set(changes[0])
+            held = sum(f not in changed for f in still) / len(still) if still else 0.0
+            angles[word * 4] = Angle(*follows(v, toward), held)
+    for axis, found in positions.items():
+        best_two = " | ".join(text for _, text in sorted(found, reverse=True)[:2])
+        print(f"  P{s + 1} root {axis}: {best_two or 'no float follows it'}")
+    return angles
+
+
+def search_facing(angles: list[dict[int, Angle]]) -> None:
+    """Print the angles (radians) that follow the other side and hold while standing, on the side that shows it best.
+
+    A side that stands while the other one goes around it (the dummy) keeps its facing: only a side that acts shows the
+    facing following the other side. The same offset is the facing of both sides.
+    """
+    print("  facing (an angle in radians: follows the other side's direction, held on the frames standing):")
+    offsets = set().union(*angles)
+    score = {o: max(a[o].follows * a[o].held for a in angles if o in a) for o in offsets}
+    for o in sorted(offsets, key=lambda o: -score[o])[:ANGLE_LISTED]:
+        sides = " | ".join(f"P{s + 1} {a[o].show()}" if o in a else f"P{s + 1} -" for s, a in enumerate(angles))
+        print(f"    {o:#06x}: {sides}")
+
+
 def report(rec: Recording, top: int) -> None:
-    """Print the summary and the three searches for both sides."""
+    """Print the summary, the three searches and where each side stands and faces."""
     word = {name: offset // 4 for name, offset in rec.known.items()}
     inputs = [series(rec.sides[s].changes.get(word["input"]), rec.frames) for s in (0, 1)]
     moves = [series(rec.sides[s].changes.get(word["move"]), rec.frames) for s in (0, 1)]
@@ -484,11 +596,15 @@ def report(rec: Recording, top: int) -> None:
         search_sidestep(scene, s, top)
         search_attack(scene, s, top)
         search_contact(scene, s, top)
+    print("\nWHERE THEY STAND AND FACE (against the root component's location, cm, and the other side's direction)")
+    search_facing([search_where(rec, s) for s in (0, 1)])
 
 
 def main() -> int:
     """Read the recording given and report."""
-    parser = argparse.ArgumentParser(description="Find the sidestep, attack and contact fields in a Zanzo recording.")
+    parser = argparse.ArgumentParser(
+        description="Find the sidestep, attack, contact, position and facing fields in a Zanzo recording."
+    )
     parser.add_argument("recording", type=Path, help="a Zanzo-<date>-<time>.rec file")
     parser.add_argument("--top", type=int, default=6, help="offsets listed per search (default 6)")
     args = parser.parse_args()
