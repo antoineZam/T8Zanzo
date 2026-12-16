@@ -111,7 +111,9 @@ int wmain() {
     m.Sample();
     state::Latest paired = latest;
     paired.Update(players, state::Read(players, m.tracker));
-    Check(paired.Paired() && paired[0] && paired[0]->frame == 1202 && paired[1] && paired[1]->frame == 1202,
+    const std::optional<state::Fighter>& p1Paired = paired[0];
+    const std::optional<state::Fighter>& p2Paired = paired[1];
+    Check(paired.Paired() && p1Paired && p1Paired->frame == 1202 && p2Paired && p2Paired->frame == 1202,
           "P2's new frame a pass after P1's: paired then, both readings of the same game frame");
     paired.Update(players, state::Sides{});
     Check(!paired.Paired(), "once a game frame: not again at the pass after");
