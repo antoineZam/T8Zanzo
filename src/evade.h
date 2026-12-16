@@ -129,20 +129,23 @@ class Judge {
     void SetRules(const Rules& rules) { rules_ = rules; }
 
     // A and D at this frame. A verdict on the frame A's active window is over (its move went past the window, or
-    // changed after the window began); nothing otherwise, and nothing for a move that is not an attack or that ends
-    // before its first active frame.
+    // changed after the window began); nothing otherwise, and nothing for a move that is not an attack, that ends
+    // before its first active frame, or that is first seen past it (its start was missed: nothing to judge C6 by;
+    // also the end of a move a rollback plays again after the move that followed it was undone).
     std::optional<Verdict> Feed(const Fighter& a, const Fighter& d);
     // A rollback of `frames` frames: the frames to come replay them. What was seen in the frames undone is forgotten
-    // (the move's start, its first active frame, a contact, D's step, a verdict); what came before them stays. True
-    // if a verdict given in the frames undone is withdrawn: its ghost goes, the replay decides again.
-    bool Rewind(uint32_t frames);
+    // (the move's start, its first active frame, a contact, D's step, a verdict); what came before them stays. The
+    // latest verdict, if it was given in the frames undone: it is withdrawn (its ghost goes, it is not counted), the
+    // replay decides again. (Two verdicts in the frames undone would take two moves judged within as many frames: a
+    // rollback lasts 1 to 4 frames online.)
+    std::optional<Verdict> Rewind(uint32_t frames);
 
    private:
     struct Attempt {
         bool on = false, active = false, decided = false;  // active: its first active frame was seen
         bool homing = false;                               // a frame of its start-up said it homes in
         uint32_t move = 0, lastFrame = 0;
-        uint64_t openedAt = 0, activatedAt = 0, contactAt = 0, decidedAt = 0;  // when, in frames fed
+        uint64_t openedAt = 0, activatedAt = 0, contactAt = 0;  // when, in frames fed
         Fighter startA, startD;
         Verdict v;
         Contact contact = Contact::None;
@@ -153,6 +156,8 @@ class Judge {
 
     Rules rules_;
     Attempt at_;
+    std::optional<Verdict> given_;  // the latest verdict, given when givenAt_ frames were fed: a rollback withdraws it
+    uint64_t givenAt_ = 0;
     uint64_t frames_ = 0;  // frames fed
     StepWatch step_;       // when D's current step began, in frames fed
 };

@@ -1,8 +1,9 @@
 // Checks the evade rule on made-up frame sequences, one per case of the design: an evade (just or not), a hit, a
 // block, no step, too far, not in line, still in line, a homing move, a throw, a move cut before its first active
 // frame, the cases measured in Practice that set the thresholds (a jab turning toward D during its start-up, the 2nd
-// hit of a string after an evade, the range), a chain, frames skipped, a tracking move with the facing known, moves
-// that are not attacks, rollbacks (a replay gives the same verdict; a verdict given in the frames undone is withdrawn),
+// hit of a string after an evade, the range), a chain, frames skipped, a move first seen past its window, a tracking
+// move with the facing known, moves that are not attacks, rollbacks (a replay gives the same verdict; a verdict given
+// in the frames undone is withdrawn and given back, also once its move is over; a move's end played again gives none),
 // the player data's values and their names, when a step begins on the states seen in game, the distance and the angle
 // off A's facing. No Windows: runs on Linux too.
 #include <algorithm>
@@ -297,7 +298,7 @@ int Run() {
         // Rollback: frames 9 to 16 undone and replayed the same way: the same single verdict, withdrawn once.
         evade::Judge j;
         std::vector<evade::Verdict> v;
-        bool withdrawn = false;
+        std::optional<evade::Verdict> withdrawn;
         auto feed = [&](uint32_t f) {
             Fighter a = scene.a, d = scene.d;
             a.moveFrame = f;
@@ -307,8 +308,9 @@ int Run() {
         for (uint32_t f = 1; f <= 16; ++f) feed(f);
         withdrawn = j.Rewind(8);
         for (uint32_t f = 9; f <= 20; ++f) feed(f);
-        Check(v.size() == 2 && withdrawn && v[1].reason == Reason::Evaded && v[1].just && v[1].stepLead == 4,
-              "a rollback past the verdict withdraws it, the replay gives it again" + Said(v));
+        Check(v.size() == 2 && withdrawn && withdrawn->reason == Reason::Evaded && withdrawn->just &&
+                  withdrawn->move == 1452 && v[1].reason == Reason::Evaded && v[1].just && v[1].stepLead == 4,
+              "a rollback past the verdict withdraws it, gives it back, the replay gives it again" + Said(v));
 
         evade::Judge k;  // rolled back before the move started: it starts again from its first frame
         v.clear();
@@ -338,6 +340,40 @@ int Run() {
             if (auto x = m.Feed(a, d)) v.push_back(*x);
         }
         Check(!withdrawn && One(v, Reason::Evaded), "a contact in the frames undone is forgotten" + Said(v));
+
+        evade::Judge n;  // a hit, then a rollback to before the move: the hit is given back, the replay is an evade
+        auto hit = Play(n, scene, [](uint32_t f, Fighter& a, Fighter& d) {
+            Sidestep(8)(f, a, d);
+            if (f >= 12) d.contact = Contact::Hit;
+        });
+        withdrawn = n.Rewind(25);
+        w = Play(n, scene, Sidestep(8));
+        Check(One(hit, Reason::Hit) && withdrawn && withdrawn->reason == Reason::Hit && One(w, Reason::Evaded),
+              "a rollback to before a move decided gives its verdict back" + Said(hit) + Said(w));
+
+        evade::Judge q;  // a rollback across the end of a move decided before it: its end played again, no 2nd verdict
+        v = Play(q, scene, Sidestep(8));  // decided at frame 15, the next move at frame 21
+        withdrawn = q.Rewind(2);
+        for (uint32_t f : {20U, 21U}) {
+            Fighter a = scene.a, d = scene.d;
+            a.moveFrame = f;
+            if (f == 21) a = Fighter{.move = 32769, .moveFrame = 1};
+            Sidestep(8)(f, a, d);
+            if (auto x = q.Feed(a, d)) v.push_back(*x);
+        }
+        Check(!withdrawn && One(v, Reason::Evaded),
+              "the end of a move decided before the rollback, played again: no 2nd verdict" + Said(v));
+    }
+    {
+        evade::Judge j;  // frames 1 to 12 never seen: the move's start is missed
+        std::vector<evade::Verdict> v;
+        for (uint32_t f = 13; f <= 20; ++f) {
+            Fighter a = scene.a, d = scene.d;
+            a.moveFrame = f;
+            Sidestep(8)(f, a, d);
+            if (auto x = j.Feed(a, d)) v.push_back(*x);
+        }
+        Check(v.empty(), "a move first seen past its first active frame: nothing to judge" + Said(v));
     }
     {
         // Where D is from A, as C5 and C6 measure it: A at (10, 20) facing +y (90 degrees).

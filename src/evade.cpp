@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <utility>
 
 namespace zanzo::evade {
 
@@ -244,7 +245,8 @@ std::optional<Verdict> Judge::Close() {
         v.reason = Reason::Evaded;
     v.just = v.reason == Reason::Evaded && static_cast<uint32_t>(v.stepLead) <= rules_.justWindow;
     at_.decided = true;
-    at_.decidedAt = frames_;
+    given_ = v;
+    givenAt_ = frames_;
     return v;
 }
 
@@ -257,7 +259,8 @@ std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
         if (at_.active && !at_.decided) out = Close();                    // ended inside its window: decided now
         at_ = Attempt{};                                                  // ended before it: nothing to say
     }
-    if (!at_.on && IsAttack(a)) Open(a, d);
+    // An attack from its start-up, or at the latest its first active frame: what comes later has no start to judge by.
+    if (!at_.on && IsAttack(a) && a.moveFrame <= a.activeStart) Open(a, d);
     if (!at_.on) return out;
     at_.lastFrame = a.moveFrame;
     if (at_.decided) return out;
@@ -272,21 +275,18 @@ std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
     return out;
 }
 
-bool Judge::Rewind(uint32_t frames) {
+std::optional<Verdict> Judge::Rewind(uint32_t frames) {
     const uint64_t to = frames_ > frames ? frames_ - frames : 0;  // the last frame kept
     frames_ = to;
     step_.Rewind(to);
-    if (!at_.on) return false;
+    std::optional<Verdict> withdrawn;
+    if (given_ && givenAt_ > to) withdrawn = std::exchange(given_, std::nullopt);
+    if (!at_.on) return withdrawn;
     if (at_.openedAt > to) {  // the move started in the frames undone
-        const bool withdrawn = at_.decided;
         at_ = Attempt{};
         return withdrawn;
     }
-    bool withdrawn = false;
-    if (at_.decided && at_.decidedAt > to) {
-        at_.decided = false;
-        withdrawn = true;
-    }
+    if (withdrawn) at_.decided = false;  // its own: the move before is decided at the latest when this one starts
     if (at_.active && at_.activatedAt > to) at_.active = false;
     if (at_.contactAt > to) {
         at_.contact = Contact::None;
