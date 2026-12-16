@@ -810,7 +810,18 @@ std::string MatchLeft() {
     return b;
 }
 
-void OnFrame(const state::Sides& now, const verdicts::Defenders& rule, bool callsAllowed) {
+namespace {
+
+// The echoes after a pass: the most seen of the two sides'.
+Load Held() {
+    Load most = Load::None;
+    for (const Side& side : g.sides)
+        if (side.echo.On()) most = std::max(most, side.echo.Visible() ? Load::Shown : Load::Hidden);
+    return most;
+}
+
+// OnFrame's work, what the echoes are after it left to Held.
+void Play(const state::Sides& now, const verdicts::Defenders& rule, bool callsAllowed) {
     if (!g_ready.load(std::memory_order_acquire)) return;
     const uint32_t match = g_match.load();
     if (match != g.match) {  // a new match: the last host went with its level
@@ -858,6 +869,13 @@ void OnFrame(const state::Sides& now, const verdicts::Defenders& rule, bool call
         else if (calls > most)
             most = calls;
     }
+}
+
+}  // namespace
+
+Load OnFrame(const state::Sides& now, const verdicts::Defenders& rule, bool callsAllowed) {
+    Play(now, rule, callsAllowed);
+    return Held();
 }
 
 }  // namespace zanzo::ghosts

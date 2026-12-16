@@ -37,10 +37,13 @@ void ResolveLook(std::string& report);
 // the match did, for the log.
 std::string MatchLeft();
 
+// What the echoes were after a pass, for its cost (main.cpp's STATS TIME): none, one followed unseen at least, one shown.
+enum class Load : uint8_t { None, Hidden, Shown };
+
 // Game thread, from the hook's callback, after the tracker saw a new frame and the evade rule judged it: spawns the
 // host, shows or hides again a side's echo as `rule` says of the side as the defender at this pass, starts a side's
 // echo when its step begins, plays a frame of each side's echo. `now`: the sides with a new frame (state::Read).
 // callsAllowed is false in safe mode.
-void OnFrame(const state::Sides& now, const verdicts::Defenders& rule, bool callsAllowed);
+Load OnFrame(const state::Sides& now, const verdicts::Defenders& rule, bool callsAllowed);
 
 }  // namespace zanzo::ghosts
