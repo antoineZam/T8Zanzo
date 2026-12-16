@@ -85,6 +85,9 @@ int Run() {
         Check(One(v, Reason::Evaded) && v[0].just && v[0].stepLead == 4 && v[0].activeStart == 12 &&
                   v[0].distance > 100 && v[0].angleAtActive > 25,
               "a late sidestep: a just evade" + Said(v));
+        Check(!v.empty() && v[0].waited == 3,
+              "given 3 frames after the first active frame (12): the window's 13 and 14, then 15, the first frame "
+              "past it");
         const std::string line = v.empty() ? "" : evade::Describe(v[0], "P2", "P1");
         Check(line ==
                   "EVADE P2 vs P1 move 1452 active 12-14: distance 117, angle 0.0 -> 31.0, step 4 frames before -> "
@@ -271,8 +274,8 @@ int Run() {
         next.move = 1460;
         next.moveFrame = 1;
         if (auto x = j.Feed(next, scene.d)) v.push_back(*x);
-        Check(One(v, Reason::Evaded) && v[0].move == 1452,
-              "a move cut inside its window is decided when it ends" + Said(v));
+        Check(One(v, Reason::Evaded) && v[0].move == 1452 && v[0].waited == 2,
+              "a move cut inside its window is decided when it ends, 2 frames after its first active one" + Said(v));
     }
     {
         evade::Judge j;  // seen in Practice: the 2nd hit of a string comes out on the frame the 1st one's hit shows

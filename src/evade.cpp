@@ -239,6 +239,7 @@ std::optional<Verdict> Judge::Close() {
     Verdict v = at_.v;
     v.reason = Why();
     v.just = v.reason == Reason::Evaded && static_cast<uint32_t>(v.stepLead) <= rules_.justWindow;
+    v.waited = static_cast<uint32_t>(frames_ - at_.activatedAt);
     at_.decided = true;
     given_ = v;
     givenAt_ = frames_;
