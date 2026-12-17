@@ -1,21 +1,21 @@
 # Zanzo
 
 A native mod for TEKKEN 8: when an attack whiffs **because you sidestepped it**, an afterimage of your fighter
-(残像, *zanzō*) stays a fraction of a second where the attack was aimed, with a sound. Nothing shows when an attack
-misses for another reason (range, crouching, backdash), and nothing changes in the gameplay.
+(残像, *zanzō*) stays a fraction of a second where the attack was aimed (a sound is planned, not written yet). Nothing
+shows when an attack misses for another reason (range, crouching, backdash), and nothing changes in the gameplay.
 
-> **Status: in development, not playable yet.** J0 is done: the engine layer is in place (the mod loads, finds the
-> engine and the battle, hooks the fighters and logs both sides every frame). J1 works in game: a frozen copy of the
-> fighter (body, costume parts, rigid pieces) appears where it stood on every sidestep tap, with no evade check yet;
-> the customisation's colours and the glasses are still missing on it. J2, paused: the ghost material. The game's
-> effect materials are not built for animated meshes (drawn grey and opaque); a character material with a fade of its
-> own works (`ghost_base`, `ghost_opacity_params` try others live). Now: the afterimage is a delayed echo, it follows
-> the fighter `ghost_delay` frames late while fading out, waits on the last pose it replayed when the fighter stops,
-> and follows its next movements (another step, a dash) from there. It follows a fighter from the moment the game's
-> player data says it starts a sidestep or a sidewalk: either fighter, the CPU too, and never on a jump or a crouch.
-> The evade rule judges every attack of both fighters (`EVADE` / `NO_EVADE` lines), and the afterimage now waits for
-> it: the echo follows each step unseen and is shown only when the rule says the step made an attack miss
-> (`evade = 0` shows it on every step again). Not played yet in this form.
+> **Status: in development, not released.** The mod reads both fighters every frame and judges every attack of both
+> (the evade rule: `EVADE` / `NO_EVADE` lines). When a fighter starts a sidestep or a sidewalk (the CPU's too, never
+> on a jump or a crouch), an echo of it follows it `ghost_delay` frames late, unseen: a copy of the fighter (body,
+> costume parts, rigid pieces) that replays its pose and its place. The echo is shown at the frame its `EVADE` is given
+> (the frame after the attack's active window, the first where no contact can still come), follows the fighter at the
+> game's 60 frames a second while it fades out, waits where the fighter stands, and is dropped unseen if no evade comes
+> (`evade = 0` shows one on every step). Played and validated in Practice: the six first steps of the evade detection
+> (2026-12-16). Written since and not played yet: the reactivity work (one pose a frame on screen, frozen only where the
+> fighter stands) and the corrections of the code review of 2026-12-17. To come: the just evade's colour, the sound, a
+> test online (rollbacks), and a ghost material every match loads (J2, paused: the game's effect materials are drawn
+> grey and opaque on animated meshes; a character material with a fade of its own works, `ghost_base` tries others
+> live).
 
 Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
 (`dinput8.dll`). It does not need T8VFX or T8Mods, and works next to

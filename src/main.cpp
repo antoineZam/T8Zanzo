@@ -143,9 +143,10 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
     g_time.frame.Add(Now() - start);
 }
 
-// Watch thread, when the match is left: "passes without a new frame 76567 x 0.4 us (max 12.1) | with one 7126 x 18.2
-// us (max 410.3): reading ..., rule ..., no echo ..., echo hidden ..., echo shown ... | P1 frames 7125 x 16.7 ms (max
-// 34.1), 0 under half a frame, 1 over one and a half | P2 frames ...". Counted from 0 again.
+// Watch thread, when the match is left, e.g. (round numbers, not a measurement): "passes without a new frame 80000 x
+// 0.5 us (max 10.0) | with one 7000 x 20.0 us (max 400.0): reading ..., rule ..., no echo ..., echo hidden ..., echo
+// shown ... | P1 frames 7000 x 16.7 ms (max 33.4), 0 under half a frame, 1 over one and a half | P2 frames ...".
+// Counted from 0 again.
 std::string TimesTaken() {
     const uint64_t f = g_ticksPerSecond;
     PassTimes& t = g_time;
