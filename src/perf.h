@@ -6,8 +6,9 @@
 // What the mod costs the game, for the STATS TIME line at the end of a match: how many times a piece of work ran on the
 // game thread, its mean and its longest, in the ticks of a clock (QueryPerformanceCounter's, in main.cpp), and how
 // regularly a fighter's frames come. Written by the game thread only, read and cleared by the watch thread when the
-// match is left (atomics: a pass running then is counted in the match or in the next one, never lost in half). Pure
-// logic, no Windows: its tests run on Linux too.
+// match is left (relaxed atomics, each counter taken on its own: a pass running then may count in this match and in
+// the next, its microseconds on one side, its run on the other; nothing is lost). Pure logic, no Windows: its tests
+// run on Linux too.
 namespace zanzo::perf {
 
 // How long a piece of work took, over its runs.

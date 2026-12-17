@@ -128,9 +128,9 @@ class Echo {
     // shown whole, then a gradual fade), then down in a straight line to 0 when the time is up; 1 before it is shown.
     float Fade() const;
     // For the log (GHOST_ECHO): "delay 8, life 80, 81 frame(s), shown from 0 (60 new pose(s), 20 waiting): steps at 0
-    // 45, first move 2258, moves 32769@36 2264@45; moving from 1 (182.0 in all); frozen at 19 on
-    // frame 10 (stopped), follows again at 45, frozen at 63 on frame 54 (stopped) | per frame: 4.6 6.5 ..." ("never
-    // shown"; "shown from 13, hidden again at 15 (...)").
+    // 45, first move 2258, moves 32769@36 2264@45; moving from 1 (182.0 in all); frozen at 19 on frame 10 (stopped),
+    // follows again at 45, frozen at 63 on frame 54 (stopped) | per frame: 4.6 6.5 ..." ("never shown"; "shown from 13,
+    // hidden again at 15 (...)").
     std::string Describe() const;
 
    private:
