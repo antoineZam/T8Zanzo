@@ -2,11 +2,14 @@
 // sees the object and the function, the original still runs, and a second install is refused as "already hooked".
 // A slot holding another module's code (another mod's hook) is chained after ours; a slot holding data is refused;
 // a slot holding our own hook is refused; a slot written over by another mod is reported as lost. A call that comes
-// back through the slot while the callback runs (a game function it calls) runs the original only.
+// back through the slot while the callback runs (a game function it calls) runs the original only. A fault is kept for
+// the log, a stack overflow survived twice; a call on another thread than the first that ran the callback runs the
+// original only.
 #include <windows.h>
 
 #include <cstdio>
 #include <string>
+#include <thread>
 
 #include "../src/hook.h"
 #include "../src/mem.h"
@@ -133,6 +136,15 @@ int wmain() {
     hook::SetCallback(&Callback);
     CallSlot1(&obj, nullptr, nullptr);
     Check(g_callbackRuns == 6 && g_originalRuns == 11, "and the callback runs again");
+
+    // The callback on another thread than the first one that ran it (the game thread): not run, the original is.
+    Check(hook::GameThread() == GetCurrentThreadId() && hook::Foreign() == 0, "the game thread: the first to run it");
+    std::thread([&obj] { CallSlot1(&obj, nullptr, nullptr); }).join();
+    Check(g_callbackRuns == 6 && g_originalRuns == 12 && hook::Foreign() == 1 &&
+              hook::GameThread() == GetCurrentThreadId(),
+          "a call on another thread: the original only, counted as foreign, the game thread kept");
+    CallSlot1(&obj, nullptr, nullptr);
+    Check(g_callbackRuns == 7 && g_originalRuns == 13, "back on the game thread: the callback runs");
 
     int stack = 0;
     bool refused = !hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(&stack), 0, r);

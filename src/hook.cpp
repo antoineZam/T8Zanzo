@@ -52,11 +52,25 @@ void RunCallback(Callback cb, void* self, void* function, void* parms) {
 // those go straight to the original.
 thread_local int t_inCallback = 0;
 
+// The game thread: the first thread that runs the callback (the fighters' ProcessEvent, from their tick). All the state
+// the callback keeps is the game thread's, unsynchronised, and game calls are only made there: a callback on another
+// thread is not run (its ProcessEvent still is), only counted.
+std::atomic<DWORD> g_gameThread{0};
+std::atomic<uint64_t> g_foreign{0};
+
+bool OnGameThread() {
+    const DWORD me = GetCurrentThreadId();
+    DWORD owner = g_gameThread.load(std::memory_order_relaxed);
+    if (owner == me || (owner == 0 && g_gameThread.compare_exchange_strong(owner, me))) return true;
+    ++g_foreign;
+    return false;
+}
+
 void __fastcall Hook(void* self, void* function, void* parms) {
     ProcessEventFn original = OriginalFor(self);
     ++g_calls;
     Callback cb = g_callback.load(std::memory_order_acquire);
-    if (cb && t_inCallback == 0) {
+    if (cb && t_inCallback == 0 && OnGameThread()) {
         ++t_inCallback;
         RunCallback(cb, self, function, parms);
         --t_inCallback;
@@ -95,6 +109,8 @@ bool Callable(const Module& exe, uintptr_t a) {
 void SetCallback(Callback cb) { g_callback = cb; }
 uint64_t Calls() { return g_calls; }
 uint64_t Faults() { return g_faults; }
+uint64_t Foreign() { return g_foreign; }
+uint32_t GameThread() { return g_gameThread; }
 std::string FirstFault() {
     const uint32_t code = g_firstCode.load(std::memory_order_acquire);
     return code ? Describe(Fault{code, g_firstAt.load(std::memory_order_relaxed)}) : "";

@@ -301,9 +301,10 @@ void WatchMatches() {
                 first = false;
                 break;
             case game::MatchClock::Event::Left:
-                Log("MATCH_LEFT hook_calls=%llu hook_faults=%llu%s", static_cast<unsigned long long>(hook::Calls()),
-                    static_cast<unsigned long long>(hook::Faults()),
-                    hook::Faults() ? (" (the first: " + hook::FirstFault() + ")").c_str() : "");
+                Log("MATCH_LEFT hook_calls=%llu hook_faults=%llu%s foreign_calls=%llu (game thread %lu)",
+                    static_cast<unsigned long long>(hook::Calls()), static_cast<unsigned long long>(hook::Faults()),
+                    hook::Faults() ? (" (the first: " + hook::FirstFault() + ")").c_str() : "",
+                    static_cast<unsigned long long>(hook::Foreign()), static_cast<unsigned long>(hook::GameThread()));
                 g_tracker.LogStatsAndReset();
                 Log("STATS TIME %s", TimesTaken().c_str());
                 Log("GHOSTS %s", ghosts::MatchLeft().c_str());

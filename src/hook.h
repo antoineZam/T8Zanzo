@@ -10,8 +10,9 @@
 // and it calls the game's function.
 namespace zanzo::hook {
 
-// Called on the game thread for every ProcessEvent on an object of a hooked class, before the original runs. Not
-// while it already runs on the thread: a ProcessEvent it causes (a game function it calls) only runs the original.
+// Called for every ProcessEvent on an object of a hooked class, before the original runs, on the game thread: the first
+// thread that runs it (on any other, only the original runs, counted by Foreign). Not while it already runs on the
+// thread: a ProcessEvent it causes (a game function it calls) only runs the original.
 using Callback = void (*)(uintptr_t self, uintptr_t function, uintptr_t parms);
 void SetCallback(Callback cb);
 
@@ -27,5 +28,8 @@ uint64_t Faults();  // callback runs stopped by a fault (a bad memory access...:
 // The first of them: "exception 0xc0000005 at Zanzo.asi+0x1a2b0", "" if none. A stack overflow is caught too, and the
 // thread gets its guard page back (a later one is caught as well).
 std::string FirstFault();
+// Hooked calls on another thread than the game thread (the first one that ran the callback): their callback not run.
+uint64_t Foreign();
+uint32_t GameThread();  // its id, 0 before the first callback
 
 }  // namespace zanzo::hook
