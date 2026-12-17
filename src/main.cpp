@@ -311,7 +311,7 @@ void WatchMatches() {
                 Log("STATS TIME %s", TimesTaken().c_str());
                 Log("GHOSTS %s", ghosts::MatchLeft().c_str());
                 for (const std::string& line : verdicts::MatchLeft(g_ticksPerSecond))
-                    if (settings::Current().logEvade) Log("STATS EVADE %s", line.c_str());
+                    if (settings::Current().logEvade) Log("STATS %s", line.c_str());
                 break;
             case game::MatchClock::Event::None:
                 break;
