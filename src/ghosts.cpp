@@ -962,6 +962,9 @@ bool PlaySide(int s, const std::optional<state::Fighter>& f, bool stepStarts, co
 // OnFrame's work, what the echoes are after it left to Held.
 void Play(const state::Sides& now, const verdicts::Defenders& rule, bool callsAllowed) {
     if (!g_ready.load(std::memory_order_acquire)) return;
+    // Running first, then the match: NewMatch counts the match, then sets running (both seq_cst), so a pass that sees
+    // it running sees the match it runs for, never the last one's state with a new running flag (two hosts).
+    const bool running = g_running.load();
     const uint32_t match = g_match.load();
     if (match != g.match) {  // a new match: the last host went with its level
         g = State{};
@@ -975,7 +978,7 @@ void Play(const state::Sides& now, const verdicts::Defenders& rule, bool callsAl
     for (int s = 0; s < 2; ++s)
         if (const std::optional<state::Fighter>& f = now[s])
             stepStarts[s] = g.sides[s].steps.Feed(evade::StepOf(f->complexState), f->frame);
-    if (!g_running.load() || g.off || !callsAllowed) return;
+    if (!running || g.off || !callsAllowed) return;
     if (!g.host || !ue::IsLiveObject(g.host)) {
         if (!settings::Current().ghosts) return;
         g.host = 0;
