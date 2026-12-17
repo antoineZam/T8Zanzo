@@ -1,5 +1,6 @@
 #include "materials.h"
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <map>
@@ -21,15 +22,17 @@ namespace {
 bool g_init = false;
 uintptr_t g_materialClass = 0, g_instanceClass = 0;
 int g_blendMode = -1, g_domain = -1, g_shadingModel = -1;  // Material
-int g_parent = -1, g_scalars = -1, g_vectors = -1;         // MaterialInstance
-int g_scalarStride = 0, g_vectorStride = 0;                // sizes of ScalarParameterValue, VectorParameterValue
-int g_overlay = -1;                                        // MeshComponent.OverlayMaterial
-std::map<uintptr_t, int> g_bases;                          // translucent base materials logged, with their number
-std::set<uintptr_t> g_instances;                           // instances looked at
-std::set<uintptr_t> g_overlays;                            // overlay materials seen
-std::map<uintptr_t, uintptr_t> g_lastOverlay;              // component -> its overlay material last logged
-bool g_inventoryWanted = false;                            // a new overlay: inventory again at the next tick
-constexpr size_t kMaxLines = 1500;                         // MAT_ lines per inventory
+// MaterialInstance: its parent and its parameter arrays (TArray: pointer, then Num). Atomic: the game thread reads
+// them too (InstanceInfo), Init writes them on the watch thread.
+std::atomic<int> g_parent{-1}, g_scalars{-1}, g_vectors{-1}, g_textures{-1};
+int g_scalarStride = 0, g_vectorStride = 0;    // sizes of ScalarParameterValue, VectorParameterValue
+int g_overlay = -1;                            // MeshComponent.OverlayMaterial
+std::map<uintptr_t, int> g_bases;              // translucent base materials logged, with their number
+std::set<uintptr_t> g_instances;               // instances looked at
+std::set<uintptr_t> g_overlays;                // overlay materials seen
+std::map<uintptr_t, uintptr_t> g_lastOverlay;  // component -> its overlay material last logged
+bool g_inventoryWanted = false;                // a new overlay: inventory again at the next tick
+constexpr size_t kMaxLines = 1500;             // MAT_ lines per inventory
 
 // The numbered candidates, bases and instances (one count): the watch thread adds, any thread reads.
 struct Numbered {
@@ -84,6 +87,7 @@ bool Init() {
     g_parent = ue::ParamOffset(f[1], "Parent");
     g_scalars = ue::ParamOffset(f[1], "ScalarParameterValues");
     g_vectors = ue::ParamOffset(f[1], "VectorParameterValues");
+    g_textures = ue::ParamOffset(f[1], "TextureParameterValues");
     auto stride = [](uintptr_t s) {
         const int n = s ? RdOr<int32_t>(s + ue::kStructSize, 0) : 0;
         return n >= 8 && n <= 256 ? n : 0;
@@ -97,11 +101,17 @@ bool Init() {
 
 uint8_t Blend(uintptr_t material) { return RdOr<uint8_t>(material + g_blendMode, 255); }
 
+// A material instance's parent (0: none, or not known).
+uintptr_t ParentOf(uintptr_t mi) {
+    const int at = g_parent.load(std::memory_order_relaxed);
+    return at > 0 ? RdOr<uintptr_t>(mi + at, 0) : 0;
+}
+
 // The base material under a material (itself if it is one), following the instances' parents.
 uintptr_t BaseOf(uintptr_t m) {
     for (int depth = 0; Plausible(m) && depth < 8; ++depth) {
         if (ue::IsA(m, g_materialClass)) return m;
-        m = RdOr<uintptr_t>(m + g_parent, 0);
+        m = ParentOf(m);
     }
     return 0;
 }
@@ -163,7 +173,7 @@ void LogFighterParams(int s, const fighters::Look& look) {
         if (!ue::IsLiveObject(c)) continue;
         for (uintptr_t m : MaterialsOf(c)) {
             for (int depth = 0; Plausible(m) && depth < 8 && !ue::IsA(m, g_materialClass); ++depth) {
-                const uintptr_t parent = RdOr<uintptr_t>(m + g_parent, 0);
+                const uintptr_t parent = ParentOf(m);
                 const bool dynamic = ue::ClassName(m) == "MaterialInstanceDynamic";
                 if (dynamic ? g_midParentsLogged.insert(parent).second : g_paramsLogged.insert(m).second)
                     LogLong(prefix, ue::ObjName(c) + ": " + ue::ObjName(m) + " (" + ue::ClassName(m) + ") < " +
@@ -181,7 +191,7 @@ std::string Describe(uintptr_t m) {
     std::string out = ue::ObjName(m) + " (" + ue::ClassName(m) + ")";
     uintptr_t p = m;
     for (int depth = 0; depth < 8 && !ue::IsA(p, g_materialClass); ++depth) {
-        p = RdOr<uintptr_t>(p + g_parent, 0);
+        p = ParentOf(p);
         if (!Plausible(p)) break;
         out += " < " + ue::ObjName(p);
     }
@@ -231,6 +241,24 @@ void LogInventory(std::string& report) {
     snprintf(b, sizeof b, "%zu translucent base material(s) (%zu new), %zu new instance(s) of them%s", g_bases.size(),
              bases.size(), newInstances, lines > kMaxLines ? " (the log stops at 1500 lines per inventory)" : "");
     report = b;
+}
+
+std::string InstanceInfo(uintptr_t m) {
+    std::string parents;
+    uintptr_t p = m;
+    for (int depth = 0; depth < 8; ++depth) {
+        p = ParentOf(p);
+        if (!Plausible(p)) break;
+        parents += (depth ? " < " : "") + ue::ObjName(p);
+    }
+    auto count = [m](const std::atomic<int>& offset) {
+        const int at = offset.load(std::memory_order_relaxed);
+        return at > 0 ? RdOr<int32_t>(m + at + 8, -1) : -1;
+    };
+    char b[96];
+    snprintf(b, sizeof b, ", scalars %d, vectors %d, textures %d)", count(g_scalars), count(g_vectors),
+             count(g_textures));
+    return " (parent " + (parents.empty() ? std::string("-") : parents) + b;
 }
 
 bool Named(const char* name, uintptr_t& material, int& number) {

@@ -12,6 +12,10 @@ namespace zanzo::materials {
 void LogInventory(std::string& report);
 // Any thread: the material numbered n in the log, and its name; false if no such number.
 bool Candidate(int n, uintptr_t& material, std::string& name);
+// Any thread: " (parent MI_y < M_z, scalars 3, vectors 5, textures 2)": a material instance's parents up to its base
+// and how many parameters of each kind it carries, for the diagnosis (GHOST_MATERIALS); " (parent -, ...)" before
+// the first inventory.
+std::string InstanceInfo(uintptr_t m);
 // Any thread: the first numbered material with that name, and its number; false if none is (or not yet).
 bool Named(const char* name, uintptr_t& material, int& number);
 // Watch thread: a loaded material or material instance with that name: the numbered one if there is one (`number`

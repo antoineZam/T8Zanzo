@@ -113,9 +113,7 @@ std::vector<std::unique_ptr<GhostLook>> g_looks;  // every look published, kept 
 int g_overridesOffset = -1;                       // MeshComponent.OverrideMaterials (for the log)
 int g_customDataOffset = -1;                      // PrimitiveComponent.CustomPrimitiveData: the defaults
 int g_customDataInternalOffset = -1;              // PrimitiveComponent.CustomPrimitiveDataInternal: the values in use
-// MaterialInstance: its parent and its parameter arrays (TArray: pointer, then Num), for the diagnosis.
-int g_miParent = -1, g_miScalars = -1, g_miVectors = -1, g_miTextures = -1;
-constexpr int32_t kMaxSlots = 64;  // material slots of one mesh: more is not plausible
+constexpr int32_t kMaxSlots = 64;                 // material slots of one mesh: more is not plausible
 std::atomic<bool> g_ready{false};
 std::atomic<uint32_t> g_match{0};                              // +1 at each match start
 std::atomic<bool> g_running{false};                            // from a match start to leaving the match
@@ -422,26 +420,6 @@ bool CopyCustomData(uintptr_t copy, uintptr_t source, std::string* seen) {
     return true;
 }
 
-// The copy gets what the source shows in each material slot, then its custom data: the customisation's colours, not
-// the mesh's own. With `seen`, what was copied for the log: "3 slot(s) overrides=3 [MaterialInstanceDynamic, ...]
-// custom_data=12 (...) defaults=0".
-// " (parent M_..., scalars 3, vectors 5, textures 2)": what a material instance carries, for the diagnosis. The
-// parent chain is followed while it is an instance, up to the base material.
-std::string MaterialInfo(uintptr_t m) {
-    std::string parents;
-    uintptr_t p = m;
-    for (int depth = 0; g_miParent > 0 && depth < 8; ++depth) {
-        p = RdOr<uintptr_t>(p + g_miParent, 0);
-        if (!Plausible(p)) break;
-        parents += (depth ? " < " : "") + ue::ObjName(p);
-    }
-    auto count = [&](int offset) { return offset > 0 ? RdOr<int32_t>(m + offset + 8, -1) : -1; };
-    char b[96];
-    snprintf(b, sizeof b, ", scalars %d, vectors %d, textures %d)", count(g_miScalars), count(g_miVectors),
-             count(g_miTextures));
-    return " (parent " + (parents.empty() ? std::string("-") : parents) + b;
-}
-
 // How many material slots a mesh component has (kMaxSlots at most); false if a call failed.
 bool NumMaterials(uintptr_t component, int32_t& count) {
     ue::Parms n(g_numMaterials.layout);
@@ -457,6 +435,9 @@ bool SetMaterial(uintptr_t copy, int32_t slot, uintptr_t material) {
     return Run(g_setMaterial, copy, set);
 }
 
+// The copy gets what the source shows in each material slot, then its custom data: the customisation's colours, not
+// the mesh's own. With `seen`, what was copied for the log: "3 slot(s) overrides=3 [MaterialInstanceDynamic, ...]
+// custom_data=12 (...) defaults=0".
 bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
     int32_t count = 0;
     if (!NumMaterials(source, count)) return false;
@@ -471,8 +452,8 @@ bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
         if (!Run(g_getMaterial, source, get)) return false;
         get.Get("ReturnValue", m);
         if (seen)
-            *seen +=
-                std::string(i ? ", " : "") + (m ? ue::ClassName(m) : "none") + (i == 0 && m ? MaterialInfo(m) : "");
+            *seen += std::string(i ? ", " : "") + (m ? ue::ClassName(m) : "none") +
+                     (i == 0 && m ? materials::InstanceInfo(m) : "");
         if (m && !SetMaterial(copy, i, m)) return false;
     }
     if (seen) *seen += "]";
@@ -843,9 +824,8 @@ bool Init(std::string& report) {
                                       "/Script/Engine.MeshComponent",
                                       "/Script/Engine.PrimitiveComponent",
                                       "/Script/Engine.StaticMeshComponent",
-                                      "/Script/Engine.MaterialInstance",
                                       "/Script/Engine.Default__KismetMaterialLibrary"};
-    constexpr size_t kFirstFn = 9;  // the functions follow the classes in `paths`
+    constexpr size_t kFirstFn = 8;  // the functions follow the classes in `paths`
     for (const Fn* fn : kFns) paths.emplace_back(fn->path);
     const std::vector<uintptr_t> found = ue::FindObjects(paths);
     std::string missing, skipped;
@@ -863,11 +843,7 @@ bool Init(std::string& report) {
     g_overridesOffset = ue::ParamOffset(found[4], "OverrideMaterials");  // only for the log
     g_customDataOffset = ue::ParamOffset(found[5], "CustomPrimitiveData");
     g_customDataInternalOffset = ue::ParamOffset(found[5], "CustomPrimitiveDataInternal");
-    g_miParent = ue::ParamOffset(found[7], "Parent");  // the diagnosis only
-    g_miScalars = ue::ParamOffset(found[7], "ScalarParameterValues");
-    g_miVectors = ue::ParamOffset(found[7], "VectorParameterValues");
-    g_miTextures = ue::ParamOffset(found[7], "TextureParameterValues");
-    g_materialStatics = found[8];
+    g_materialStatics = found[7];
     std::string unfit;  // a function whose parameters do not fit in its buffer (ue::Layout) is never called
     for (size_t i = 0; i < std::size(kFns); ++i) {
         kFns[i]->func = found[kFirstFn + i];
