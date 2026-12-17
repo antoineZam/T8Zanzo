@@ -18,6 +18,8 @@ import mmap
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # check_names.py, also with python -I
+
 from check_names import DEFAULT_EXE, read_names
 
 
