@@ -87,37 +87,41 @@ struct Cadence {
     }
 };
 
-// What to do with the ring at one frame.
+// What to do with the ring at one frame, besides showing the copy Showing() says.
 struct Step {
-    int hide = -1;         // the copy to hide (shown until now), -1: none
-    int write = -1;        // the copy that takes the fighter as it is now, -1: none (frozen)
-    int show = -1;         // the copy to show, -1: no change (or the echo is hidden)
-    bool over = false;     // the echo is over (its time is up, or it was dropped hidden): `hide` was its last copy
+    // The copy that takes the fighter as it is now, -1: none (frozen). Not the one to show after it, but at the echo's
+    // first frame (its first copy, shown once written); often the one shown before it, which the game hides first.
+    int write = -1;
+    bool over = false;     // the echo is over (its time is up, or it was dropped hidden)
     bool dropped = false;  // over hidden, nothing awaiting it (no evade): never seen, or hidden again
 };
 
+// The echo says which copy is to be seen after each call (Showing): the game shows that one and hides the one it
+// showed once all of a pass's calls are made, so the pose on screen changes once a frame at most (a reveal and the
+// frame fed at the same pass: once, not shown then hidden at once).
 class Echo {
    public:
-    // A step begins: a new echo. A running one ends: its copy shown is returned, to hide (-1: none).
-    int Start(const Rules& rules);
+    // A step begins: a new echo (a running one ends).
+    void Start(const Rules& rules);
     // Another step during the echo: it goes on (noted for the log).
     void Stepped();
     // Every frame of the echo, its first frame first: where the fighter is now, and whether anything awaits it (an
     // evade that may still show it: the fighter's step goes on, or an attack on it is still to be judged). Hidden with
     // nothing awaiting it, it is over.
     Step Feed(const Sample& now, bool awaited);
-    // Shows a hidden echo now: the copy to show (-1: none written yet, the next Feed shows it). Its life counts from
-    // the next frame fed (from the first Reveal). An echo already shown stays as it is, and a Withdraw then leaves it
-    // shown: this reveal is not what showed it.
-    int Reveal();
-    // The last Reveal is undone (a rollback withdrew its evade): if it is what shows the echo, the echo is hidden
-    // again; the copy to hide (-1: none). Its life goes on.
-    int Withdraw();
-    // Ends the echo now: the copy to hide (-1: none). What it did stays for Describe.
-    int Stop();
+    // Shows a hidden echo now, on the copy of `delay` frames ago (from the first frame fed if none is written yet). Its
+    // life counts from the next frame fed (from the first Reveal). True if this reveal shows it; an echo already shown
+    // stays as it is, and a Withdraw then leaves it shown: this reveal is not what showed it.
+    bool Reveal();
+    // The last Reveal is undone (a rollback withdrew its evade): true if it is what showed the echo, hidden again now.
+    // Its life goes on.
+    bool Withdraw();
+    // Ends the echo now. What it did stays for Describe.
+    void Stop();
 
     bool On() const { return on_; }
     bool Visible() const { return visible_; }
+    int Showing() const { return visible_ ? shown_ : -1; }  // the copy to be seen now, -1: none
     int RevealedAt() const { return revealedAt_; }  // the frame its life counts from, -1: never shown
     bool Frozen() const { return end_ != End::None; }
     End Ended() const { return end_; }          // why it is frozen now (None: it follows)

@@ -133,6 +133,7 @@ struct Copy {
 struct Side {
     Copy ring[kRing];
     int made = 0;            // copies of the ring made in this host
+    int visible = -1;        // the copy the game shows (Sync makes it the echo's), -1: none
     echo::Echo echo;         // the side's echo: one at a time, a step starts it again
     evade::StepWatch steps;  // when the side's step began: a new one starts the echo
     uint32_t echoes = 0;     // echoes started in this match (the one a copy was made ready for)
@@ -299,6 +300,7 @@ bool SpawnHost() {
     g.host = actor;
     for (Side& side : g.sides) {  // what an earlier host held went with it
         side.made = 0;
+        side.visible = -1;
         side.echo = echo::Echo{};
         side.mid = side.midParent = 0;
         side.midLook = nullptr;
@@ -591,21 +593,16 @@ void LogEcho(const Side& side, int s, const char* why) {
 }
 
 // What the evade rule said of side `s` as the defender at this pass, for its echo hidden until an evade (evade = 1): an
-// EVADE shows it (GHOST_SHOW), a withdrawn one hides it again (GHOST_HIDE). An echo shown from its first frame (evade
-// = 0) is left as it is.
-bool Judged(Side& side, int s, const verdicts::Defender& rule) {
+// EVADE shows it (GHOST_SHOW), a withdrawn one hides it again (GHOST_HIDE); Sync puts it on screen. An echo shown from
+// its first frame (evade = 0) is left as it is.
+void Judged(Side& side, int s, const verdicts::Defender& rule) {
     echo::Echo& e = side.echo;
     const bool waits = e.On() && e.RulesInForce().hidden;
-    if (rule.withdrawn && waits && e.Visible()) {
-        const int copy = e.Withdraw();
-        if (!e.Visible()) {
-            Log("GHOST_HIDE P%d at frame %d of its step: the EVADE it was shown for is withdrawn by a rollback (shown "
-                "again if the replay evades)",
-                s + 1, e.Age());
-            if (copy >= 0 && !SetVisible(side.ring[copy].body, false)) return false;
-        }
-    }
-    if (!rule.evaded) return true;
+    if (rule.withdrawn && waits && e.Withdraw())
+        Log("GHOST_HIDE P%d at frame %d of its step: the EVADE it was shown for is withdrawn by a rollback (shown again "
+            "if the replay evades)",
+            s + 1, e.Age());
+    if (!rule.evaded) return;
     const settings::Settings& st = settings::Current();
     char evade[64];
     snprintf(evade, sizeof evade, "EVADE P%d vs P%d move %u", 2 - s, s + 1, rule.evaded->move);
@@ -613,27 +610,42 @@ bool Judged(Side& side, int s, const verdicts::Defender& rule) {
         if (st.evade)
             Log("GHOST_SHOW P%d none on %s: %s", s + 1, evade,
                 settings::EvadeSide(st, s) ? "no echo of its step" : ("not in evade_sides " + st.evadeSides).c_str());
-        return true;
+        return;
     }
-    if (!waits) return true;  // shown from its first frame
-    if (e.Visible()) {
-        e.Reveal();  // not what shows it: a withdrawal of this EVADE leaves it shown
+    if (!waits) return;  // shown from its first frame
+    const bool first = e.RevealedAt() < 0;
+    if (!e.Reveal()) {  // not what shows it: a withdrawal of this EVADE leaves it shown
         Log("GHOST_SHOW P%d already shown on %s (from frame %d of its step)", s + 1, evade, e.RevealedAt());
-        return true;
+        return;
     }
-    if (e.RevealedAt() < 0) ++g_shown;
-    const int copy = e.Reveal();
+    if (first) ++g_shown;
     Log("GHOST_SHOW P%d on %s: seen from frame %d of its step for %d frames, %s", s + 1, evade, e.RevealedAt(),
         e.RulesInForce().life, e.Frozen() ? "where it froze (the fighter stopped)" : "following the fighter");
-    return copy < 0 || SetVisible(side.ring[copy].body, true);
 }
 
-// The side's echo ends now (the copies off, the fighter gone): its copy hidden, what it did in the log.
-bool EndEcho(Side& side, int s, const char* why) {
-    if (!side.echo.On()) return true;
-    const int shown = side.echo.Stop();
+// The side's echo ends now (the copies off, the fighter gone): what it did in the log; Sync hides its copy.
+void EndEcho(Side& side, int s, const char* why) {
+    if (!side.echo.On()) return;
+    side.echo.Stop();
     LogEcho(side, s, why);
+}
+
+// The copy the game shows for the side, hidden (-1: none).
+bool Hide(Side& side) {
+    const int shown = std::exchange(side.visible, -1);
     return shown < 0 || SetVisible(side.ring[shown].body, false);
+}
+
+// The copy the game shows for the side made the one its echo shows now (none: hidden, or over), once a pass's calls are
+// made: one copy hidden and one shown at most, so the pose on screen changes once a frame.
+bool Sync(Side& side) {
+    const int want = side.echo.Showing();
+    if (want == side.visible) return true;
+    if (!Hide(side)) return false;
+    if (want < 0) return true;
+    if (!SetVisible(side.ring[want].body, true)) return false;
+    side.visible = want;
+    return true;
 }
 
 // A step begins on a side with no echo: one starts from its fighter as it is now (if its meshes are known yet), hidden
@@ -672,19 +684,24 @@ bool StartEcho(int s) {
     return true;
 }
 
-// A frame of the side's echo: the copy shown before hidden, the fighter as it is now copied into it (pose, place,
-// rigid pieces), the copy of `delay` frames ago shown (hidden: nothing shown or hidden, the ring goes on); nothing
-// while it is frozen (the fighter stands still). Then the fade. `awaited`: an evade may still show it.
+// A frame of the side's echo: the fighter as it is now copied into the copy the ring writes (pose, place, rigid
+// pieces), the copy shown until now hidden first (it is that one); nothing while it is frozen (the fighter stands
+// still). Sync then shows the copy of `delay` frames ago. Then the fade. `awaited`: an evade may still show it.
 bool EchoFrame(int s, uint32_t move, bool on, bool awaited) {
     Side& side = g.sides[s];
     const fighters::Look& look = side.look;
-    if (!on) return EndEcho(side, s, "the copies are off");
-    if (look.actor != fighters::Holding(s) || !ue::IsLiveObject(look.body)) return EndEcho(side, s, "the fighter left");
+    if (!on) {
+        EndEcho(side, s, "the copies are off");
+        return true;
+    }
+    if (look.actor != fighters::Holding(s) || !ue::IsLiveObject(look.body)) {
+        EndEcho(side, s, "the fighter left");
+        return true;
+    }
     Transform where{};
     if (!WorldOf(look.body, where)) return false;
     const echo::Step step = side.echo.Feed(
         {.x = where.translation[0], .y = where.translation[1], .z = where.translation[2], .move = move}, awaited);
-    if (step.hide >= 0 && !SetVisible(side.ring[step.hide].body, false)) return false;
     if (step.over) {
         LogEcho(side, s,
                 step.dropped ? "no evade (hidden, its step over, no attack on it left to judge)" : "its time is up");
@@ -692,6 +709,7 @@ bool EchoFrame(int s, uint32_t move, bool on, bool awaited) {
     }
     if (step.write >= 0) {
         Copy& c = side.ring[step.write];
+        if (side.visible == step.write && !Hide(side)) return false;
         if (c.ready != side.echoes && !Prepare(side, s, c)) return false;
         // The pose and the place: the body where the MasterMesh is, each rigid piece where its original is (they
         // hang from sockets of the fighter, not from the copy's bones).
@@ -702,7 +720,6 @@ bool EchoFrame(int s, uint32_t move, bool on, bool awaited) {
             if (!WorldOf(look.rigid[i].component, at) || !PlaceAt(c.rigid[i], at)) return false;
         }
     }
-    if (step.show >= 0 && !SetVisible(side.ring[step.show].body, true)) return false;
     // The ghost fades: its opacity as painted at the start for the first half of its life, then down to 0 when its time
     // is up.
     if (const float left = side.echo.Fade(); side.ghost && settings::Current().ghostFade && left < 1.0F)
@@ -831,6 +848,37 @@ Load Held() {
     return most;
 }
 
+// A pass for side s: what the rule said of it as the defender (at any pass: the verdicts come at the pair's), then its
+// new frame if it has one (its step may start its echo; its echo plays a frame), then the copy shown made its echo's.
+// False if a game call failed.
+bool PlaySide(int s, const std::optional<state::Fighter>& f, bool stepStarts, const verdicts::Defender& rule) {
+    Side& side = g.sides[s];
+    const settings::Settings& st = settings::Current();
+    const bool on = st.ghosts;
+    if (on) Judged(side, s, rule);
+    if (!f) return Sync(side);  // no new frame of this side
+    const uint64_t before = g_calls;
+    if (on && stepStarts) {
+        if (side.echo.On())
+            side.echo.Stepped();  // the echo goes on and follows this step too, fading
+        else if ((!st.evade || settings::EvadeSide(st, s)) && !StartEcho(s))
+            return false;
+    }
+    if (!side.echo.On()) return Sync(side);
+    // An evade may still show a hidden echo while its step goes on, or while an attack on the side whose active window
+    // began during it is not judged yet (in Practice, 7 of 75 evades came as the defender left its step).
+    const bool awaited = side.steps.Since().has_value() || rule.pending;
+    if (!EchoFrame(s, f->move, on, awaited) || !Sync(side)) return false;
+    const uint64_t calls = g_calls - before;
+    const int age = side.echo.Age();
+    uint64_t& most = side.echo.Followed() <= side.echo.RulesInForce().delay ? side.readyCalls : side.maxCalls;
+    if (age == 0)
+        side.startCalls = calls;
+    else if (calls > most)
+        most = calls;
+    return true;
+}
+
 // OnFrame's work, what the echoes are after it left to Held.
 void Play(const state::Sides& now, const verdicts::Defenders& rule, bool callsAllowed) {
     if (!g_ready.load(std::memory_order_acquire)) return;
@@ -848,38 +896,13 @@ void Play(const state::Sides& now, const verdicts::Defenders& rule, bool callsAl
         if (const std::optional<state::Fighter>& f = now[s])
             stepStarts[s] = g.sides[s].steps.Feed(evade::StepOf(f->complexState), f->frame);
     if (!g_running.load() || g.off || !callsAllowed) return;
-    const settings::Settings& st = settings::Current();
-    const bool on = st.ghosts;
     if (!g.host || !ue::IsLiveObject(g.host)) {
-        if (!on) return;
+        if (!settings::Current().ghosts) return;
         g.host = 0;
         if (!SpawnHost()) return;
     }
-    for (int s = 0; s < 2; ++s) {
-        Side& side = g.sides[s];
-        if (on && !Judged(side, s, rule[s])) return;  // at any pass: the verdicts come at the pair's
-        const std::optional<state::Fighter>& f = now[s];
-        if (!f) continue;  // no new frame of this side
-        const uint64_t before = g_calls;
-        if (on && stepStarts[s]) {
-            if (side.echo.On())
-                side.echo.Stepped();  // the echo goes on and follows this step too, fading
-            else if ((!st.evade || settings::EvadeSide(st, s)) && !StartEcho(s))
-                return;
-        }
-        if (!side.echo.On()) continue;
-        // An evade may still show a hidden echo while its step goes on, or while an attack on the side whose active
-        // window began during it is not judged yet (in Practice, 7 of 75 evades came as the defender left its step).
-        const bool awaited = side.steps.Since().has_value() || rule[s].pending;
-        if (!EchoFrame(s, f->move, on, awaited)) return;
-        const uint64_t calls = g_calls - before;
-        const int age = side.echo.Age();
-        uint64_t& most = side.echo.Followed() <= side.echo.RulesInForce().delay ? side.readyCalls : side.maxCalls;
-        if (age == 0)
-            side.startCalls = calls;
-        else if (calls > most)
-            most = calls;
-    }
+    for (int s = 0; s < 2; ++s)
+        if (!PlaySide(s, now[s], stepStarts[s], rule[s])) return;
 }
 
 }  // namespace

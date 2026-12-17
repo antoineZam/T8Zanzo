@@ -7,8 +7,7 @@
 
 namespace zanzo::echo {
 
-int Echo::Start(const Rules& rules) {
-    const int hide = Stop();
+void Echo::Start(const Rules& rules) {
     *this = Echo{};
     rules_ = rules;
     if (rules_.delay < 1) rules_.delay = 1;
@@ -20,23 +19,22 @@ int Echo::Start(const Rules& rules) {
         revealedAt_ = 0;
     }
     Stepped();
-    return hide;
 }
 
-int Echo::Reveal() {
-    if (!on_) return -1;
+bool Echo::Reveal() {
+    if (!on_) return false;
     revealing_ = !visible_;
-    if (visible_) return -1;  // already shown (by an earlier reveal)
+    if (visible_) return false;  // already shown (by an earlier reveal)
     visible_ = true;
     if (revealedAt_ < 0) revealedAt_ = k_ + 1;
-    return shown_;
+    return true;
 }
 
-int Echo::Withdraw() {
-    if (!on_ || !revealing_) return -1;
+bool Echo::Withdraw() {
+    if (!on_ || !revealing_) return false;
     revealing_ = visible_ = false;
     hiddenAt_ = k_;
-    return shown_;
+    return true;
 }
 
 void Echo::Stepped() {
@@ -45,11 +43,9 @@ void Echo::Stepped() {
     ++steps_;
 }
 
-int Echo::Stop() {
-    const int hide = on_ && visible_ ? shown_ : -1;
+void Echo::Stop() {
     on_ = visible_ = revealing_ = false;
     shown_ = -1;
-    return hide;
 }
 
 Step Echo::Feed(const Sample& now, bool awaited) {
@@ -80,7 +76,7 @@ Step Echo::Feed(const Sample& now, bool awaited) {
     if (timeUp || (!visible_ && !awaited)) {
         out.over = true;
         out.dropped = !timeUp;
-        out.hide = Stop();
+        Stop();
         return out;
     }
     const bool seen = visible_;
@@ -132,14 +128,7 @@ void Echo::Follow(double moved, Step& out) {
     out.write = Written(v_, rules_.delay);
     writtenAt_[out.write] = k_;
     gap_[out.write] = std::exchange(uncopied_, 0.0);
-    const int show = echo::Shown(v_, rules_.delay);
-    if (show != shown_) {
-        if (visible_) {  // hidden, the ring goes on all the same: a Reveal shows the copy of `delay` frames ago
-            out.hide = shown_;
-            out.show = show;
-        }
-        shown_ = show;
-    }
+    shown_ = echo::Shown(v_, rules_.delay);  // hidden, the ring goes on all the same: a Reveal shows it at once
 }
 
 float Echo::Fade() const {
