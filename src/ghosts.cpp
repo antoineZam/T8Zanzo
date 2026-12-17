@@ -442,11 +442,24 @@ std::string MaterialInfo(uintptr_t m) {
     return " (parent " + (parents.empty() ? std::string("-") : parents) + b;
 }
 
-bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
+// How many material slots a mesh component has (kMaxSlots at most); false if a call failed.
+bool NumMaterials(uintptr_t component, int32_t& count) {
     ue::Parms n(g_numMaterials.layout);
-    if (!Run(g_numMaterials, source, n)) return false;
+    if (!Run(g_numMaterials, component, n)) return false;
+    count = 0;
+    return (n.Get("ReturnValue", count) && count >= 0 && count <= kMaxSlots) || Fail(g_numMaterials.Name(), "no count");
+}
+
+bool SetMaterial(uintptr_t copy, int32_t slot, uintptr_t material) {
+    ue::Parms set(g_setMaterial.layout);
+    set.Set("ElementIndex", slot, "IntProperty");
+    set.Set("Material", material, "ObjectProperty");
+    return Run(g_setMaterial, copy, set);
+}
+
+bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
     int32_t count = 0;
-    if (!n.Get("ReturnValue", count) || count < 0 || count > kMaxSlots) return Fail(g_numMaterials.Name(), "no count");
+    if (!NumMaterials(source, count)) return false;
     if (seen) {
         const int32_t overrides = g_overridesOffset > 0 ? RdOr<int32_t>(source + g_overridesOffset + 8, -1) : -1;
         *seen += " " + std::to_string(count) + " slot(s) overrides=" + std::to_string(overrides) + " [";
@@ -460,11 +473,7 @@ bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
         if (seen)
             *seen +=
                 std::string(i ? ", " : "") + (m ? ue::ClassName(m) : "none") + (i == 0 && m ? MaterialInfo(m) : "");
-        if (!m) continue;
-        ue::Parms set(g_setMaterial.layout);
-        set.Set("ElementIndex", i, "IntProperty");
-        set.Set("Material", m, "ObjectProperty");
-        if (!Run(g_setMaterial, copy, set)) return false;
+        if (m && !SetMaterial(copy, i, m)) return false;
     }
     if (seen) *seen += "]";
     return CopyCustomData(copy, source, seen);
@@ -472,16 +481,10 @@ bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
 
 // Every slot of the copy's piece takes the same material (the copy's ghost material).
 bool SetAllMaterials(uintptr_t copy, uintptr_t material) {
-    ue::Parms n(g_numMaterials.layout);
-    if (!Run(g_numMaterials, copy, n)) return false;
     int32_t count = 0;
-    if (!n.Get("ReturnValue", count) || count < 0 || count > kMaxSlots) return Fail(g_numMaterials.Name(), "no count");
-    for (int32_t i = 0; i < count; ++i) {
-        ue::Parms set(g_setMaterial.layout);
-        set.Set("ElementIndex", i, "IntProperty");
-        set.Set("Material", material, "ObjectProperty");
-        if (!Run(g_setMaterial, copy, set)) return false;
-    }
+    if (!NumMaterials(copy, count)) return false;
+    for (int32_t i = 0; i < count; ++i)
+        if (!SetMaterial(copy, i, material)) return false;
     return true;
 }
 
