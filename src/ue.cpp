@@ -411,7 +411,8 @@ bool IsA(uintptr_t obj, uintptr_t cls) {
 
 bool IsLiveObject(uintptr_t obj) {
     int32_t idx;
-    return Plausible(obj) && Rd(obj + kObjIndex, idx) && ObjectAt(idx) == obj;
+    // The index bounded by the array's count first: a stale or garbage one would read past the chunk table.
+    return Plausible(obj) && Rd(obj + kObjIndex, idx) && idx >= 0 && idx < NumObjects() && ObjectAt(idx) == obj;
 }
 
 namespace {

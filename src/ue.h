@@ -143,7 +143,8 @@ class Parms {
 
 // obj's class is cls or derives from it (SuperStruct chain).
 bool IsA(uintptr_t obj, uintptr_t cls);
-// obj is a live object: its InternalIndex points back to it in GUObjectArray (an object destroyed since is not).
+// obj is a live object: its InternalIndex, within the array's count, points back to it in GUObjectArray (an object
+// destroyed since is not).
 bool IsLiveObject(uintptr_t obj);
 
 // UObject::ProcessEvent(obj, func, parms) on the calling thread, which must be the game thread: from the hook's
