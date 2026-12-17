@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -154,8 +155,17 @@ namespace {
 std::atomic<const Settings*> g_current{nullptr};
 std::mutex g_mu;  // Load / ReloadIfChanged
 std::wstring g_path;
-FILETIME g_lastWrite{};
 std::vector<const Settings*> g_all;  // every published copy, kept alive
+
+// What the file is at a moment: its write time and its size. An editor that saves in place empties the file, then
+// writes it, often within one tick of the system's clock: the write time seen while it is empty can be the final one,
+// the size is not.
+struct Stamp {
+    uint64_t time = 0, size = 0;
+    bool operator==(const Stamp&) const = default;
+};
+Stamp g_read;  // the file as its text in force was read
+Stamp g_seen;  // the file at the last look
 
 std::string Trim(const std::string& s) {
     size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
@@ -240,10 +250,11 @@ void Publish(const Settings& s) {
     g_current = p;
 }
 
-bool LastWrite(FILETIME& out) {
+bool StampOf(Stamp& out) {
     WIN32_FILE_ATTRIBUTE_DATA a;
     if (!GetFileAttributesExW(g_path.c_str(), GetFileExInfoStandard, &a)) return false;
-    out = a.ftLastWriteTime;
+    out.time = (uint64_t{a.ftLastWriteTime.dwHighDateTime} << 32) | a.ftLastWriteTime.dwLowDateTime;
+    out.size = (uint64_t{a.nFileSizeHigh} << 32) | a.nFileSizeLow;
     return true;
 }
 
@@ -390,23 +401,32 @@ void Load(const std::wstring& path, std::string& report) {
         f << crlf;
         report = f ? "written with the defaults; " : "missing and cannot be written: defaults in force; ";
     }
+    // Stamped before it is read: if it changes while being read, the next look sees a new stamp and reads it again.
+    g_read = g_seen = Stamp{};
+    if (StampOf(g_read)) g_seen = g_read;
     if (!ReadText(text)) {
         Publish(Settings{});
         report += "cannot be read (or over 64 KiB): defaults in force: " + Summary(*g_current.load());
         return;
     }
-    LastWrite(g_lastWrite);
     Publish(Parse(text, Settings{}, notes));
     report += "read: " + Summary(*g_current.load()) + (notes.empty() ? "" : " | NOT AS WRITTEN:" + notes);
 }
 
 bool ReloadIfChanged(std::string& report) {
     std::lock_guard<std::mutex> lock(g_mu);
-    FILETIME now;
-    if (g_path.empty() || !LastWrite(now) || CompareFileTime(&now, &g_lastWrite) == 0) return false;
+    Stamp now;
+    if (g_path.empty() || !StampOf(now)) return false;
+    // Read once it has changed and then stayed the same from one look to the next (a tenth of a second apart in the
+    // mod), and only if it did not change while being read: a save caught half-way (an empty or cut text, the
+    // defaults for every key missing) is never put in force.
+    const bool settled = now == g_seen;
+    g_seen = now;
+    if (now == g_read || !settled) return false;
     std::string text, notes;
-    if (!ReadText(text)) return false;  // being written: next time
-    g_lastWrite = now;
+    Stamp after;
+    if (!ReadText(text) || !StampOf(after) || after != now) return false;  // being written: next time
+    g_read = now;
     Publish(Parse(text, *g_current.load(), notes));
     report = "re-read: " + Summary(*g_current.load()) + (notes.empty() ? "" : " | NOT AS WRITTEN:" + notes);
     return true;

@@ -75,7 +75,10 @@ At a normal exit the queue is written; on a crash, up to a tenth of a second of 
 
 Offline only until it has been tested online. It changes no byte of the game: one entry of a vtable in memory.
 
-`Zanzo.ini` is re-read when saved, so the afterimages can be tuned while playing (Training is the easiest place):
+`Zanzo.ini` is re-read when saved, so the afterimages can be tuned while playing (Training is the easiest place). A
+save is in force within a fifth of a second: the mod looks every tenth of a second and reads the file once its write
+time and size are the same at two looks, so a save caught half-way (an editor empties the file, then writes it) is
+never read.
 | Key | Default | |
 |---|---|---|
 | `ghosts` | 1 | the afterimages on (1) or off (0): one for a fighter that starts a sidestep or a sidewalk (the game's sidestep state: the CPU's steps too, none on a jump or a crouch) |
