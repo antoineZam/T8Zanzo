@@ -147,7 +147,8 @@ bool IsA(uintptr_t obj, uintptr_t cls);
 bool IsLiveObject(uintptr_t obj);
 
 // UObject::ProcessEvent(obj, func, parms) on the calling thread, which must be the game thread: from the hook's
-// callback (a ProcessEvent this causes on a hooked object does not run the callback again). False if it faulted.
-bool Call(uintptr_t obj, uintptr_t func, void* parms);
+// callback (a ProcessEvent this causes on a hooked object does not run the callback again). False if it faulted (the
+// fault in `fault`, if given) or there is nothing to call.
+bool Call(uintptr_t obj, uintptr_t func, void* parms, Fault* fault = nullptr);
 
 }  // namespace zanzo::ue

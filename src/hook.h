@@ -23,6 +23,9 @@ std::string SlotModule(const Module& exe, uintptr_t vtable, int slot);
 // The hooked slots that no longer hold our function (another mod wrote over it), described; "" if none.
 std::string Lost();
 uint64_t Calls();   // hooked ProcessEvent calls so far
-uint64_t Faults();  // callback runs stopped by a bad memory access (the game call still ran)
+uint64_t Faults();  // callback runs stopped by a fault (a bad memory access...: the game call still ran)
+// The first of them: "exception 0xc0000005 at Zanzo.asi+0x1a2b0", "" if none. A stack overflow is caught too, and the
+// thread gets its guard page back (a later one is caught as well).
+std::string FirstFault();
 
 }  // namespace zanzo::hook

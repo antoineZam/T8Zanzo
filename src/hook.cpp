@@ -28,12 +28,23 @@ ProcessEventFn OriginalFor(void* self) {
     return g_originals[0].load(std::memory_order_acquire);  // cannot happen: only patched vtables land here
 }
 
+// The first fault a callback run met, for the log (MATCH_LEFT): set once, by the game thread.
+std::atomic<uint32_t> g_firstCode{0};
+std::atomic<uintptr_t> g_firstAt{0};
+
 void RunCallback(Callback cb, void* self, void* function, void* parms) {
+    Fault fault;
     __try {
         cb(reinterpret_cast<uintptr_t>(self), reinterpret_cast<uintptr_t>(function),
            reinterpret_cast<uintptr_t>(parms));
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (CatchFault(GetExceptionInformation(), fault)) {
         ++g_faults;
+    }
+    if (!fault.code) return;
+    AfterFault(fault);  // a stack overflow: the guard page back
+    if (g_firstCode.load(std::memory_order_relaxed) == 0) {
+        g_firstAt.store(fault.at, std::memory_order_relaxed);
+        g_firstCode.store(fault.code, std::memory_order_release);
     }
 }
 
@@ -79,19 +90,15 @@ bool Callable(const Module& exe, uintptr_t a) {
     return owner && owner != ModuleAt(Ours()) && IsCode(a);
 }
 
-// "Some.asi+0x1a2b0": where a code address is.
-std::string Where(uintptr_t a) {
-    HMODULE m = ModuleAt(a);
-    char b[40];
-    snprintf(b, sizeof b, "+%#llx", static_cast<unsigned long long>(m ? a - reinterpret_cast<uintptr_t>(m) : a));
-    return (m ? ModuleName(m) : std::string("?")) + b;
-}
-
 }  // namespace
 
 void SetCallback(Callback cb) { g_callback = cb; }
 uint64_t Calls() { return g_calls; }
 uint64_t Faults() { return g_faults; }
+std::string FirstFault() {
+    const uint32_t code = g_firstCode.load(std::memory_order_acquire);
+    return code ? Describe(Fault{code, g_firstAt.load(std::memory_order_relaxed)}) : "";
+}
 
 bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string& report) {
     std::lock_guard<std::mutex> lock(g_installMu);
@@ -108,7 +115,7 @@ bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string
         return false;
     }
     if (!Callable(exe, current)) {
-        report = "the slot holds neither the game's code nor another loaded module's (" + Where(current) + ")";
+        report = "the slot holds neither the game's code nor another loaded module's (" + CodeWhere(current) + ")";
         return false;
     }
     if (n >= kMax) {
@@ -133,7 +140,8 @@ bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string
     VirtualProtect(reinterpret_cast<void*>(entry), 8, old, &old);
     if (before != reinterpret_cast<void*>(current)) {
         g_count.store(n);
-        report = "the slot changed while hooking (now " + Where(reinterpret_cast<uintptr_t>(before)) + "): not hooked";
+        report =
+            "the slot changed while hooking (now " + CodeWhere(reinterpret_cast<uintptr_t>(before)) + "): not hooked";
         return false;
     }
     if (exe.InSection(current, ".text"))
@@ -142,7 +150,7 @@ bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string
                  static_cast<unsigned long long>(exe.Rva(current)));
     else
         snprintf(buf, sizeof buf, "vtable rva %#llx slot %d: held by %s -> ours, which calls it",
-                 static_cast<unsigned long long>(exe.Rva(vtable)), slot, Where(current).c_str());
+                 static_cast<unsigned long long>(exe.Rva(vtable)), slot, CodeWhere(current).c_str());
     report = buf;
     return true;
 }
@@ -163,7 +171,7 @@ std::string Lost() {
         if (!Rd(g_entries[i], current) || current == Ours()) continue;
         char b[40];
         snprintf(b, sizeof b, "vtable %#llx", static_cast<unsigned long long>(g_vtables[i]));
-        out += std::string(out.empty() ? "" : ", ") + b + " now holds " + Where(current);
+        out += std::string(out.empty() ? "" : ", ") + b + " now holds " + CodeWhere(current);
     }
     return out;
 }

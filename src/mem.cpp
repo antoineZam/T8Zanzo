@@ -1,5 +1,6 @@
 #include "mem.h"
 
+#include <malloc.h>
 #include <windows.h>
 #include <winver.h>
 
@@ -87,6 +88,37 @@ std::string Ascii(std::wstring_view text) {
     std::transform(text.begin(), text.end(), out.begin(),
                    [](wchar_t c) { return c < 128 ? static_cast<char>(c) : '?'; });
     return out;
+}
+
+std::string CodeWhere(uintptr_t a) {
+    HMODULE m = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(a), &m))
+        m = nullptr;
+    char b[40];
+    snprintf(b, sizeof b, "+%#llx", static_cast<unsigned long long>(m ? a - reinterpret_cast<uintptr_t>(m) : a));
+    return (m ? ModuleName(m) : std::string("?")) + b;
+}
+
+int CatchFault(const void* info, Fault& out) {
+    const EXCEPTION_RECORD* r = static_cast<const EXCEPTION_POINTERS*>(info)->ExceptionRecord;
+    out.code = r->ExceptionCode;
+    out.at = reinterpret_cast<uintptr_t>(r->ExceptionAddress);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+void AfterFault(const Fault& f) {
+#ifdef _MSC_VER  // the release build (the MinGW one is a check only)
+    if (f.code == static_cast<uint32_t>(EXCEPTION_STACK_OVERFLOW)) _resetstkoflw();
+#else
+    (void)f;
+#endif
+}
+
+std::string Describe(const Fault& f) {
+    char b[24];
+    snprintf(b, sizeof b, "exception %#010x", f.code);
+    return b + (" at " + CodeWhere(f.at));
 }
 
 bool SafeCopy(void* dst, uintptr_t src, size_t n) {

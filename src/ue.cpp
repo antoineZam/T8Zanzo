@@ -418,20 +418,24 @@ namespace {
 
 using ProcessEventFn = void(__fastcall*)(uintptr_t obj, uintptr_t func, void* parms);
 
-bool CallRaw(ProcessEventFn pe, uintptr_t obj, uintptr_t func, void* parms) {
+bool CallRaw(ProcessEventFn pe, uintptr_t obj, uintptr_t func, void* parms, Fault& fault) {
     __try {
         pe(obj, func, parms);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (CatchFault(GetExceptionInformation(), fault)) {
         return false;
     }
 }
 
 }  // namespace
 
-bool Call(uintptr_t obj, uintptr_t func, void* parms) {
+bool Call(uintptr_t obj, uintptr_t func, void* parms, Fault* fault) {
     if (!E.processEvent || !obj || !func) return false;
-    return CallRaw(reinterpret_cast<ProcessEventFn>(E.processEvent), obj, func, parms);
+    Fault f;
+    if (CallRaw(reinterpret_cast<ProcessEventFn>(E.processEvent), obj, func, parms, f)) return true;
+    AfterFault(f);  // a stack overflow: the guard page back
+    if (fault) *fault = f;
+    return false;
 }
 
 }  // namespace zanzo::ue

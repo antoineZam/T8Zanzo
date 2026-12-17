@@ -217,7 +217,8 @@ bool Run(const Fn& fn, uintptr_t obj, ue::Parms& p) {
     ++g_calls;
     if (!p.Ok()) return Fail(fn.Name(), p.Errors());
     if (!ue::IsLiveObject(obj)) return Fail(fn.Name(), "the object is gone");
-    if (!ue::Call(obj, fn.func, p.Data())) return Fail(fn.Name(), "the call faulted", true);
+    if (Fault f; !ue::Call(obj, fn.func, p.Data(), &f))
+        return Fail(fn.Name(), f.code ? "the call faulted: " + Describe(f) : "nothing to call", f.code != 0);
     return true;
 }
 

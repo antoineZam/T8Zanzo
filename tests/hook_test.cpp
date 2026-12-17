@@ -63,6 +63,15 @@ void CallSlot1(Object* o, void* fn, void* parms) {
     f(o, fn, parms);
 }
 
+// Deeper and deeper until the stack overflows (4 KiB a call, a stack of 1 MiB).
+volatile int g_depth = 0;
+__declspec(noinline) int Deep(int n) {
+    volatile char pad[4096];
+    pad[0] = static_cast<char>(n);
+    g_depth = n;
+    return n >= 0 ? Deep(n + 1) + pad[0] : 0;
+}
+
 }  // namespace
 
 int wmain() {
@@ -106,9 +115,24 @@ int wmain() {
     hook::SetCallback([](uintptr_t, uintptr_t, uintptr_t) { *reinterpret_cast<volatile int*>(0x10) = 1; });  // faults
     CallSlot1(&obj, nullptr, nullptr);
     Check(g_originalRuns == 7 && hook::Faults() == 1, "a faulting callback is stopped, the original still runs");
+    const std::string first = hook::FirstFault();
+    Check(first.rfind("exception 0xc0000005 at hook_test.exe+0x", 0) == 0, "the fault kept for the log: " + first);
     hook::SetCallback(&Callback);
     CallSlot1(&obj, nullptr, nullptr);
     Check(g_callbackRuns == 5, "after a fault, the callback runs again");
+
+    // A stack overflow in the callback: stopped, and the thread's stack guard given back, so that a second one is
+    // stopped too (without it, the second would end the process: this test would not finish).
+    hook::SetCallback([](uintptr_t, uintptr_t, uintptr_t) { Deep(0); });
+    CallSlot1(&obj, nullptr, nullptr);
+    const int depth = g_depth;
+    CallSlot1(&obj, nullptr, nullptr);
+    Check(g_originalRuns == 10 && hook::Faults() == 3 && depth > 100 && hook::FirstFault() == first,
+          "two stack overflows in a row stopped (" + std::to_string(depth) +
+              " calls deep), the original still runs, the first fault still the one kept");
+    hook::SetCallback(&Callback);
+    CallSlot1(&obj, nullptr, nullptr);
+    Check(g_callbackRuns == 6 && g_originalRuns == 11, "and the callback runs again");
 
     int stack = 0;
     bool refused = !hook::HookProcessEvent(self, reinterpret_cast<uintptr_t>(&stack), 0, r);

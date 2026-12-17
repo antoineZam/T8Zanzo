@@ -38,6 +38,22 @@ std::string ModuleVersion(void* hmodule);
 // Text for the log: ASCII kept, any other character shown as '?'.
 std::string Ascii(std::wstring_view text);
 
+// "Some.asi+0x1a2b0": the loaded module an address is in and its offset there ("?+0x..." if none).
+std::string CodeWhere(uintptr_t a);
+
+// A fault that a guarded call (__try / __except) stopped: its exception code (0: none) and where it happened.
+struct Fault {
+    uint32_t code = 0;
+    uintptr_t at = 0;
+};
+// The filter of such an __except: keeps the fault (`info` is GetExceptionInformation()'s) and handles it.
+int CatchFault(const void* info, Fault& out);
+// After the __except block (not inside it): what a stack overflow took is given back (_resetstkoflw: the thread's guard
+// page), so that a later overflow is caught too instead of ending the process.
+void AfterFault(const Fault& f);
+// "exception 0xc0000005 at Polaris-Win64-Shipping.exe+0x1a2b0".
+std::string Describe(const Fault& f);
+
 // Memory reads that never crash: false if any byte cannot be read.
 bool SafeCopy(void* dst, uintptr_t src, size_t n);
 // How many of the n bytes from `start` can be read in one go: committed pages, readable, without a guard (asked of the
