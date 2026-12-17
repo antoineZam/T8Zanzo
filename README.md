@@ -103,9 +103,10 @@ save gives the next copies a fresh material: a parameter taken out of the `.ini`
 
 For the evade detection (J3), `record = 1` writes both fighters' data at every frame into
 `Zanzo-<date>-<time>.rec` next to the `.asi` (`RECORD` lines in the log; `record = 0` stops it, each switch to 1
-starts a new file). A short scene played in Practice is then searched offline for where the game keeps the sidestep,
-the kind of attack and its outcome on the defender, and where each fighter stands and faces (judged against the
-fighter's root component, whose location each frame holds, and the other fighter's direction):
+starts a new file, never over an earlier one: two in the same second are `…-2.rec`, `…-3.rec`). A short scene played
+in Practice is then searched offline for where the game keeps the sidestep, the kind of attack and its outcome on the
+defender, and where each fighter stands and faces (judged against the fighter's root component, whose location each
+frame holds, and the other fighter's direction):
 
 ```
 py tools\find_fields.py "...\Win64\Zanzo-20261215-224500.rec"
