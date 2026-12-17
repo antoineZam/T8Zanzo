@@ -8,6 +8,7 @@
 #include <cstring>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include "../src/logring.h"
@@ -69,6 +70,15 @@ int Run() {
     Check(!PushText(q, std::string(249, 'y')) && q.TakeDropped() == 1 && PushText(q, std::string(248, 'y')) &&
               DrainAll(q).size() == 248,
           "a line longer than the buffer (249 bytes + header) dropped; 248 bytes fit exactly");
+
+    // A header no line can have (the buffer written over by a fault elsewhere): the drain takes nothing from there, it
+    // reads nothing past the buffer; the pushes then drop and count.
+    static_assert(std::is_standard_layout_v<logring::Ring<256>>);  // its words first
+    logring::Ring<256> broken;
+    Check(PushText(broken, "fine\n"), "a line pushed");
+    const uint64_t impossible = (uint64_t{1} << 32) | 0xFFFFFF;           // whole, 16 MiB long
+    memcpy(static_cast<void*>(&broken), &impossible, sizeof impossible);  // over the line's header
+    Check(DrainAll(broken, &bytes).empty() && bytes == 0, "a record of 16 MiB in a 256-byte buffer: nothing drained");
 
     // Many threads pushing while one drains: every line is whole, each thread's lines come in its order, and every
     // line pushed comes out unless it was counted as dropped.

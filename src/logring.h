@@ -49,8 +49,10 @@ class Ring {
         uint64_t at = from;
         for (;;) {
             const uint64_t header = Header(at).load(std::memory_order_acquire);
-            if (!(header & kWhole)) break;
             const size_t n = static_cast<size_t>(header & kLength);
+            // A line not whole yet: next time. A length no line can have (the buffer corrupted by a fault elsewhere):
+            // nothing more taken, rather than a read past the buffer; the pushes then drop and count their lines.
+            if (!(header & kWhole) || n > Bytes - kHeader) break;
             const size_t i = Index(at + kHeader), first = std::min(n, Bytes - i);
             const char* bytes = reinterpret_cast<const char*>(words_);
             if (first) sink(bytes + i, first);
