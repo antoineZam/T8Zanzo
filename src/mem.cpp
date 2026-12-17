@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "format.h"
+
 namespace zanzo {
 
 const Section* Module::Find(const char* name) const {
@@ -96,7 +98,7 @@ std::string CodeWhere(uintptr_t a) {
                             reinterpret_cast<LPCWSTR>(a), &m))
         m = nullptr;
     char b[40];
-    snprintf(b, sizeof b, "+%#llx", static_cast<unsigned long long>(m ? a - reinterpret_cast<uintptr_t>(m) : a));
+    snprintf(b, sizeof b, "+%#llx", Ull(m ? a - reinterpret_cast<uintptr_t>(m) : a));
     return (m ? ModuleName(m) : std::string("?")) + b;
 }
 

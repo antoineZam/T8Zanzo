@@ -15,6 +15,7 @@
 #include "echo.h"
 #include "evade.h"
 #include "fighters.h"
+#include "format.h"
 #include "log.h"
 #include "materials.h"
 #include "mem.h"
@@ -168,8 +169,6 @@ struct State {
     Side sides[2];
 };
 State g;
-
-unsigned long long U(uintptr_t a) { return static_cast<unsigned long long>(a); }
 
 void LogEcho(const Side& side, int s, const char* why);
 
@@ -332,8 +331,7 @@ bool GrowOne(Side& side, int s) {
             "longest frame's build %.1f us",
             s + 1,
             side.grownFrom ? ("grown from " + std::to_string(side.grownFrom) + " to").c_str() : "ready:", side.made,
-            wanted - 1, side.grownFrames, static_cast<unsigned long long>(side.grownCalls),
-            ticks::Us(side.grownLongest));
+            wanted - 1, side.grownFrames, Ull(side.grownCalls), ticks::Us(side.grownLongest));
     side.grownFrom = side.made;
     side.grownFrames = 0;
     side.grownCalls = side.grownLongest = 0;
@@ -375,8 +373,7 @@ bool SpawnHost() {
         Log("GHOST_HOST %s = %#llx: spawned with its root (%llu game calls); each side's ring of %d copies "
             "(ghost_delay "
             "+ 1), each a body, %zu part slots and %zu rigid piece slots, hidden, is made a copy a frame",
-            ue::ObjName(actor).c_str(), U(actor), static_cast<unsigned long long>(g_calls - before), RingWanted(),
-            kMaxParts, kMaxRigid);
+            ue::ObjName(actor).c_str(), Ull(actor), Ull(g_calls - before), RingWanted(), kMaxParts, kMaxRigid);
     return true;
 }
 
@@ -877,11 +874,9 @@ void NewMatch() {
 std::string MatchLeft() {
     g_running = false;
     char b[192];
-    snprintf(
-        b, sizeof b, "echoes=%llu shown=%llu failures=%llu | poses while seen: %llu new, %llu waiting",
-        static_cast<unsigned long long>(g_echoes.exchange(0)), static_cast<unsigned long long>(g_shown.exchange(0)),
-        static_cast<unsigned long long>(g_failures.exchange(0)), static_cast<unsigned long long>(g_fresh.exchange(0)),
-        static_cast<unsigned long long>(g_waiting.exchange(0)));
+    snprintf(b, sizeof b, "echoes=%llu shown=%llu failures=%llu | poses while seen: %llu new, %llu waiting",
+             Ull(g_echoes.exchange(0)), Ull(g_shown.exchange(0)), Ull(g_failures.exchange(0)), Ull(g_fresh.exchange(0)),
+             Ull(g_waiting.exchange(0)));
     return b;
 }
 

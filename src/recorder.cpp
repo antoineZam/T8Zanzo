@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "fighters.h"
+#include "format.h"
 #include "log.h"
 #include "recfile.h"
 #include "settings.h"
@@ -141,8 +142,7 @@ void Stop(const char* why) {
     fclose(g_out);
     g_out = nullptr;
     Log("RECORD stopped (%s): %s, %llu frames, %.1f MB, %llu frame(s) dropped (written too slowly)", why,
-        g_name.c_str(), static_cast<unsigned long long>(g_frames.load()),
-        static_cast<double>(g_bytes) / (1024.0 * 1024.0), static_cast<unsigned long long>(g_dropped.load()));
+        g_name.c_str(), Ull(g_frames.load()), static_cast<double>(g_bytes) / (1024.0 * 1024.0), Ull(g_dropped.load()));
     if (!written) Log("RECORD the end of %s could not be written (disk full?)", g_name.c_str());
 }
 

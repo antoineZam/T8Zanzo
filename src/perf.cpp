@@ -2,6 +2,8 @@
 
 #include <cstdio>
 
+#include "format.h"
+
 namespace zanzo::perf {
 
 namespace {
@@ -27,7 +29,7 @@ Intervals::Taken Intervals::Take() {
 std::string Describe(const char* name, const Stat::Taken& t, uint64_t ticksPerSecond) {
     char b[128];
     if (t.count)
-        snprintf(b, sizeof b, "%s %llu x %.1f us (max %.1f)", name, static_cast<unsigned long long>(t.count),
+        snprintf(b, sizeof b, "%s %llu x %.1f us (max %.1f)", name, Ull(t.count),
                  In(t.total, ticksPerSecond, 1e6) / static_cast<double>(t.count), In(t.longest, ticksPerSecond, 1e6));
     else
         snprintf(b, sizeof b, "%s 0", name);
@@ -38,10 +40,8 @@ std::string Describe(const char* name, const Intervals::Taken& t, uint64_t ticks
     const Stat::Taken& g = t.gaps;
     char b[160];
     snprintf(b, sizeof b, "%s %llu x %.1f ms (max %.1f), %llu under half a frame, %llu over one and a half", name,
-             static_cast<unsigned long long>(g.count),
-             g.count ? In(g.total, ticksPerSecond, 1e3) / static_cast<double>(g.count) : 0.0,
-             In(g.longest, ticksPerSecond, 1e3), static_cast<unsigned long long>(t.shorter),
-             static_cast<unsigned long long>(t.longer));
+             Ull(g.count), g.count ? In(g.total, ticksPerSecond, 1e3) / static_cast<double>(g.count) : 0.0,
+             In(g.longest, ticksPerSecond, 1e3), Ull(t.shorter), Ull(t.longer));
     return b;
 }
 

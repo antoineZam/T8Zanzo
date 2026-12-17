@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <mutex>
 
+#include "format.h"
+
 namespace zanzo::hook {
 
 namespace {
@@ -161,12 +163,11 @@ bool HookProcessEvent(const Module& exe, uintptr_t vtable, int slot, std::string
         return false;
     }
     if (exe.InSection(current, ".text"))
-        snprintf(buf, sizeof buf, "vtable rva %#llx slot %d: original rva %#llx -> ours",
-                 static_cast<unsigned long long>(exe.Rva(vtable)), slot,
-                 static_cast<unsigned long long>(exe.Rva(current)));
+        snprintf(buf, sizeof buf, "vtable rva %#llx slot %d: original rva %#llx -> ours", Ull(exe.Rva(vtable)), slot,
+                 Ull(exe.Rva(current)));
     else
-        snprintf(buf, sizeof buf, "vtable rva %#llx slot %d: held by %s -> ours, which calls it",
-                 static_cast<unsigned long long>(exe.Rva(vtable)), slot, CodeWhere(current).c_str());
+        snprintf(buf, sizeof buf, "vtable rva %#llx slot %d: held by %s -> ours, which calls it", Ull(exe.Rva(vtable)),
+                 slot, CodeWhere(current).c_str());
     report = buf;
     return true;
 }
@@ -186,7 +187,7 @@ std::string Lost() {
         uintptr_t current;
         if (!Rd(g_entries[i], current) || current == Ours()) continue;
         char b[40];
-        snprintf(b, sizeof b, "vtable %#llx", static_cast<unsigned long long>(g_vtables[i]));
+        snprintf(b, sizeof b, "vtable %#llx", Ull(g_vtables[i]));
         out += std::string(out.empty() ? "" : ", ") + b + " now holds " + CodeWhere(current);
     }
     return out;

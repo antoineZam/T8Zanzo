@@ -9,6 +9,7 @@
 #include <string>
 
 #include "fighters.h"
+#include "format.h"
 #include "game.h"
 #include "ghosts.h"
 #include "hook.h"
@@ -37,7 +38,6 @@ uintptr_t g_rootStorage;
 const game::Offsets g_off{};
 
 unsigned long long Rva(uintptr_t a) { return g_exe.Contains(a) ? a - g_exe.base : 0; }
-unsigned long long U(uintptr_t a) { return static_cast<unsigned long long>(a); }
 
 // A loaded module's full path, as log text.
 std::string PathText(HMODULE m) { return Ascii(ModulePath(m)); }
@@ -45,7 +45,7 @@ std::string PathText(HMODULE m) { return Ascii(ModulePath(m)); }
 void LogGameAndLoaders() {
     const char* build = game::BuildName(g_exe);
     Log("GAME exe=%s pid=%lu base=%#llx image_size=%#llx stamp=%#x build=%s", PathText(nullptr).c_str(),
-        GetCurrentProcessId(), U(g_exe.base), U(g_exe.size), g_exe.stamp,
+        GetCurrentProcessId(), Ull(g_exe.base), Ull(g_exe.size), g_exe.stamp,
         *build ? build : "unknown (not one this version was made on)");
     if (HMODULE loader = GetModuleHandleW(L"dinput8.dll"))
         Log("ASI_LOADER %s version %s", PathText(loader).c_str(), ModuleVersion(loader).c_str());
@@ -183,7 +183,7 @@ void SetupMatch() {
         WaitForMishimaSparks(vt);
         std::string r;
         bool ok = hook::HookProcessEvent(g_exe, vt, ue::E.peSlot, r);
-        Log("FIGHTER %s (%s) = %#llx vtable_rva=%#llx hook: %s%s", a.name.c_str(), a.cls.c_str(), U(a.obj), Rva(vt),
+        Log("FIGHTER %s (%s) = %#llx vtable_rva=%#llx hook: %s%s", a.name.c_str(), a.cls.c_str(), Ull(a.obj), Rva(vt),
             ok ? "" : "FAILED ", r.c_str());
     }
     fighters::RescanAll();  // the match's own components, not those seen at character select
@@ -291,7 +291,7 @@ void WatchMatches() {
         uint32_t frame = now ? RdOr<uint32_t>(players[0] + g_off.frame, 0) : 0;
         switch (clock.See(now, frame)) {
             case game::MatchClock::Event::Found:
-                Log("MATCH_FOUND root=%#llx (loading) frame=%u", U(RdOr<uintptr_t>(g_rootStorage, 0)), frame);
+                Log("MATCH_FOUND root=%#llx (loading) frame=%u", Ull(RdOr<uintptr_t>(g_rootStorage, 0)), frame);
                 break;
             case game::MatchClock::Event::Started:
                 Log("MATCH_RUNNING frame=%u", frame);
@@ -302,9 +302,9 @@ void WatchMatches() {
                 break;
             case game::MatchClock::Event::Left:
                 Log("MATCH_LEFT hook_calls=%llu hook_faults=%llu%s foreign_calls=%llu (game thread %lu)",
-                    static_cast<unsigned long long>(hook::Calls()), static_cast<unsigned long long>(hook::Faults()),
-                    hook::Faults() ? (" (the first: " + hook::FirstFault() + ")").c_str() : "",
-                    static_cast<unsigned long long>(hook::Foreign()), static_cast<unsigned long>(hook::GameThread()));
+                    Ull(hook::Calls()), Ull(hook::Faults()),
+                    hook::Faults() ? (" (the first: " + hook::FirstFault() + ")").c_str() : "", Ull(hook::Foreign()),
+                    static_cast<unsigned long>(hook::GameThread()));
                 g_tracker.LogStatsAndReset();
                 Log("STATS TIME %s", TimesTaken().c_str());
                 Log("GHOSTS %s", ghosts::MatchLeft().c_str());

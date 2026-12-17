@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "format.h"
 #include "logring.h"
 #include "mem.h"
 
@@ -87,7 +88,7 @@ void Drain() {
         PutLine(
             "LOG %llu line(s) of the game thread dropped: logged faster than the log is written (the queue holds "
             "%zu KiB)",
-            static_cast<unsigned long long>(dropped), decltype(g_queue)::kCapacity / 1024);
+            Ull(dropped), decltype(g_queue)::kCapacity / 1024);
 }
 
 }  // namespace

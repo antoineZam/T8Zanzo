@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "evade.h"
+#include "format.h"
 #include "log.h"
 #include "perf.h"
 #include "settings.h"
@@ -49,13 +50,13 @@ struct Counts {
             snprintf(b, sizeof b,
                      " | EVADEs %.1f frame(s) after the first active frame (%.1f in the window), %llu at most",
                      static_cast<double>(w) / static_cast<double>(n), static_cast<double>(in) / static_cast<double>(n),
-                     static_cast<unsigned long long>(most));
+                     Ull(most));
         else
             snprintf(b, sizeof b, " | no EVADE");
         std::string out = b;
         const perf::Stat::Taken pairs = pairWait.Take();
-        snprintf(b, sizeof b, " | the defender read at an earlier pass for %llu of %llu verdicts",
-                 static_cast<unsigned long long>(pairs.count), static_cast<unsigned long long>(given.exchange(0)));
+        snprintf(b, sizeof b, " | the defender read at an earlier pass for %llu of %llu verdicts", Ull(pairs.count),
+                 Ull(given.exchange(0)));
         out += b;
         if (pairs.count) out += ": " + perf::Describe("waited", pairs, ticksPerSecond);
         return out;

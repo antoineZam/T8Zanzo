@@ -9,6 +9,8 @@
 #include <map>
 #include <utility>
 
+#include "format.h"
+
 namespace zanzo::ue {
 
 Engine E;
@@ -20,7 +22,7 @@ std::vector<uintptr_t> g_objectCandidates, g_nameCandidates;  // by votes, most 
 
 std::string Hex(uintptr_t v) {
     char b[24];
-    snprintf(b, sizeof b, "%#llx", static_cast<unsigned long long>(v));
+    snprintf(b, sizeof b, "%#llx", Ull(v));
     return b;
 }
 
