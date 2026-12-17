@@ -118,8 +118,11 @@ active frame (its move, its step, its simple state, its own attack):
 EVADE P2 vs P1 move 1552 active 10-10: distance 71, angle 2.5 -> 42.8, step 8 frames before -> evaded | P1 in move 2264: sidestep, simple 1
 ```
 
-`STATS EVADE` lines count them by reason when the match is left. Both fighters are judged once a game frame, with
-both readings of that frame (each fighter's new frame comes at its own pass of the hook).
+`STATS EVADE` lines count them by reason when the match is left, then say how soon they came: how many frames after
+the attack's first active frame the `EVADE`s were given (the frame after the active window: the first where no contact
+can still come, since a defender's contact sometimes shows one frame late), and how often and how long the pair
+waited for the attacker's reading of the frame. Both fighters are judged once a game frame, with both readings of that
+frame (each fighter's new frame comes at its own pass of the hook).
 
 That verdict is what shows the afterimage (`evade = 1`, the default): the defender's echo, followed unseen since its
 step began, is shown at the pass its `EVADE` is given (`GHOST_SHOW P1 on EVADE P2 vs P1 move 1552: seen from frame 14
@@ -127,7 +130,16 @@ of its step for 40 frames, following the fighter`), 8 to 45 frames after the ste
 `ghost_frames` from then. An echo whose step ends with no `EVADE` is dropped unseen (its `GHOST_ECHO` line says
 `no evade`; it waits while an attack whose active window began during the step is still to be judged). Online, a
 rollback that withdraws the `EVADE` hides the echo again (`GHOST_HIDE`) until the replay decides. `GHOSTS echoes=…
-shown=…` at the end of a match counts the echoes followed and those seen.
+shown=… | poses while seen: … new, … waiting` at the end of a match counts the echoes followed, those seen, and the
+frames they were seen: a new pose (one a frame, 60 a second, while the fighter moves) or the same one while waiting
+(the fighter stands, or there is no copy of `ghost_delay` frames ago yet). Each `GHOST_ECHO` line says it for its echo
+(`shown from 14 (38 new pose(s), 2 waiting)`). The echo waits only where the fighter stands (it moves its body less
+than 0.5 cm a frame): it never holds its pose while the fighter goes on, nor jumps over what it did.
+
+`STATS TIME` at the end of a match says what the mod cost the game thread: the passes of the hook without a new frame
+of a fighter, and those with one, whole and in their parts (reading the fighters, the evade rule, the afterimage with
+no echo, an echo followed unseen, an echo shown), each as runs, mean and longest in microseconds; then each fighter's
+frame intervals (16.7 ms at 60 frames a second), with those under half a frame and over one and a half.
 
 The thresholds were measured in Practice and are re-read when saved, as the other keys:
 | Key | Default | |
@@ -147,6 +159,7 @@ get a new one, with every key).
 | `src/settings` | `Zanzo.ini`, re-read when saved |
 | `src/ghosts` | the copies' host actor, spawned at each match, and each side's echo, started when the side's step begins: a ring of `ghost_delay` + 1 copies, the fighter copied into one each frame, the one of `ghost_delay` frames ago shown once the evade rule says the side evaded (`GHOST_SHOW`) |
 | `src/echo` | the delayed echo in pure logic: which copy of the ring to write and to show at each frame, when to wait (the body moves no more) and when to follow again, hidden until revealed (its life counted from there), dropped when nothing awaits it; a `GHOST_ECHO` line says what each echo did |
+| `src/perf` | what a piece of work costs the game thread (runs, mean, longest) and how regularly a fighter's frames come, for `STATS TIME` |
 | `src/materials` | J2 study (log only): the game's translucent materials and the overlays it sets on the fighters |
 | `src/evade` | J4 core, in pure logic: the evade rule, fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends, and whether an `EVADE` may still come before (`Pending`: the echo waits for it); rollbacks withdraw it. Its `StepWatch` says when a fighter's step begins: that starts the echo; `Distance` and `AngleOff` are the range and the angle off the attacker's facing it measures, and the `STATE` lines show |
 | `src/moves` | J3 study (log only, with `log_moves`): whether the player struct leads to the move record being played and its active window, as TKMovesets documents this build; its struct may start elsewhere than ours, so the shift is searched (`MOVE_REC_SHIFT`, `MOVE_REC` lines) |
