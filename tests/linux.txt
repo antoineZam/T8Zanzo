@@ -4,3 +4,4 @@ evade_test
 echo_test
 recfile_test
 perf_test
+logring_test

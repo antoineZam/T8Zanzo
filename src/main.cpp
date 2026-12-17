@@ -166,6 +166,7 @@ void WaitForMishimaSparks(uintptr_t vtable) {
     if (!g_mishimaSparks) return;
     for (int waited = 0; waited < 5000; waited += 100) {
         if (!hook::SlotModule(g_exe, vtable, ue::E.peSlot).empty()) return;  // not the game's function any more
+        LogFlush();  // the game thread's lines meanwhile (the fighters of an earlier match are hooked)
         Sleep(100);
     }
     Log("HOOK waited 5 s for MishimaSparks' hook on vtable rva %#llx: not there, Zanzo hooks first (MishimaSparks "
@@ -251,6 +252,7 @@ void WatchMatches() {
     bool first = true;
     std::string lost;
     for (;;) {
+        LogFlush();  // what the game thread logged since the last tick
         JudgePlayerData();
         std::string r;
         if (settings::ReloadIfChanged(r)) {
@@ -368,7 +370,7 @@ DWORD WINAPI MainThread(LPVOID /*parameter*/) {
 
 }  // namespace
 
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_self = module;
         DisableThreadLibraryCalls(module);
@@ -376,6 +378,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                            reinterpret_cast<LPCWSTR>(&DllMain), &pinned);
         if (HANDLE t = CreateThread(nullptr, 0, MainThread, nullptr, 0, nullptr)) CloseHandle(t);
+    } else if (reason == DLL_PROCESS_DETACH && reserved) {  // the process exits (pinned, it is never unloaded before)
+        LogAtExit();
     }
     return TRUE;
 }

@@ -67,6 +67,12 @@ Game closed: copy `build\Zanzo.asi` into `TEKKEN 8\Polaris\Binaries\Win64` (the 
 `dinput8.dll` must be there, as MishimaSparks installs it). `Zanzo.ini` is written at the first start; `Zanzo.log`
 says what the mod found and did. Remove `Zanzo.asi` (and its `.ini` / `.log`) to uninstall.
 
+Only the mod's own thread writes `Zanzo.log`. A line of the game thread (`STATE`, `EVADE`, `GHOST_*`...) is copied
+into a queue in memory (256 KiB, made once, no lock) and written within a tenth of a second: the game never waits for
+the disk. Each line keeps the time it was logged at, and each thread's lines their order. Should the queue ever be
+full, a line is dropped rather than waited for, and a `LOG … line(s) of the game thread dropped` line says how many.
+At a normal exit the queue is written; on a crash, up to a tenth of a second of the game thread's lines can be missing.
+
 Offline only until it has been tested online. It changes no byte of the game: one entry of a vtable in memory.
 
 `Zanzo.ini` is re-read when saved, so the afterimages can be tuned while playing (Training is the easiest place):
@@ -155,7 +161,8 @@ get a new one, with every key).
 ## Layout
 | Path | |
 |---|---|
-| `src/log`, `mem`, `ue`, `game`, `hook`, `fighters`, `track` | engine layer from MishimaSparks: log, safe memory reads, Unreal objects / names / reflection / `ProcessEvent`, battle data, vtable hook, fighter actors, per-frame tracking with rollbacks |
+| `src/mem`, `ue`, `game`, `hook`, `fighters`, `track` | engine layer from MishimaSparks: safe memory reads, Unreal objects / names / reflection / `ProcessEvent`, battle data, vtable hook, fighter actors, per-frame tracking with rollbacks |
+| `src/log`, `src/logring.h` | `Zanzo.log`, written by the watch thread only; the other threads' lines go through a queue of a fixed size that never locks, allocates nor waits (`logring`, pure logic) |
 | `src/settings` | `Zanzo.ini`, re-read when saved |
 | `src/ghosts` | the copies' host actor, spawned at each match, and each side's echo, started when the side's step begins: a ring of `ghost_delay` + 1 copies, the fighter copied into one each frame, the one of `ghost_delay` frames ago shown once the evade rule says the side evaded (`GHOST_SHOW`) |
 | `src/echo` | the delayed echo in pure logic: which copy of the ring to write and to show at each frame, when to wait (the body moves no more) and when to follow again, hidden until revealed (its life counted from there), dropped when nothing awaits it; a `GHOST_ECHO` line says what each echo did |
