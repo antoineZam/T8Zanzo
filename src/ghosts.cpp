@@ -470,15 +470,6 @@ bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
     return CopyCustomData(copy, source, seen);
 }
 
-// A long text in lines of at most kChunk characters, each with the prefix.
-void LogLong(const std::string& prefix, const std::string& text) {
-    constexpr size_t kChunk = 3500;
-    for (size_t at = 0, part = 1; at < text.size() || at == 0; at += kChunk, ++part) {
-        Log("%s%s%s", prefix.c_str(), part > 1 ? "(more) " : "", text.substr(at, kChunk).c_str());
-        if (text.empty()) break;
-    }
-}
-
 // Every slot of the copy's piece takes the same material (the copy's ghost material).
 bool SetAllMaterials(uintptr_t copy, uintptr_t material) {
     ue::Parms n(g_numMaterials.layout);
@@ -630,7 +621,7 @@ bool Prepare(Side& side, int s, Copy& c) {
         }
         if (log) {
             side.materialsLogged = true;
-            LogLong("GHOST_MATERIALS P" + std::to_string(s + 1) + " ", seen);
+            LogLong(("GHOST_MATERIALS P" + std::to_string(s + 1) + " ").c_str(), seen);
         }
     }
     c.ready = side.echoes;
@@ -648,7 +639,7 @@ void LogEcho(const Side& side, int s, const char* why) {
     const size_t parts = side.look.parts.size() < kMaxParts ? side.look.parts.size() : kMaxParts;
     const size_t rigid = side.look.rigid.size() < kMaxRigid ? side.look.rigid.size() : kMaxRigid;
     LogLong(
-        "GHOST_ECHO P" + std::to_string(s + 1) + " ",
+        ("GHOST_ECHO P" + std::to_string(s + 1) + " ").c_str(),
         std::string(why) + ": " + side.echo.Describe() + " | " + std::to_string(echo::Slots(r.delay)) +
             " copies of a body, " + std::to_string(parts) + " part(s), " + std::to_string(rigid) + " rigid piece(s)" +
             (side.look.parts.size() > kMaxParts || side.look.rigid.size() > kMaxRigid ? " (more than the slots)" : "") +

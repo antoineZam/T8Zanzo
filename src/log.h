@@ -29,6 +29,9 @@ bool LogEnable(bool on);
 bool LogIsOn();
 // One line, prefixed with the UTC time as T8Mods.log does (2026-12-09T09:22:16.946Z). Nothing when the log is off.
 void Log(_Printf_format_string_ const char* fmt, ...) ZANZO_PRINTF(1, 2);
+// A text longer than a line holds, in lines of 3,500 characters at most, each with the prefix, "(more) " after it from
+// the second on; one line for an empty text.
+void LogLong(const char* prefix, const std::string& text);
 // Writer thread: the lines the other threads queued, into the file.
 void LogFlush();
 // From DllMain when the process exits (the other threads are gone): the lines still queued, into the file.

@@ -150,6 +150,14 @@ void Log(const char* fmt, ...) {
     WriteOut();
 }
 
+void LogLong(const char* prefix, const std::string& text) {
+    constexpr size_t kChunk = 3500;
+    if (!LogIsOn()) return;
+    for (size_t at = 0; at == 0 || at < text.size(); at += kChunk)
+        Log("%s%s%.*s", prefix, at ? "(more) " : "", static_cast<int>(std::min(kChunk, text.size() - at)),
+            text.data() + at);
+}
+
 void LogFlush() {
     if (!IsWriter() || g_file == INVALID_HANDLE_VALUE) return;
     Drain();

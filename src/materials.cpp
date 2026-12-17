@@ -126,13 +126,6 @@ std::string Names(uintptr_t mi, int offset, int stride, int32_t most = 48) {
     return out;
 }
 
-// A long line cut in pieces the log takes (4096 bytes a line).
-void LogLong(const char* prefix, const std::string& text) {
-    constexpr size_t kChunk = 3500;
-    for (size_t at = 0; at == 0 || at < text.size(); at += kChunk)
-        Log("%s%s%s", prefix, at ? "(more) " : "", text.substr(at, kChunk).c_str());
-}
-
 // The materials a mesh component draws, slot by slot: its override where it has one, else its skeletal mesh's own.
 std::vector<uintptr_t> MaterialsOf(uintptr_t component) {
     std::vector<uintptr_t> out;

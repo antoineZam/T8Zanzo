@@ -85,6 +85,15 @@ int wmain() {
     Check(split.size() == 7 && split[5] == "a line" && split[6] == "BAD",
           "a '\\n' in a line ends it with \"\\r\\n\", as the text file did before (the rest has no time)");
 
+    LogLong("LONG ", std::string(8000, 'x'));
+    LogLong("EMPTY ", "");
+    const std::vector<std::string> longs = Texts(ReadAll(path));
+    const size_t n = longs.size();
+    Check(n >= 4 && longs[n - 4] == "LONG " + std::string(3500, 'x') &&
+              longs[n - 3] == "LONG (more) " + std::string(3500, 'x') &&
+              longs[n - 2] == "LONG (more) " + std::string(1000, 'x') && longs[n - 1] == "EMPTY ",
+          "a long text in lines of 3,500 characters, \"(more) \" from the second; an empty one in one line");
+
     // Full: 2000 lines of ~240 bytes from another thread, more than the queue's 256 KiB. In a new log.
     LogEnable(false);
     LogEnable(true);
