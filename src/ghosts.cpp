@@ -156,8 +156,10 @@ struct Side {
     bool ghost = false;  // this echo wears it (and fades); otherwise the fighter's own materials
     float opacity = 0;   // at the echo's start
     // Game calls of the echo, for the log: at its start, at most in a frame while its copies get ready (their first
-    // write: meshes, materials), at most in a frame after.
+    // write: meshes, materials), at most in a frame after; and the time of each (ticks): its start's, its longest
+    // frame's while the copies get ready and after (the most calls and the longest time may be two frames).
     uint64_t startCalls = 0, readyCalls = 0, maxCalls = 0;
+    uint64_t startTicks = 0, readyTicks = 0, maxTicks = 0;
     bool materialsLogged = false;  // GHOST_MATERIALS written for this side in this match
     std::string lookLogged;        // the ghost_material and ghost_base last said in the log (GHOST_LOOK)
 };
@@ -609,6 +611,13 @@ bool Prepare(Side& side, int s, Copy& c) {
     return true;
 }
 
+// "410.3 us".
+std::string Us(uint64_t t) {
+    char b[24];
+    snprintf(b, sizeof b, "%.1f us", ticks::Us(t));
+    return b;
+}
+
 // What an echo did, when it ends (GHOST_ECHO): the candidates for the step's end, and the game calls it made. How its
 // poses went while seen goes into the match's count.
 void LogEcho(const Side& side, int s, const char* why) {
@@ -624,9 +633,11 @@ void LogEcho(const Side& side, int s, const char* why) {
         std::string(why) + ": " + side.echo.Describe() + " | " + std::to_string(echo::Slots(r.delay)) +
             " copies of a body, " + std::to_string(parts) + " part(s), " + std::to_string(rigid) + " rigid piece(s)" +
             (side.look.parts.size() > kMaxParts || side.look.rigid.size() > kMaxRigid ? " (more than the slots)" : "") +
-            (side.ghost ? ", ghost material" : ", the fighter's materials") + " | game calls: " +
-            std::to_string(side.startCalls) + " at the start, at most " + std::to_string(side.readyCalls) +
-            " in a frame while the copies get ready, at most " + std::to_string(side.maxCalls) + " in a frame after");
+            (side.ghost ? ", ghost material" : ", the fighter's materials") +
+            " | game calls: " + std::to_string(side.startCalls) + " at the start (" + Us(side.startTicks) +
+            "), at most " + std::to_string(side.readyCalls) +
+            " in a frame while the copies get ready (the longest frame " + Us(side.readyTicks) + "), at most " +
+            std::to_string(side.maxCalls) + " in a frame after (the longest " + Us(side.maxTicks) + ")");
 }
 
 // What the evade rule said of side `s` as the defender at this pass, for its echo hidden until an evade (evade = 1): an
@@ -717,6 +728,7 @@ bool StartEcho(int s) {
     side.look = std::move(look);
     ++side.echoes;
     side.startCalls = side.readyCalls = side.maxCalls = 0;
+    side.startTicks = side.readyTicks = side.maxTicks = 0;
     side.echo.Start(rules);
     ++g_echoes;
     if (!rules.hidden) ++g_shown;
@@ -899,7 +911,7 @@ bool PlaySide(int s, const std::optional<state::Fighter>& f, bool stepStarts, co
     const bool on = st.ghosts;
     if (on) Judged(side, s, rule);
     if (!f) return Sync(side);  // no new frame of this side
-    const uint64_t before = g_calls;
+    const uint64_t before = g_calls, start = ticks::Now();
     if (on && stepStarts) {
         if (side.echo.On())
             side.echo.Stepped();  // the echo goes on and follows this step too, fading
@@ -914,13 +926,17 @@ bool PlaySide(int s, const std::optional<state::Fighter>& f, bool stepStarts, co
     // began during it is not judged yet (in Practice, 7 of 75 evades came as the defender left its step).
     const bool awaited = side.steps.Since().has_value() || rule.pending;
     if (!EchoFrame(s, f->move, on, awaited) || !Sync(side)) return false;
-    const uint64_t calls = g_calls - before;
-    const int age = side.echo.Age();
-    uint64_t& most = side.echo.Followed() <= side.echo.RulesInForce().delay ? side.readyCalls : side.maxCalls;
-    if (age == 0)
+    const uint64_t calls = g_calls - before, took = ticks::Now() - start;
+    const bool ready = side.echo.Followed() <= side.echo.RulesInForce().delay;
+    uint64_t& most = ready ? side.readyCalls : side.maxCalls;
+    uint64_t& longest = ready ? side.readyTicks : side.maxTicks;
+    if (side.echo.Age() == 0) {
         side.startCalls = calls;
-    else if (calls > most)
-        most = calls;
+        side.startTicks = took;
+    } else {
+        most = std::max(most, calls);
+        longest = std::max(longest, took);
+    }
     return true;
 }
 
