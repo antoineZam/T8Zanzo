@@ -38,9 +38,9 @@
 // step, a sidewalk after it, at 1.5 to 2 cm a frame), held its pose while the fighter went on, then followed again past
 // the frames it had not copied. In the Practice logs of 2026-12-16 (step 5, every step's echo shown), 257 of its 502
 // freezes went on again, 1,149 frames were held while the fighter moved at least 0.5 cm, and the jumps on going on were
-// 4.7 cm in median, 128 over 5 cm, up to 65; replayed on the same frames, this rule holds none and jumps 1.4 cm at most.
-// Its echo goes further along the fighter's way before it waits (60 cm in median), and waits in fewer of them (179 of
-// 551 within the frames logged). The move changes are only noted, for the log.
+// 4.7 cm in median, 128 over 5 cm, up to 65; replayed on the same frames, this rule holds none and jumps 1.4 cm at
+// most. Its echo goes further along the fighter's way before it waits (60 cm in median), and waits in fewer of them
+// (179 of 551 within the frames logged). The move changes are only noted, for the log.
 namespace zanzo::echo {
 
 constexpr int kMaxDelay = 30;  // ghost_delay's upper bound: a ring of 31 copies a side
@@ -60,13 +60,13 @@ struct Sample {
 };
 
 struct Rules {
-    int delay = 8;            // frames the echo is behind the fighter (ghost_delay), 1 to kMaxDelay
-    int life = 40;            // frames from the first frame it is shown to its end (ghost_frames)
-    bool hidden = false;      // it starts hidden, until Reveal (only on an evade); else shown from its first frame
-    double moving = 0.5;      // a frame moving the body this far or more is one of a movement; less, a still one
-    int stillFrames = 3;      // that many still frames in a row end the movement
-    int minFrames = 10;       // ... from this frame on (in game, a step's body stops 10 frames into it or later)
-    int startFrames = 15;     // no movement this long after the first frame: frozen
+    int delay = 8;         // frames the echo is behind the fighter (ghost_delay), 1 to kMaxDelay
+    int life = 40;         // frames from the first frame it is shown to its end (ghost_frames)
+    bool hidden = false;   // it starts hidden, until Reveal (only on an evade); else shown from its first frame
+    double moving = 0.5;   // a frame moving the body this far or more is one of a movement; less, a still one
+    int stillFrames = 3;   // that many still frames in a row end the movement
+    int minFrames = 10;    // ... from this frame on (in game, a step's body stops 10 frames into it or later)
+    int startFrames = 15;  // no movement this long after the first frame: frozen
 };
 
 enum class End : uint8_t { None, Stopped, NeverMoved };
@@ -122,13 +122,13 @@ class Echo {
     bool On() const { return on_; }
     bool Visible() const { return visible_; }
     int Showing() const { return visible_ ? shown_ : -1; }  // the copy to be seen now, -1: none
-    int RevealedAt() const { return revealedAt_; }  // the frame its life counts from, -1: never shown
+    int RevealedAt() const { return revealedAt_; }          // the frame its life counts from, -1: never shown
     bool Frozen() const { return end_ != End::None; }
-    End Ended() const { return end_; }          // why it is frozen now (None: it follows)
-    int Age() const { return k_; }              // the frame last fed, 0 = its first; -1 before
-    int Followed() const { return v_; }         // frames it followed (wrote a copy), 0 = its first; -1 before
-    int FrozenOn() const { return frozenOn_; }  // the frame whose copy it last froze on, -1: never frozen
-    int Shown() const { return shown_; }        // the copy shown (hidden: that would be), -1: none
+    End Ended() const { return end_; }             // why it is frozen now (None: it follows)
+    int Age() const { return k_; }                 // the frame last fed, 0 = its first; -1 before
+    int Followed() const { return v_; }            // frames it followed (wrote a copy), 0 = its first; -1 before
+    int FrozenOn() const { return frozenOn_; }     // the frame whose copy it last froze on, -1: never frozen
+    int Shown() const { return shown_; }           // the copy shown (hidden: that would be), -1: none
     const Cadence& Seen() const { return seen_; }  // how its pose went while seen
     const Rules& RulesInForce() const { return rules_; }
     // What is left of the opacity at this frame: 1 for the first half of its life (the user's choice, 2026-12-15:

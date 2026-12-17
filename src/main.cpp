@@ -126,7 +126,7 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
     // The evade rule's fields of each side with a new frame, read once for every reader below.
     const state::Sides now = state::Read(players, g_tracker);
     g_latest.Update(players, now, start);  // and each side's latest reading, for the readers comparing both sides
-    state::OnFrame(now, g_latest);  // with log_state, the evade rule's fields of both sides (STATE)
+    state::OnFrame(now, g_latest);         // with log_state, the evade rule's fields of both sides (STATE)
     const uint64_t read = Now();
     // The evade rule on both sides, once a game frame (EVADE lines), then the afterimage: an echo is shown at the pass
     // its EVADE is given.
@@ -154,7 +154,8 @@ std::string TimesTaken() {
            perf::Describe("no echo", t.echoes[static_cast<int>(ghosts::Load::None)].Take(), f) + ", " +
            perf::Describe("echo hidden", t.echoes[static_cast<int>(ghosts::Load::Hidden)].Take(), f) + ", " +
            perf::Describe("echo shown", t.echoes[static_cast<int>(ghosts::Load::Shown)].Take(), f) + " | " +
-           perf::Describe("P1 frames", t.sides[0].Take(), f) + " | " + perf::Describe("P2 frames", t.sides[1].Take(), f);
+           perf::Describe("P1 frames", t.sides[0].Take(), f) + " | " +
+           perf::Describe("P2 frames", t.sides[1].Take(), f);
 }
 
 // ---- watch thread ---------------------------------------------------------------------------------------------

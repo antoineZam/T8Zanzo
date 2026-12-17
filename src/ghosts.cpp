@@ -599,7 +599,8 @@ void Judged(Side& side, int s, const verdicts::Defender& rule) {
     echo::Echo& e = side.echo;
     const bool waits = e.On() && e.RulesInForce().hidden;
     if (rule.withdrawn && waits && e.Withdraw())
-        Log("GHOST_HIDE P%d at frame %d of its step: the EVADE it was shown for is withdrawn by a rollback (shown again "
+        Log("GHOST_HIDE P%d at frame %d of its step: the EVADE it was shown for is withdrawn by a rollback (shown "
+            "again "
             "if the replay evades)",
             s + 1, e.Age());
     if (!rule.evaded) return;
@@ -829,12 +830,13 @@ void NewMatch() {
 std::string MatchLeft() {
     g_running = false;
     char b[192];
-    snprintf(b, sizeof b,
-             "echoes=%llu shown=%llu failures=%llu | poses while seen: %llu new, %llu waiting, %llu held, %llu skipped",
-             static_cast<unsigned long long>(g_echoes.exchange(0)), static_cast<unsigned long long>(g_shown.exchange(0)),
-             static_cast<unsigned long long>(g_failures.exchange(0)), static_cast<unsigned long long>(g_fresh.exchange(0)),
-             static_cast<unsigned long long>(g_waiting.exchange(0)), static_cast<unsigned long long>(g_held.exchange(0)),
-             static_cast<unsigned long long>(g_skipped.exchange(0)));
+    snprintf(
+        b, sizeof b,
+        "echoes=%llu shown=%llu failures=%llu | poses while seen: %llu new, %llu waiting, %llu held, %llu skipped",
+        static_cast<unsigned long long>(g_echoes.exchange(0)), static_cast<unsigned long long>(g_shown.exchange(0)),
+        static_cast<unsigned long long>(g_failures.exchange(0)), static_cast<unsigned long long>(g_fresh.exchange(0)),
+        static_cast<unsigned long long>(g_waiting.exchange(0)), static_cast<unsigned long long>(g_held.exchange(0)),
+        static_cast<unsigned long long>(g_skipped.exchange(0)));
     return b;
 }
 

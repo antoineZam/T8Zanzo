@@ -108,8 +108,9 @@ int wmain() {
           "once each though each came at two passes: " +
               said[1]);
     Check(Has(said[0], "P1 vs P2 judged=0 ") && Has(said[0], " frames=21"), "P1 attacked nothing: " + said[0]);
-    Check(Has(said[1], " | EVADEs 1.0 frame(s) after the first active frame (0.0 in the window), 1 at most | the "
-                       "defender read at an earlier pass for 1 of 1 verdicts: waited 1 x 10.0 us (max 10.0)"),
+    Check(Has(said[1],
+              " | EVADEs 1.0 frame(s) after the first active frame (0.0 in the window), 1 at most | the "
+              "defender read at an earlier pass for 1 of 1 verdicts: waited 1 x 10.0 us (max 10.0)"),
           "how soon: the jab (active 10-10) evaded at the frame after its window, P1 (the defender) read at its own "
           "pass, 10 us before P2's pass paired them: " +
               said[1]);

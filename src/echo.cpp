@@ -114,7 +114,7 @@ void Echo::Follow(double moved, Step& out) {
             uncopied_ = std::max(uncopied_, moved);
             return;
         }
-    } else if (end_ != End::None) {  // frozen: does the body move again?
+    } else if (end_ != End::None) {   // frozen: does the body move again?
         if (moved < rules_.moving) {  // the same copy, fading
             uncopied_ = std::max(uncopied_, moved);
             return;

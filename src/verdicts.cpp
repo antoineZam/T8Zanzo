@@ -46,7 +46,8 @@ struct Counts {
         const uint64_t n = evades.exchange(0), w = waited.exchange(0), in = inWindow.exchange(0);
         const uint64_t most = longest.exchange(0);
         if (n)
-            snprintf(b, sizeof b, " | EVADEs %.1f frame(s) after the first active frame (%.1f in the window), %llu at most",
+            snprintf(b, sizeof b,
+                     " | EVADEs %.1f frame(s) after the first active frame (%.1f in the window), %llu at most",
                      static_cast<double>(w) / static_cast<double>(n), static_cast<double>(in) / static_cast<double>(n),
                      static_cast<unsigned long long>(most));
         else
@@ -71,8 +72,8 @@ struct Judging {
 };
 Judging g;
 
-// Both judges fed a game frame: P1 and P2 as they were at it, read `read[s]` before the pass that pairs them (0: at it).
-// What they decided goes into `out`.
+// Both judges fed a game frame: P1 and P2 as they were at it, read `read[s]` before the pass that pairs them (0: at
+// it). What they decided goes into `out`.
 void JudgeFrame(const state::Fighter& one, const state::Fighter& two, const uint64_t read[2], Defenders& out) {
     if (one.player != g.players[0] || two.player != g.players[1]) {  // other fighters: nothing of those before
         g = Judging();

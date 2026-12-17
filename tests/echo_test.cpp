@@ -168,8 +168,8 @@ int Run() {
         echo::Rules r;
         r.life = 60;
         Play(e, r, Measured(down), 35);
-        Check(e.Describe().find("; frozen at 31 on frame 22 (stopped) |") != std::string::npos &&
-                  e.Seen().held == 0 && e.Seen().skipped == 0,
+        Check(e.Describe().find("; frozen at 31 on frame 22 (stopped) |") != std::string::npos && e.Seen().held == 0 &&
+                  e.Seen().skipped == 0,
               "a down step: followed to its end, frozen on frame 22 once the fighter stands | " + e.Describe());
         Play(e, r, Measured(late), 24);
         Check(!e.Frozen() && e.Describe().find("; never frozen |") != std::string::npos,
@@ -364,8 +364,7 @@ int Run() {
                   e.Describe().find(", shown from 13, hidden again at 14 (") != std::string::npos,
               "withdrawn at frame 14: hidden, the ring going on; shown again at 17 on frame 9, its life from 13 | " +
                   e.Describe());
-        Check(!e.Reveal() && !e.Withdraw() && e.Visible(),
-              "a 2nd reveal while shown, withdrawn: the echo stays shown");
+        Check(!e.Reveal() && !e.Withdraw() && e.Visible(), "a 2nd reveal while shown, withdrawn: the echo stays shown");
     }
     {
         // How the pose shown goes, frame by frame: the sidestep shown from its first frame, 8 frames late, for 40
@@ -378,10 +377,11 @@ int Run() {
         const echo::Cadence& c = e.Seen();
         Check(c.fresh == 15 && c.waiting == 25 && c.held == 0 && c.skipped == 0,
               "a sidestep: 15 new poses, 25 waiting (the first copy, then the fighter standing), none held or skipped "
-              "| " + e.Describe());
-        Check(e.Describe().find(", shown from 0 (15 new pose(s), 25 waiting, 0 held, 0 skipped): ") !=
-                  std::string::npos,
-              "the log says it: " + e.Describe());
+              "| " +
+                  e.Describe());
+        Check(
+            e.Describe().find(", shown from 0 (15 new pose(s), 25 waiting, 0 held, 0 skipped): ") != std::string::npos,
+            "the log says it: " + e.Describe());
         // A step slowing to 1.5 cm a frame for 5 frames (under a fifth of its fastest), then going on at 10: followed
         // all along, a new pose a frame (the rule before froze the echo, held its pose 3 frames while the fighter
         // moved, then jumped past the frames it had not copied).
@@ -389,16 +389,16 @@ int Run() {
         for (size_t i = 10; i < 15; ++i) slows[i] = 1.5;
         Play(e, r, Measured(slows), 41);
         const echo::Cadence slow = e.Seen();
-        Check(slow.fresh == 32 && slow.waiting == 8 && slow.held == 0 && slow.skipped == 0 && !e.Frozen(),
-              "a step slowing for 5 frames: a new pose every frame once there is one of 8 frames ago | " +
-                  e.Describe());
-        // Seen in game (step 6, 2026-12-16, P1's echo revealed at frame 9 of its step, ghost_delay 12): the body went on
-        // at 0.7 to 1.1 cm a frame, then stood (0.2 cm, then 0). The rule before froze the echo at frame 29 and held its
-        // pose 14 frames while the fighter moved; now it follows to the stand.
+        Check(
+            slow.fresh == 32 && slow.waiting == 8 && slow.held == 0 && slow.skipped == 0 && !e.Frozen(),
+            "a step slowing for 5 frames: a new pose every frame once there is one of 8 frames ago | " + e.Describe());
+        // Seen in game (step 6, 2026-12-16, P1's echo revealed at frame 9 of its step, ghost_delay 12): the body went
+        // on at 0.7 to 1.1 cm a frame, then stood (0.2 cm, then 0). The rule before froze the echo at frame 29 and held
+        // its pose 14 frames while the fighter moved; now it follows to the stand.
         const std::vector<double> inGame = {1.7, 5.0, 6.8, 8.0, 9.0, 8.9, 10.4, 8.7, 6.7, 8.2, 6.1, 4.6, 3.6,
-                                            2.9, 2.2, 1.9, 1.7, 1.7, 2.1, 2.8, 4.1, 5.2, 5.5, 5.2, 3.5, 2.0,
-                                            0.8, 0.7, 0.7, 0.7, 0.7, 0.7, 0.9, 1.0, 1.1, 1.1, 1.0, 0.9, 0.9,
-                                            0.9, 0.9, 0.2, 0.2, 0.2, 0.2, 0.0, 0.0, 0.0, 0.0};
+                                            2.9, 2.2, 1.9, 1.7, 1.7, 2.1, 2.8,  4.1, 5.2, 5.5, 5.2, 3.5, 2.0,
+                                            0.8, 0.7, 0.7, 0.7, 0.7, 0.7, 0.9,  1.0, 1.1, 1.1, 1.0, 0.9, 0.9,
+                                            0.9, 0.9, 0.2, 0.2, 0.2, 0.2, 0.0,  0.0, 0.0, 0.0};
         Echo g;
         r.delay = 12;
         r.hidden = true;
