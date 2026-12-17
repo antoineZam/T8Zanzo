@@ -91,7 +91,7 @@ void JudgeFrame(const state::Fighter& one, const state::Fighter& two, const uint
                 g_counts[a].Add(*w, -1);
                 ++g_counts[a].withdrawn;
                 d.withdrawn = w->reason == evade::Reason::Evaded;
-                if (set.logEvade)
+                if (set.logEvade && LogIsOn())
                     Log("EVADE_WITHDRAWN (a rollback plays %u frame(s) again): %s", g.replayed,
                         evade::Describe(*w, kSide[a], kSide[1 - a]).c_str());
             }
@@ -99,7 +99,7 @@ void JudgeFrame(const state::Fighter& one, const state::Fighter& two, const uint
         if (const std::optional<evade::Verdict> v = judge.Feed(f[a], f[1 - a])) {
             g_counts[a].Add(*v, 1);
             g_counts[a].Given(*v, read[1 - a]);
-            if (set.logEvade) Log("%s", evade::Describe(*v, kSide[a], kSide[1 - a]).c_str());
+            if (set.logEvade && LogIsOn()) Log("%s", evade::Describe(*v, kSide[a], kSide[1 - a]).c_str());
             if (v->reason == evade::Reason::Evaded) d.evaded = v;
         }
     }

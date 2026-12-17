@@ -97,7 +97,7 @@ std::string Describe(uintptr_t player, int shift, uint32_t moveFrame) {
 }
 
 void OnFrame(const uintptr_t players[2], const track::Tracker& tracker) {
-    if (!settings::Current().logMoves) return;
+    if (!settings::Current().logMoves || !LogIsOn()) return;  // nothing searched nor described for no log
     for (int s = 0; s < 2; ++s) {
         const uint32_t move = tracker.Move(s);
         if (!tracker.Fresh(s) || move == g_last[s]) continue;

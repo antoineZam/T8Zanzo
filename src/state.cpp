@@ -117,7 +117,7 @@ std::string Where(int s, const Fighter& f, const std::optional<Fighter>& other) 
 }
 
 void OnFrame(const Sides& now, const Latest& latest) {
-    if (!settings::Current().logState) return;
+    if (!settings::Current().logState || !LogIsOn()) return;  // nothing described for no log
     for (int s = 0; s < 2; ++s) {
         const std::optional<Fighter>& f = now[s];
         if (!f) continue;

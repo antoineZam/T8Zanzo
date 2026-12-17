@@ -511,6 +511,7 @@ uintptr_t GhostParent(Side& side, int s, const GhostLook& look) {
         known = materials::Candidate(pick, material, name);
     }
     const bool live = known && ue::IsLiveObject(material);
+    if (!LogIsOn()) return live ? material : 0;  // the choice is said when it changes, if there is a log to say it in
     const std::string key =
         std::to_string(pick) + (pick == 0 ? "|" + st.ghostBase + "|" + look.baseName : "") + (live ? "" : "|-");
     if (key != side.lookLogged) {
@@ -585,7 +586,7 @@ bool Prepare(Side& side, int s, Copy& c) {
         // The fighter's materials at every echo: the game may set them after the match starts. The first copy of a
         // side in a match writes what it copied (GHOST_MATERIALS).
         std::string seen;
-        std::string* log = side.materialsLogged ? nullptr : &seen;
+        std::string* log = side.materialsLogged || !LogIsOn() ? nullptr : &seen;
         if (log) seen = "body";
         if (!CopyMaterials(c.body, look.body, log)) return false;
         for (size_t i = 0; i < kMaxParts && i < look.parts.size(); ++i) {
@@ -614,6 +615,7 @@ void LogEcho(const Side& side, int s, const char* why) {
     const echo::Cadence& seen = side.echo.Seen();
     g_fresh += static_cast<uint64_t>(seen.fresh);
     g_waiting += static_cast<uint64_t>(seen.waiting);
+    if (!LogIsOn()) return;  // no text made for no log
     const size_t parts = side.look.parts.size() < kMaxParts ? side.look.parts.size() : kMaxParts;
     const size_t rigid = side.look.rigid.size() < kMaxRigid ? side.look.rigid.size() : kMaxRigid;
     LogLong(
@@ -640,9 +642,10 @@ void Judged(Side& side, int s, const verdicts::Defender& rule) {
     if (!rule.evaded) return;
     const settings::Settings& st = settings::Current();
     char evade[64];
-    snprintf(evade, sizeof evade, "EVADE P%d vs P%d move %u", 2 - s, s + 1, rule.evaded->move);
+    evade[0] = '\0';
+    if (LogIsOn()) snprintf(evade, sizeof evade, "EVADE P%d vs P%d move %u", 2 - s, s + 1, rule.evaded->move);
     if (!e.On()) {
-        if (st.evade)
+        if (st.evade && LogIsOn())
             Log("GHOST_SHOW P%d none on %s: %s", s + 1, evade,
                 settings::EvadeSide(st, s) ? "no echo of its step" : ("not in evade_sides " + st.evadeSides).c_str());
         return;

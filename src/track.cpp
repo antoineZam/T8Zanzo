@@ -150,7 +150,7 @@ bool Tracker::Sample(const uintptr_t players[2], const game::Offsets& o) {
         any = true;
         if (changed) {
             ++s.moves;
-            if (logMoves_) {
+            if (logMoves_ && LogIsOn()) {
                 std::string inputs;
                 for (int i = 0; i < 6 && i < s.hist.n; ++i) inputs += (i ? " " : "") + Show(s.hist.w[i]);
                 Log("%s P%d frame %-8u %5u -> %-5u%s | inputs, newest first: %s", tag_, side + 1, frame, from, move,
