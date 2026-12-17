@@ -14,8 +14,9 @@ set "PATH=%PATH%;%ProgramFiles(x86)%\Microsoft Visual Studio\Installer"
 call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 if not exist build\obj mkdir build\obj
 rem C++20, standard conformance, security checks (/sdl), Control Flow Guard; the linker marks the images CET (shadow
-rem stack) compatible, ASLR and DEP are on by default.
-set "CFLAGS=/nologo /std:c++20 /permissive- /Zc:__cplusplus /utf-8 /O2 /MT /EHsc /W4 /WX /sdl /guard:cf /Zi /DNDEBUG /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX"
+rem stack) compatible, ASLR and DEP are on by default. /FS: the compilers that write one PDB go through mspdbsrv (the
+rem C1041 "cannot open program database" seen at times without it).
+set "CFLAGS=/nologo /std:c++20 /permissive- /Zc:__cplusplus /utf-8 /O2 /MT /EHsc /W4 /WX /sdl /guard:cf /Zi /FS /DNDEBUG /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX"
 set "LFLAGS=/INCREMENTAL:NO /guard:cf /CETCOMPAT"
 rc /nologo /fo build\obj\Zanzo.res src\Zanzo.rc || exit /b 1
 cl %CFLAGS% /Fo:build\obj\ /Fd:build\obj\ src\*.cpp build\obj\Zanzo.res /LD /Fe:build\Zanzo.asi ^
