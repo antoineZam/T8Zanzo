@@ -183,7 +183,8 @@ get a new one, with every key).
 | `tests/` | tests run outside the game, listed in `tests/tests.txt` (those of `tests/linux.txt` also run on Linux); `tests/testing.h` holds what they share |
 | `tools/check_names.py` | the names of `src/needs` in the game exe on disk |
 | `tools/find_names.py` | the names of the game exe that contain some words |
-| `tools/find_fields.py` | where a recording's player structs keep the sidestep state, the attack type and the hit outcome (TekkenBot's values), judged against the scene's taps and presses, and where each fighter stands and faces, judged against its root component and the other fighter's direction |
+| `tools/find_fields.py` | where a recording's player structs keep the sidestep state, the attack type and the hit outcome (TekkenBot's values), judged against the scene's taps and presses, and where each fighter stands and faces, judged against its root component and the other fighter's direction; a recording is untrusted input: a malformed one is refused (exit code 2) or cut where it stops making sense |
+| `tools/find_fields_test.py` | `find_fields.py`'s reader on recordings made by the test, good and malformed (run by `tools/xcheck.sh`) |
 | `tools/xcheck.sh` | the build and the checks without Visual Studio |
 | `.clang-format`, `.clang-tidy`, `ruff.toml`, `.editorconfig` | style and analysis settings |
 
