@@ -137,6 +137,29 @@ int wmain() {
     LogAtExit();
     Check(Last(Texts(ReadAll(path))) == "at exit", "LogAtExit writes what is queued");
 
+    // At its size cap (1 MiB here, 64 MiB in the mod), a log says so in a last line and stops; opened again, a new
+    // one starts and the full one is kept as .prev.log.
+    LogEnable(false);
+    LogInit(dir, stem, uint64_t{1} << 20);
+    LogEnable(true);
+    const std::string kilo(1000, 'k');
+    int lines = 0;
+    for (; lines < 2000 && LogIsOn(); ++lines) Log("big %04d %s", lines, kilo.c_str());
+    const std::string capped = ReadAll(path);
+    const std::string lastLine =
+        "LOG 1 MiB reached: nothing more is written to this log (a save of Zanzo.ini with log = 1 starts a new one, "
+        "this one kept as .prev.log)";
+    Check(!LogIsOn() && lines > 1000 && lines < 1100 && Last(Texts(capped)) == lastLine &&
+              capped.size() >= (1U << 20) && capped.size() < (1U << 20) + 2 * 4096,
+          "at its cap: " + std::to_string(lines) + " lines, " + std::to_string(capped.size()) +
+              " bytes, then the last line and off: " + Last(Texts(capped)));
+    Log("not written");
+    FromAnotherThread([] { Log("not queued"); });
+    Check(ReadAll(path) == capped, "nothing more written after it");
+    Check(LogEnable(true) && Texts(ReadAll(path)).empty() && Last(Texts(ReadAll(prev))) == lastLine,
+          "opened again: a new log, the full one kept as .prev.log");
+    LogInit(dir, stem);
+
     LogEnable(false);
     DeleteFileW(path.c_str());
     DeleteFileW(prev.c_str());

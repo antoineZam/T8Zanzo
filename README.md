@@ -72,6 +72,8 @@ into a queue in memory (256 KiB, made once, no lock) and written within a tenth 
 the disk. Each line keeps the time it was logged at, and each thread's lines their order. Should the queue ever be
 full, a line is dropped rather than waited for, and a `LOG … line(s) of the game thread dropped` line says how many.
 At a normal exit the queue is written; on a crash, up to a tenth of a second of the game thread's lines can be missing.
+A log stops at 64 MiB (a session of the step tests made 3 MB): its last line says so (`LOG 64 MiB reached`), and the
+next save of `Zanzo.ini` with `log = 1` starts a new one, the full one kept as `Zanzo.prev.log`.
 
 Offline only until it has been tested online. It changes no byte of the game: one entry of a vtable in memory.
 

@@ -1,6 +1,7 @@
 #pragma once
 #include <sal.h>
 
+#include <cstdint>
 #include <string>
 
 // printf-style format strings checked against their arguments at compile time: by clang / GCC directly, by MSVC's
@@ -20,9 +21,14 @@
 // second of them at most) are lost; at a normal exit they are written (LogAtExit).
 namespace zanzo {
 
+// A log stops at this size: a last line says so, and the log is off until a save of Zanzo.ini with log = 1 starts a
+// new one (the full one kept as .prev.log).
+constexpr uint64_t kLogMaxBytes = uint64_t{64} << 20;
+
 // The writer thread, at load: the calling thread, and where the .asi is (no file is written yet).
-void LogInit(void* self);                                         // the .asi's module handle
-void LogInit(const std::wstring& dir, const std::wstring& stem);  // for the tests: <dir><stem>.log
+void LogInit(void* self);  // the .asi's module handle
+// For the tests: <dir><stem>.log, of maxBytes at most.
+void LogInit(const std::wstring& dir, const std::wstring& stem, uint64_t maxBytes = kLogMaxBytes);
 // Writer thread. The log next to the .asi (<asi name>.log), only while the ini says so: on opens it (the previous one
 // is kept as <asi name>.prev.log); off writes what is queued and closes it. True when it was just opened.
 bool LogEnable(bool on);

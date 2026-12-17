@@ -27,6 +27,8 @@ std::wstring g_dir, g_stem;
 HANDLE g_file = INVALID_HANDLE_VALUE;
 char g_out[size_t{64} * 1024];  // text on its way to the file, each '\n' written "\r\n" (a text file, as before)
 size_t g_used = 0;
+uint64_t g_written = 0;         // bytes in the file
+uint64_t g_cap = kLogMaxBytes;  // a log stops there (LogInit's)
 
 bool IsWriter() { return GetCurrentThreadId() == g_writer.load(std::memory_order_relaxed); }
 
@@ -45,11 +47,33 @@ size_t Format(char (&line)[kMaxLine], const char* fmt, va_list ap) {
     return n + 1;
 }
 
+size_t FormatLine(char (&line)[kMaxLine], _Printf_format_string_ const char* fmt, ...) ZANZO_PRINTF(2, 3);
+size_t FormatLine(char (&line)[kMaxLine], const char* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    const size_t n = Format(line, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
 void WriteOut() {
     if (!g_used) return;
     DWORD written;
     if (g_file != INVALID_HANDLE_VALUE) WriteFile(g_file, g_out, static_cast<DWORD>(g_used), &written, nullptr);
+    g_written += g_used;
     g_used = 0;
+    if (g_file == INVALID_HANDLE_VALUE || g_written < g_cap) return;
+    // Full: a last line, then the log is off until a save of Zanzo.ini with log = 1 opens a new one.
+    g_on = false;
+    char line[kMaxLine];
+    const size_t n = FormatLine(line,
+                                "LOG %llu MiB reached: nothing more is written to this log (a save of Zanzo.ini "
+                                "with log = 1 starts a new one, this one kept as .prev.log)",
+                                Ull(g_cap >> 20));
+    WriteFile(g_file, line, static_cast<DWORD>(n - 1), &written, nullptr);  // its '\n' as "\r\n"
+    WriteFile(g_file, "\r\n", 2, &written, nullptr);
+    CloseHandle(g_file);
+    g_file = INVALID_HANDLE_VALUE;
 }
 
 // Text to the file, its ends of line as "\r\n".
@@ -96,9 +120,10 @@ void Drain() {
 const std::wstring& ModDir() { return g_dir; }
 const std::wstring& ModStem() { return g_stem; }
 
-void LogInit(const std::wstring& dir, const std::wstring& stem) {
+void LogInit(const std::wstring& dir, const std::wstring& stem, uint64_t maxBytes) {
     g_dir = dir;
     g_stem = stem;
+    g_cap = maxBytes;
     g_writer.store(GetCurrentThreadId(), std::memory_order_relaxed);
 }
 
@@ -123,6 +148,7 @@ bool LogEnable(bool on) {
     }
     g_queue.Drain([](const char*, size_t) {});  // lines queued as the log went off: not this log's
     g_queue.TakeDropped();
+    g_written = 0;
     const std::wstring log = g_dir + g_stem + L".log";
     const std::wstring prev = g_dir + g_stem + L".prev.log";
     MoveFileExW(log.c_str(), prev.c_str(), MOVEFILE_REPLACE_EXISTING);
