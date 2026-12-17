@@ -38,7 +38,8 @@ const std::vector<Key>& Keys() {
          .member = &Settings::logEvade,
          .help = "with log = 1: the evade rule's verdict on each attack of both sides (EVADE or NO_EVADE lines, with\n"
                  "why, the distance, the angles and what the defender was doing), and their counts at the end of each\n"
-                 "match (STATS EVADE lines); when an afterimage is shown or hidden for them (GHOST_SHOW, GHOST_HIDE)"},
+                 "match (STATS EVADE lines); when an afterimage is shown or hidden for them (GHOST_SHOW, GHOST_HIDE);\n"
+                 "the anticipated verdicts (evade_ahead: ANTICIPATE, ANTICIPATED, STATS ANTICIPATE lines)"},
         {.name = "record",
          .member = &Settings::record,
          .help = "1 = record both fighters' data at every frame into Zanzo-<date>-<time>.rec next to Zanzo.asi,\n"
@@ -83,6 +84,16 @@ const std::vector<Key>& Keys() {
                  "(JUST in the log)",
          .lo = 0,
          .hi = 60},
+        {.name = "evade_ahead",
+         .member = &Settings::evadeAhead,
+         .help =
+             "the anticipated verdict, in the log only for now (ANTICIPATE lines with log_evade): given this many\n"
+             "frames before the attack's first active frame, before its contact can be known. The defender counts\n"
+             "as stepping if it was in a step when the attack started or at any frame since; where both will be at\n"
+             "the first active frame is extrapolated from their last frame (evade_max_distance, evade_angle).\n"
+             "When the attack's window is over, ANTICIPATED lines say what it did and what the rule said / 0 = none",
+         .lo = 0,
+         .hi = 30},
         {.name = "ghosts",
          .member = &Settings::ghosts,
          .help =
@@ -371,7 +382,8 @@ evade::Rules EvadeRules(const Settings& s) {
     return {.maxDistance = s.evadeMaxDistance,
             .startAngle = s.evadeStartAngle,
             .evadeAngle = s.evadeAngle,
-            .justWindow = static_cast<uint32_t>(s.evadeJustWindow)};
+            .justWindow = static_cast<uint32_t>(s.evadeJustWindow),
+            .ahead = static_cast<uint32_t>(s.evadeAhead)};
 }
 
 bool EvadeSide(const Settings& s, int side) { return s.evadeSides == "both" || s.evadeSides == (side ? "p2" : "p1"); }
