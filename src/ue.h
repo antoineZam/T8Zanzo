@@ -81,7 +81,8 @@ int ParamOffset(uintptr_t func, const char* name);  // -1 if the function has no
 
 // A function's parameters for a Call: a zeroed buffer of the size the function takes, each value put by name at its
 // parameter's offset once its size (and its type, when given) is the one reflection says. What could not be set is
-// kept for the log. The buffer comes from operator new: 16-byte aligned, as FTransform wants.
+// kept for the log. Parameters that do not fit in the size the function gives are an error from the start (the game
+// would write past the buffer). The buffer comes from operator new: 16-byte aligned, as FTransform wants.
 class Parms {
    public:
     Parms() noexcept = default;                     // empty: a function's parameters come from For

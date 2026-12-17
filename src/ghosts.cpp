@@ -817,9 +817,16 @@ bool Init(std::string& report) {
     g_miVectors = ue::ParamOffset(found[7], "VectorParameterValues");
     g_miTextures = ue::ParamOffset(found[7], "TextureParameterValues");
     g_materialStatics = found[8];
+    std::string unfit;  // a function whose parameters do not fit in its buffer (ue::Parms) is never called
     for (size_t i = 0; i < std::size(kFns); ++i) {
         kFns[i]->func = found[kFirstFn + i];
         kFns[i]->proto = ue::Parms::For(found[kFirstFn + i]);
+        if (kFns[i]->func && !kFns[i]->proto.Ok())
+            unfit += std::string(" ") + kFns[i]->Name() + " (" + kFns[i]->proto.Errors() + ")";
+    }
+    if (!unfit.empty()) {
+        report = "parameters not as reflection should give them:" + unfit;
+        return false;
     }
     char b[256];
     snprintf(b, sizeof b,

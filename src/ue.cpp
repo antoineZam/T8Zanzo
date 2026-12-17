@@ -319,7 +319,22 @@ int ParamOffset(uintptr_t func, const char* name) {
     return -1;
 }
 
-Parms::Parms(std::vector<Param> params, size_t size) : params_(std::move(params)), buf_(size, 0) {}
+Parms::Parms(std::vector<Param> params, size_t size) : params_(std::move(params)), buf_(size, 0) {
+    // The game writes the return value and the out parameters where reflection puts them, whatever the size of this
+    // buffer: parameters that end past the size the function gives (a layout that moved in an update) are refused, so
+    // the function is never called with them.
+    size_t end = 0;
+    for (const Param& p : params_) {
+        if (p.offset < 0 || p.size <= 0) {
+            Fail(p.name.c_str(), "at offset " + std::to_string(p.offset) + ", " + std::to_string(p.size) + " bytes");
+            continue;
+        }
+        end = std::max(end, static_cast<size_t>(p.offset) + static_cast<size_t>(p.size));
+    }
+    if (end > size)
+        Fail("(parameters)",
+             "they end at " + std::to_string(end) + " bytes, past the function's " + std::to_string(size));
+}
 
 Parms Parms::For(uintptr_t func) {
     if (!func) {
