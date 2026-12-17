@@ -26,8 +26,9 @@ namespace zanzo::ghosts {
 namespace {
 
 // FTransform of UE 5 (doubles, vectorized as the 96 bytes of the parameters say): rotation quaternion, translation,
-// scale, 4 doubles each.
-struct alignas(16) Transform {
+// scale, 4 doubles each. Only ever copied into and out of a call's parameters, whose buffer has the 16-byte alignment
+// the engine wants (ue::Parms): kept in a copy of the ring, it needs no more than a double's.
+struct Transform {
     double rotation[4], translation[4], scale[4];
 };
 static_assert(sizeof(Transform) == 96);
@@ -123,12 +124,16 @@ std::atomic<uint64_t> g_fresh{0}, g_waiting{0}, g_held{0}, g_skipped{0};
 // ---- game thread only -------------------------------------------------------------------------------------------
 uint64_t g_calls = 0;  // game calls made (Run), to count those of a frame
 
-// One copy of a side's ring: a body, the costume parts following its pose, the rigid pieces.
+// One copy of a side's ring: a body, the costume parts following its pose, the rigid pieces. Where its fighter was when
+// it took its pose is kept, and it is put there only when it is to be shown: most copies never are (a hidden echo's).
 struct Copy {
     uintptr_t body = 0, parts[kMaxParts] = {}, rigid[kMaxRigid] = {};
     uintptr_t bodyAsset = 0, partAssets[kMaxParts] = {}, rigidAssets[kMaxRigid] = {};
     uintptr_t applied = 0;  // the material on every slot (the side's ghost material), 0 for the fighter's own
     uint32_t ready = 0;     // the side's echo it was made ready for (meshes and materials), 0: none
+    Transform at{}, rigidAt[kMaxRigid] = {};  // the body's and each rigid piece's place at its last pose
+    bool rigidKnown[kMaxRigid] = {};          // that piece's original was there to read
+    bool placed = false;                      // put there since
 };
 struct Side {
     Copy ring[kRing];
@@ -638,13 +643,21 @@ bool Hide(Side& side) {
 }
 
 // The copy the game shows for the side made the one its echo shows now (none: hidden, or over), once a pass's calls are
-// made: one copy hidden and one shown at most, so the pose on screen changes once a frame.
+// made: one copy hidden and one shown at most, so the pose on screen changes once a frame. The copy shown is put where
+// its fighter was when it took its pose, the body first (the rigid pieces hang from it).
 bool Sync(Side& side) {
     const int want = side.echo.Showing();
     if (want == side.visible) return true;
     if (!Hide(side)) return false;
     if (want < 0) return true;
-    if (!SetVisible(side.ring[want].body, true)) return false;
+    Copy& c = side.ring[want];
+    if (!c.placed) {
+        if (!PlaceAt(c.body, c.at)) return false;
+        for (size_t i = 0; i < kMaxRigid; ++i)
+            if (c.rigidKnown[i] && !PlaceAt(c.rigid[i], c.rigidAt[i])) return false;
+        c.placed = true;
+    }
+    if (!SetVisible(c.body, true)) return false;
     side.visible = want;
     return true;
 }
@@ -685,9 +698,10 @@ bool StartEcho(int s) {
     return true;
 }
 
-// A frame of the side's echo: the fighter as it is now copied into the copy the ring writes (pose, place, rigid
-// pieces), the copy shown until now hidden first (it is that one); nothing while it is frozen (the fighter stands
-// still). Sync then shows the copy of `delay` frames ago. Then the fade. `awaited`: an evade may still show it.
+// A frame of the side's echo: the fighter as it is now copied into the copy the ring writes (its pose; its place and
+// its rigid pieces' kept for when it is shown), the copy shown until now hidden first (it is that one); nothing while
+// it is frozen (the fighter stands still). Sync then shows the copy of `delay` frames ago. Then the fade. `awaited`: an
+// evade may still show it.
 bool EchoFrame(int s, uint32_t move, bool on, bool awaited) {
     Side& side = g.sides[s];
     const fighters::Look& look = side.look;
@@ -712,14 +726,15 @@ bool EchoFrame(int s, uint32_t move, bool on, bool awaited) {
         Copy& c = side.ring[step.write];
         if (side.visible == step.write && !Hide(side)) return false;
         if (c.ready != side.echoes && !Prepare(side, s, c)) return false;
-        // The pose and the place: the body where the MasterMesh is, each rigid piece where its original is (they
-        // hang from sockets of the fighter, not from the copy's bones).
-        if (!Run1(g_copyPose, c.body, "InComponentToCopy", look.body) || !PlaceAt(c.body, where)) return false;
-        for (size_t i = 0; i < kMaxRigid && i < look.rigid.size(); ++i) {
-            if (!ue::IsLiveObject(look.rigid[i].component)) continue;
-            Transform at{};
-            if (!WorldOf(look.rigid[i].component, at) || !PlaceAt(c.rigid[i], at)) return false;
+        // The pose now, and where it is: the body where the MasterMesh is, each rigid piece where its original is
+        // (they hang from sockets of the fighter, not from the copy's bones).
+        if (!Run1(g_copyPose, c.body, "InComponentToCopy", look.body)) return false;
+        c.at = where;
+        for (size_t i = 0; i < kMaxRigid; ++i) {
+            c.rigidKnown[i] = i < look.rigid.size() && ue::IsLiveObject(look.rigid[i].component);
+            if (c.rigidKnown[i] && !WorldOf(look.rigid[i].component, c.rigidAt[i])) return false;
         }
+        c.placed = false;
     }
     // The ghost fades: its opacity as painted at the start for the first half of its life, then down to 0 when its time
     // is up.

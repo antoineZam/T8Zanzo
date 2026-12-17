@@ -18,7 +18,8 @@
 // copy can only take the pose of the moment), each a PoseableMeshComponent for the body (posed from the fighter's
 // MasterMesh) and components for the costume parts, attached to it and following its pose, and static mesh components
 // for the rigid pieces (glasses, accessories), put where the originals are. Each frame of an echo, the copy shown
-// before is hidden and takes the fighter as it is now, and the copy written ghost_delay frames ago is shown, once a
+// before is hidden and takes the fighter's pose as it is now (where it stands is kept for when the copy is shown: most
+// copies of a hidden echo never are), and the copy written ghost_delay frames ago is put in place and shown, once a
 // pass's calls are made: the pose on screen changes once a frame at most, a reveal included. The copies take the
 // material the fighter shows in each slot and its custom primitive data (the customisation's colours), or the side's
 // ghost material, built on the base Zanzo.ini names (ghost_base) and faded out. Every game call is made on the game
