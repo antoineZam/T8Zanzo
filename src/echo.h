@@ -71,20 +71,13 @@ struct Rules {
 
 enum class End : uint8_t { None, Stopped, NeverMoved };
 
-// How the pose shown went while the echo was seen, a frame fed at a time (the frame of its reveal not counted): what
-// makes it move at the game's 60 frames a second, or not.
+// How the pose shown went while the echo was seen, a frame fed at a time (the frame of its reveal not counted): a new
+// pose, the next frame the fighter was copied at, or the same one while it waits (the fighter stands still, or there
+// is no copy of `delay` frames ago yet: it shows the step's first pose). Frozen only while the fighter stands, it never
+// holds a pose while the fighter moves, nor jumps over frames where it moved: until the reactivity work (2026-12-16),
+// it did both (counted then as held and skipped frames; the numbers: Frozen, above).
 struct Cadence {
-    int fresh = 0;    // a new pose: the next frame the fighter was copied at
-    int waiting = 0;  // the same pose: the fighter stands still (frozen), or no copy of `delay` frames ago yet
-    int held = 0;     // the same pose while the fighter moves: frozen though it goes on (a stutter)
-    int skipped = 0;  // a new pose past frames the fighter moved in, not copied while frozen (a jump)
-    Cadence& operator+=(const Cadence& c) {
-        fresh += c.fresh;
-        waiting += c.waiting;
-        held += c.held;
-        skipped += c.skipped;
-        return *this;
-    }
+    int fresh = 0, waiting = 0;
 };
 
 // What to do with the ring at one frame, besides showing the copy Showing() says.
@@ -134,8 +127,8 @@ class Echo {
     // What is left of the opacity at this frame: 1 for the first half of its life (the user's choice, 2026-12-15:
     // shown whole, then a gradual fade), then down in a straight line to 0 when the time is up; 1 before it is shown.
     float Fade() const;
-    // For the log (GHOST_ECHO): "delay 8, life 80, 81 frame(s), shown from 0 (60 new pose(s), 20 waiting, 0 held, 0
-    // skipped): steps at 0 45, first move 2258, moves 32769@36 2264@45; moving from 1 (182.0 in all); frozen at 19 on
+    // For the log (GHOST_ECHO): "delay 8, life 80, 81 frame(s), shown from 0 (60 new pose(s), 20 waiting): steps at 0
+    // 45, first move 2258, moves 32769@36 2264@45; moving from 1 (182.0 in all); frozen at 19 on
     // frame 10 (stopped), follows again at 45, frozen at 63 on frame 54 (stopped) | per frame: 4.6 6.5 ..." ("never
     // shown"; "shown from 13, hidden again at 15 (...)").
     std::string Describe() const;
@@ -145,7 +138,7 @@ class Echo {
     static constexpr int kNoted = 8;  // steps, move changes, freezes the log shows
 
     void Follow(double moved, Step& out);  // Feed once the echo goes on: frozen, or the ring's next copy
-    void Count(int before, double moved);  // Feed's frame in seen_, `before` the copy shown before it
+    void Count(int before);                // Feed's frame in seen_, `before` the copy shown before it
 
     Rules rules_;
     bool on_ = false;
@@ -154,8 +147,6 @@ class Echo {
     int k_ = -1, v_ = -1, shown_ = -1, frozenOn_ = -1;
     int revealedAt_ = -1, hiddenAt_ = -1;  // hiddenAt: the frame Withdraw hid it again at, -1: never
     int writtenAt_[kMaxDelay + 1] = {};    // the frame each copy took the fighter at (for the log)
-    // The most the body moved in a frame not copied (frozen) just before each copy, and since the last copy.
-    double gap_[kMaxDelay + 1] = {}, uncopied_ = 0;
     Cadence seen_;
     Sample last_;
     double travelled_ = 0;

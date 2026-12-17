@@ -1,9 +1,7 @@
 #include "echo.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <utility>
 
 namespace zanzo::echo {
 
@@ -82,18 +80,11 @@ Step Echo::Feed(const Sample& now, bool awaited) {
     const bool seen = visible_;
     const int before = shown_;
     Follow(moved, out);
-    if (seen) Count(before, moved);
+    if (seen) Count(before);
     return out;
 }
 
-void Echo::Count(int before, double moved) {
-    if (shown_ != before)
-        ++(shown_ >= 0 && gap_[shown_] >= rules_.moving ? seen_.skipped : seen_.fresh);
-    else if (end_ != End::None && moved >= rules_.moving)
-        ++seen_.held;
-    else
-        ++seen_.waiting;
-}
+void Echo::Count(int before) { ++(shown_ != before ? seen_.fresh : seen_.waiting); }
 
 void Echo::Follow(double moved, Step& out) {
     auto turn = [&](End why, int on) {
@@ -111,15 +102,11 @@ void Echo::Follow(double moved, Step& out) {
         if (end_ != End::None) {  // it stays on the copy shown until now
             frozenOn_ = shown_ >= 0 ? writtenAt_[shown_] : -1;
             turn(end_, frozenOn_);
-            uncopied_ = std::max(uncopied_, moved);
             return;
         }
-    } else if (end_ != End::None) {   // frozen: does the body move again?
-        if (moved < rules_.moving) {  // the same copy, fading
-            uncopied_ = std::max(uncopied_, moved);
-            return;
-        }
-        end_ = End::None;  // a new movement: followed from where the echo stopped
+    } else if (end_ != End::None) {         // frozen: does the body move again?
+        if (moved < rules_.moving) return;  // the same copy, fading
+        end_ = End::None;                   // a new movement: followed from where the echo stopped
         stepFrom_ = k_;
         stillRun_ = 0;
         turn(End::None, -1);
@@ -127,7 +114,6 @@ void Echo::Follow(double moved, Step& out) {
     ++v_;
     out.write = Written(v_, rules_.delay);
     writtenAt_[out.write] = k_;
-    gap_[out.write] = std::exchange(uncopied_, 0.0);
     shown_ = echo::Shown(v_, rules_.delay);  // hidden, the ring goes on all the same: a Reveal shows it at once
 }
 
@@ -147,8 +133,7 @@ std::string Echo::Describe() const {
     out += revealedAt_ < 0 ? "never shown" : "shown from " + std::to_string(revealedAt_);
     if (hiddenAt_ >= 0) out += ", hidden again at " + std::to_string(hiddenAt_);
     if (revealedAt_ >= 0) {
-        snprintf(b, sizeof b, " (%d new pose(s), %d waiting, %d held, %d skipped)", seen_.fresh, seen_.waiting,
-                 seen_.held, seen_.skipped);
+        snprintf(b, sizeof b, " (%d new pose(s), %d waiting)", seen_.fresh, seen_.waiting);
         out += b;
     }
     out += ": steps at";

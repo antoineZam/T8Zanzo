@@ -168,8 +168,7 @@ int Run() {
         echo::Rules r;
         r.life = 60;
         Play(e, r, Measured(down), 35);
-        Check(e.Describe().find("; frozen at 31 on frame 22 (stopped) |") != std::string::npos && e.Seen().held == 0 &&
-                  e.Seen().skipped == 0,
+        Check(e.Describe().find("; frozen at 31 on frame 22 (stopped) |") != std::string::npos,
               "a down step: followed to its end, frozen on frame 22 once the fighter stands | " + e.Describe());
         Play(e, r, Measured(late), 24);
         Check(!e.Frozen() && e.Describe().find("; never frozen |") != std::string::npos,
@@ -375,13 +374,10 @@ int Run() {
         r.life = 40;
         Play(e, r, Sidestep, 41);
         const echo::Cadence& c = e.Seen();
-        Check(c.fresh == 15 && c.waiting == 25 && c.held == 0 && c.skipped == 0,
-              "a sidestep: 15 new poses, 25 waiting (the first copy, then the fighter standing), none held or skipped "
-              "| " +
-                  e.Describe());
-        Check(
-            e.Describe().find(", shown from 0 (15 new pose(s), 25 waiting, 0 held, 0 skipped): ") != std::string::npos,
-            "the log says it: " + e.Describe());
+        Check(c.fresh == 15 && c.waiting == 25,
+              "a sidestep: 15 new poses, 25 waiting (the first copy, then the fighter standing) | " + e.Describe());
+        Check(e.Describe().find(", shown from 0 (15 new pose(s), 25 waiting): ") != std::string::npos,
+              "the log says it: " + e.Describe());
         // A step slowing to 1.5 cm a frame for 5 frames (under a fifth of its fastest), then going on at 10: followed
         // all along, a new pose a frame (the rule before froze the echo, held its pose 3 frames while the fighter
         // moved, then jumped past the frames it had not copied).
@@ -390,8 +386,22 @@ int Run() {
         Play(e, r, Measured(slows), 41);
         const echo::Cadence slow = e.Seen();
         Check(
-            slow.fresh == 32 && slow.waiting == 8 && slow.held == 0 && slow.skipped == 0 && !e.Frozen(),
+            slow.fresh == 32 && slow.waiting == 8 && !e.Frozen(),
             "a step slowing for 5 frames: a new pose every frame once there is one of 8 frames ago | " + e.Describe());
+        // Frozen where the fighter stood, it goes on at the first frame the body moves again, slowly as it may (0.6 cm
+        // a frame): a new pose at every frame from there, none left out.
+        std::vector<double> again(20, 6.0);
+        again.resize(30, 0.0);
+        again.resize(45, 0.6);
+        r.life = 80;
+        bool fresh = true;
+        int shownBefore = -1;
+        Play(e, r, Measured(again), 46, [&](int k, const Ring& g, const echo::Step&) {
+            if (k >= 40) fresh = fresh && g.visible == shownBefore + 1;  // 8 frames after the movement went on at 31
+            shownBefore = g.visible;
+        });
+        Check(fresh && e.Describe().find("follows again at 31") != std::string::npos,
+              "moving again at 0.6 cm a frame: followed at once, a new pose a frame | " + e.Describe());
         // Seen in game (step 6, 2026-12-16, P1's echo revealed at frame 9 of its step, ghost_delay 12): the body went
         // on at 0.7 to 1.1 cm a frame, then stood (0.2 cm, then 0). The rule before froze the echo at frame 29 and held
         // its pose 14 frames while the fighter moved; now it follows to the stand.
@@ -407,9 +417,10 @@ int Run() {
         for (int k = 0; k <= 9; ++k) g.Feed(at(k), true);
         g.Reveal();
         for (int k = 10; k < 50; ++k) g.Feed(at(k), false);
-        Check(g.Seen().held == 0 && g.Seen().skipped == 0 &&
+        Check(g.Seen().fresh == 31 && g.Seen().waiting == 9 &&
                   g.Describe().find("; frozen at 44 on frame 31 (stopped) |") != std::string::npos,
-              "seen in game: followed until the fighter stands, nothing held or skipped | " + g.Describe());
+              "seen in game: a new pose at every frame from the copy of 12 frames ago until the fighter stands | " +
+                  g.Describe());
     }
     {
         // The fade, and the log's line.

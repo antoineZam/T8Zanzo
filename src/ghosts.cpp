@@ -119,7 +119,7 @@ std::atomic<uint32_t> g_match{0};                              // +1 at each mat
 std::atomic<bool> g_running{false};                            // from a match start to leaving the match
 std::atomic<uint64_t> g_echoes{0}, g_shown{0}, g_failures{0};  // shown: the echoes seen (an evade, or every step)
 // How the poses of the echoes seen went, frame by frame (echo::Cadence), added when each echo ends.
-std::atomic<uint64_t> g_fresh{0}, g_waiting{0}, g_held{0}, g_skipped{0};
+std::atomic<uint64_t> g_fresh{0}, g_waiting{0};
 
 // ---- game thread only -------------------------------------------------------------------------------------------
 uint64_t g_calls = 0;  // game calls made (Run), to count those of a frame
@@ -583,8 +583,6 @@ void LogEcho(const Side& side, int s, const char* why) {
     const echo::Cadence& seen = side.echo.Seen();
     g_fresh += static_cast<uint64_t>(seen.fresh);
     g_waiting += static_cast<uint64_t>(seen.waiting);
-    g_held += static_cast<uint64_t>(seen.held);
-    g_skipped += static_cast<uint64_t>(seen.skipped);
     const size_t parts = side.look.parts.size() < kMaxParts ? side.look.parts.size() : kMaxParts;
     const size_t rigid = side.look.rigid.size() < kMaxRigid ? side.look.rigid.size() : kMaxRigid;
     LogLong(
@@ -846,12 +844,10 @@ std::string MatchLeft() {
     g_running = false;
     char b[192];
     snprintf(
-        b, sizeof b,
-        "echoes=%llu shown=%llu failures=%llu | poses while seen: %llu new, %llu waiting, %llu held, %llu skipped",
+        b, sizeof b, "echoes=%llu shown=%llu failures=%llu | poses while seen: %llu new, %llu waiting",
         static_cast<unsigned long long>(g_echoes.exchange(0)), static_cast<unsigned long long>(g_shown.exchange(0)),
         static_cast<unsigned long long>(g_failures.exchange(0)), static_cast<unsigned long long>(g_fresh.exchange(0)),
-        static_cast<unsigned long long>(g_waiting.exchange(0)), static_cast<unsigned long long>(g_held.exchange(0)),
-        static_cast<unsigned long long>(g_skipped.exchange(0)));
+        static_cast<unsigned long long>(g_waiting.exchange(0)));
     return b;
 }
 
