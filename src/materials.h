@@ -1,4 +1,6 @@
 #pragma once
+#include <cstddef>
+#include <cstdint>
 #include <string>
 
 // J2 study, logging only: the materials a ghost could use. A packaged game draws a material on an animated mesh only
@@ -10,6 +12,9 @@ namespace zanzo::materials {
 // not logged yet (MAT_BASE) and the instances made from them, with their parameter names (MAT_INSTANCE), each with a
 // number (one count for both, kept for the session). `report` sums it up.
 void LogInventory(std::string& report);
+// Watch thread, at each match start before the inventory: the addresses the study keeps of objects that are gone are
+// forgotten (the session's numbering stays). How many.
+size_t NewMatch();
 // Any thread: the material numbered n in the log, and its name; false if no such number.
 bool Candidate(int n, uintptr_t& material, std::string& name);
 // Any thread: " (parent MI_y < M_z, scalars 3, vectors 5, textures 2)": a material instance's parents up to its base

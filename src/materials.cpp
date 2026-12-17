@@ -203,6 +203,18 @@ std::string Describe(uintptr_t m) {
 
 }  // namespace
 
+size_t NewMatch() {
+    // The objects gone since (a level's MIDs and components): a set of them would only grow over a session, and miss
+    // a new object made where one of them was. Those still loaded stay, so nothing is logged or numbered again.
+    auto gone = [](uintptr_t a) { return !ue::IsLiveObject(a); };
+    size_t n = std::erase_if(g_instances, gone) + std::erase_if(g_overlays, gone) +
+               std::erase_if(g_skinnedBases, gone) + std::erase_if(g_paramsLogged, gone) +
+               std::erase_if(g_midParentsLogged, gone);
+    n += std::erase_if(g_bases, [&](const auto& kv) { return gone(kv.first); });
+    n += std::erase_if(g_lastOverlay, [&](const auto& kv) { return gone(kv.first); });
+    return n;
+}
+
 void LogInventory(std::string& report) {
     if (!Init()) {
         report = "the material classes or their properties were not found";

@@ -219,8 +219,9 @@ void SetupMatch() {
         needs::LogInventory(r);
         Log("UNREAL_INVENTORY %s", r.c_str());
     }
+    const size_t forgotten = materials::NewMatch();
     materials::LogInventory(r);  // J2 study: what was loaded with this match
-    Log("MATERIALS_INVENTORY %s", r.c_str());
+    Log("MATERIALS_INVENTORY %s (%zu address(es) of objects gone since forgotten)", r.c_str(), forgotten);
     materials::LogSkinnedMaterials(r);  // and what the game draws on animated meshes
     Log("SKEL_MATERIALS %s", r.c_str());
 }
