@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 
 // Whether an attack whiffed because the defender sidestepped it: the rule of the design (C1 to C6, the "just" tier).
 // Pure logic, no Windows and no game: it is fed, frame by frame, what the player data says of the attacker A and the
@@ -163,7 +164,10 @@ class Judge {
         Verdict v;
         Contact contact = Contact::None;
     };
-    Reason Why() const;  // the verdict on the attempt, were its window over now
+    // The verdict on the attempt, were its window over now.
+    Reason Why() const;
+    // Where the hitboxes go from A at `a`, and D at `d`: their distance and D's angle off that axis (C5, C6).
+    std::pair<float, float> Aim(const Fighter& a, const Fighter& d) const;
     std::optional<Verdict> Close();
     void Open(const Fighter& a, const Fighter& d);
     void Activate(const Fighter& a, const Fighter& d);

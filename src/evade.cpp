@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <tuple>
 #include <utility>
 
 namespace zanzo::evade {
@@ -31,6 +32,29 @@ float Angle(Vec axis, Vec to) {
 bool IsAttack(const Fighter& a) {
     return a.attack != Attack::None && a.activeStart > 0 && a.activeEnd >= a.activeStart;
 }
+
+// What the rule's conditions are judged on, and the first that fails, in their order (C1, C3, C4, C5, C6): one order
+// for the verdict and the anticipated verdict.
+struct Facts {
+    bool isThrow = false, homing = false;
+    Contact contact = Contact::None;
+    bool stepping = false;
+    float distance = 0, angleAtStart = 0, angleAtActive = 0;
+};
+Reason Decide(const Facts& f, const Rules& r) {
+    if (f.isThrow) return Reason::Throw;
+    if (f.homing) return Reason::Homing;
+    if (f.contact == Contact::Hit) return Reason::Hit;
+    if (f.contact == Contact::Blocked) return Reason::Blocked;
+    if (!f.stepping) return Reason::NotStepping;
+    if (r.maxDistance > 0 && f.distance > r.maxDistance) return Reason::OutOfRange;
+    if (f.angleAtStart > r.startAngle) return Reason::NotInLine;
+    if (f.angleAtActive < r.evadeAngle) return Reason::StillInLine;
+    return Reason::Evaded;
+}
+
+// What a log line says a verdict is: "JUST", "evaded", or why not.
+const char* Said(Reason r, bool just) { return r == Reason::Evaded ? (just ? "JUST" : "evaded") : Name(r); }
 
 }  // namespace
 
@@ -188,8 +212,7 @@ std::string Describe(const Verdict& v, const char* attacker, const char* defende
              "%s %s vs %s move %u active %u-%u: distance %.0f, angle %.1f -> %.1f, %s -> %s | %s in move %u: %s%s"
              "simple %u%s%s",
              v.reason == Reason::Evaded ? "EVADE" : "NO_EVADE", attacker, defender, v.move, v.activeStart, v.activeEnd,
-             v.distance, v.angleAtStart, v.angleAtActive, step,
-             v.reason == Reason::Evaded ? (v.just ? "JUST" : "evaded") : Name(v.reason), defender, d.move,
+             v.distance, v.angleAtStart, v.angleAtActive, step, Said(v.reason, v.just), defender, d.move,
              stepping ? Name(d.step) : "", stepping ? ", " : "", d.simpleState, attacking ? ", attack " : "",
              attacking ? Name(d.attack) : "");
     return b;
@@ -210,13 +233,16 @@ void Judge::Open(const Fighter& a, const Fighter& d) {
     at_.v.angleAtStart = AngleOff(a, d);
 }
 
+std::pair<float, float> Judge::Aim(const Fighter& a, const Fighter& d) const {
+    // Where the hitboxes go: where A faces (a tracking move may have turned it), or else the axis of the start.
+    const Vec axis = a.facingKnown ? Facing(a.yaw) : Between(at_.startA, at_.startD);
+    return {Distance(a, d), Angle(axis, Between(a, d))};
+}
+
 void Judge::Activate(const Fighter& a, const Fighter& d) {
     at_.active = true;
     at_.activatedAt = frames_;
-    at_.v.distance = Distance(a, d);
-    // Where the hitboxes go: where A faces now (a tracking move may have turned it), or else the axis of the start.
-    const Vec axis = a.facingKnown ? Facing(a.yaw) : Between(at_.startA, at_.startD);
-    at_.v.angleAtActive = Angle(axis, Between(a, d));
+    std::tie(at_.v.distance, at_.v.angleAtActive) = Aim(a, d);
     const std::optional<uint64_t> since = step_.Since();  // D's step at this frame, fed just before
     at_.v.stepLead = since ? static_cast<int>(frames_ - *since) : -1;
     at_.v.defender = d;
@@ -224,15 +250,14 @@ void Judge::Activate(const Fighter& a, const Fighter& d) {
 
 Reason Judge::Why() const {
     const Verdict& v = at_.v;
-    if (at_.startA.attack == Attack::Throw) return Reason::Throw;
-    if (at_.homing) return Reason::Homing;
-    if (at_.contact == Contact::Hit) return Reason::Hit;
-    if (at_.contact == Contact::Blocked) return Reason::Blocked;
-    if (v.stepLead < 0) return Reason::NotStepping;
-    if (rules_.maxDistance > 0 && v.distance > rules_.maxDistance) return Reason::OutOfRange;
-    if (v.angleAtStart > rules_.startAngle) return Reason::NotInLine;
-    if (v.angleAtActive < rules_.evadeAngle) return Reason::StillInLine;
-    return Reason::Evaded;
+    return Decide({.isThrow = at_.startA.attack == Attack::Throw,
+                   .homing = at_.homing,
+                   .contact = at_.contact,
+                   .stepping = v.stepLead >= 0,
+                   .distance = v.distance,
+                   .angleAtStart = v.angleAtStart,
+                   .angleAtActive = v.angleAtActive},
+                  rules_);
 }
 
 std::optional<Verdict> Judge::Close() {
