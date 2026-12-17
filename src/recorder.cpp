@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -12,6 +13,7 @@
 #include <vector>
 
 #include "fighters.h"
+#include "format.h"
 #include "log.h"
 #include "recfile.h"
 #include "settings.h"
@@ -94,11 +96,22 @@ bool Write() {
 void Start() {
     SYSTEMTIME t;
     GetLocalTime(&t);
-    char stamp[32];  // ASCII: widened below (snprintf, as everywhere: swprintf differs between MSVC and MinGW)
-    snprintf(stamp, sizeof stamp, "-%04u%02u%02u-%02u%02u%02u.rec", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
-             t.wSecond);
-    const std::wstring name = ModStem() + std::wstring(stamp, stamp + strlen(stamp));
-    FILE* f = _wfsopen((ModDir() + name).c_str(), L"wb", _SH_DENYWR);
+    char stamp[48];  // ASCII: widened below (snprintf, as everywhere: swprintf differs between MSVC and MinGW)
+    const int at = snprintf(stamp, sizeof stamp, "-%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour,
+                            t.wMinute, t.wSecond);
+    // The name has a second's resolution: a recording already there (record 1, 0, 1 within a second) is never written
+    // over, the new one takes -2, -3... ("x": created only if it is not there).
+    std::wstring name;
+    FILE* f = nullptr;
+    for (int n = 1; !f && n <= 99 && at > 0; ++n) {
+        if (n == 1)
+            snprintf(stamp + at, sizeof stamp - static_cast<size_t>(at), ".rec");
+        else
+            snprintf(stamp + at, sizeof stamp - static_cast<size_t>(at), "-%d.rec", n);
+        name = ModStem() + std::wstring(stamp, stamp + strlen(stamp));
+        f = _wfsopen((ModDir() + name).c_str(), L"wbx", _SH_DENYWR);
+        if (!f && errno != EEXIST) break;  // not a name already taken: no other name will do better
+    }
     if (!f) {
         g_held = true;
         Log("RECORD cannot create %s next to the .asi: no recording (record = 0, then 1, to try again)",
@@ -129,8 +142,7 @@ void Stop(const char* why) {
     fclose(g_out);
     g_out = nullptr;
     Log("RECORD stopped (%s): %s, %llu frames, %.1f MB, %llu frame(s) dropped (written too slowly)", why,
-        g_name.c_str(), static_cast<unsigned long long>(g_frames.load()),
-        static_cast<double>(g_bytes) / (1024.0 * 1024.0), static_cast<unsigned long long>(g_dropped.load()));
+        g_name.c_str(), Ull(g_frames.load()), static_cast<double>(g_bytes) / (1024.0 * 1024.0), Ull(g_dropped.load()));
     if (!written) Log("RECORD the end of %s could not be written (disk full?)", g_name.c_str());
 }
 

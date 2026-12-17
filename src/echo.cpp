@@ -5,8 +5,7 @@
 
 namespace zanzo::echo {
 
-int Echo::Start(const Rules& rules) {
-    const int hide = Stop();
+void Echo::Start(const Rules& rules) {
     *this = Echo{};
     rules_ = rules;
     if (rules_.delay < 1) rules_.delay = 1;
@@ -18,23 +17,22 @@ int Echo::Start(const Rules& rules) {
         revealedAt_ = 0;
     }
     Stepped();
-    return hide;
 }
 
-int Echo::Reveal() {
-    if (!on_) return -1;
+bool Echo::Reveal() {
+    if (!on_) return false;
     revealing_ = !visible_;
-    if (visible_) return -1;  // already shown (by an earlier reveal)
+    if (visible_) return false;  // already shown (by an earlier reveal)
     visible_ = true;
     if (revealedAt_ < 0) revealedAt_ = k_ + 1;
-    return shown_;
+    return true;
 }
 
-int Echo::Withdraw() {
-    if (!on_ || !revealing_) return -1;
+bool Echo::Withdraw() {
+    if (!on_ || !revealing_) return false;
     revealing_ = visible_ = false;
     hiddenAt_ = k_;
-    return shown_;
+    return true;
 }
 
 void Echo::Stepped() {
@@ -43,11 +41,9 @@ void Echo::Stepped() {
     ++steps_;
 }
 
-int Echo::Stop() {
-    const int hide = on_ && visible_ ? shown_ : -1;
+void Echo::Stop() {
     on_ = visible_ = revealing_ = false;
     shown_ = -1;
-    return hide;
 }
 
 Step Echo::Feed(const Sample& now, bool awaited) {
@@ -78,9 +74,19 @@ Step Echo::Feed(const Sample& now, bool awaited) {
     if (timeUp || (!visible_ && !awaited)) {
         out.over = true;
         out.dropped = !timeUp;
-        out.hide = Stop();
+        Stop();
         return out;
     }
+    const bool seen = visible_;
+    const int before = shown_;
+    Follow(moved, out);
+    if (seen) Count(before);
+    return out;
+}
+
+void Echo::Count(int before) { ++(shown_ != before ? seen_.fresh : seen_.waiting); }
+
+void Echo::Follow(double moved, Step& out) {
     auto turn = [&](End why, int on) {
         if (nTurns_ < kNoted) turns_[nTurns_] = Turn{k_, on, why};
         ++nTurns_;
@@ -88,8 +94,7 @@ Step Echo::Feed(const Sample& now, bool awaited) {
     if (k_ > 0 && end_ == End::None) {  // following: does the body stop?
         if (stepFrom_ < 0 && moved >= rules_.moving) stepFrom_ = k_;
         if (stepFrom_ >= 0) {
-            if (moved > fastest_) fastest_ = moved;
-            stillRun_ = moved < rules_.stillRatio * fastest_ ? stillRun_ + 1 : 0;
+            stillRun_ = moved < rules_.moving ? stillRun_ + 1 : 0;
             if (stillRun_ >= rules_.stillFrames && k_ >= rules_.minFrames) end_ = End::Stopped;
         } else if (k_ >= rules_.startFrames) {
             end_ = End::NeverMoved;
@@ -97,29 +102,19 @@ Step Echo::Feed(const Sample& now, bool awaited) {
         if (end_ != End::None) {  // it stays on the copy shown until now
             frozenOn_ = shown_ >= 0 ? writtenAt_[shown_] : -1;
             turn(end_, frozenOn_);
-            return out;
+            return;
         }
-    } else if (end_ != End::None) {  // frozen: does the body move again?
-        const double still = rules_.stillRatio * fastest_;
-        if (moved < rules_.moving || moved < still) return out;  // the same copy, fading
-        end_ = End::None;                                        // a new movement: followed from where the echo stopped
+    } else if (end_ != End::None) {         // frozen: does the body move again?
+        if (moved < rules_.moving) return;  // the same copy, fading
+        end_ = End::None;                   // a new movement: followed from where the echo stopped
         stepFrom_ = k_;
-        fastest_ = moved;
         stillRun_ = 0;
         turn(End::None, -1);
     }
     ++v_;
     out.write = Written(v_, rules_.delay);
     writtenAt_[out.write] = k_;
-    const int show = echo::Shown(v_, rules_.delay);
-    if (show != shown_) {
-        if (visible_) {  // hidden, the ring goes on all the same: a Reveal shows the copy of `delay` frames ago
-            out.hide = shown_;
-            out.show = show;
-        }
-        shown_ = show;
-    }
-    return out;
+    shown_ = echo::Shown(v_, rules_.delay);  // hidden, the ring goes on all the same: a Reveal shows it at once
 }
 
 float Echo::Fade() const {
@@ -137,6 +132,10 @@ std::string Echo::Describe() const {
     std::string out = b;
     out += revealedAt_ < 0 ? "never shown" : "shown from " + std::to_string(revealedAt_);
     if (hiddenAt_ >= 0) out += ", hidden again at " + std::to_string(hiddenAt_);
+    if (revealedAt_ >= 0) {
+        snprintf(b, sizeof b, " (%d new pose(s), %d waiting)", seen_.fresh, seen_.waiting);
+        out += b;
+    }
     out += ": steps at";
     for (int i = 0; i < steps_ && i < kNoted; ++i) out += " " + std::to_string(stepAt_[i]);
     if (steps_ > kNoted) out += " ...";

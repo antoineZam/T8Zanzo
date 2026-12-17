@@ -9,6 +9,8 @@
 #include <map>
 #include <utility>
 
+#include "format.h"
+
 namespace zanzo::ue {
 
 Engine E;
@@ -20,7 +22,7 @@ std::vector<uintptr_t> g_objectCandidates, g_nameCandidates;  // by votes, most 
 
 std::string Hex(uintptr_t v) {
     char b[24];
-    snprintf(b, sizeof b, "%#llx", static_cast<unsigned long long>(v));
+    snprintf(b, sizeof b, "%#llx", Ull(v));
     return b;
 }
 
@@ -319,21 +321,53 @@ int ParamOffset(uintptr_t func, const char* name) {
     return -1;
 }
 
-Parms::Parms(std::vector<Param> params, size_t size) : params_(std::move(params)), buf_(size, 0) {}
+Layout::Layout(std::vector<Param> params, size_t size) : params_(std::move(params)), size_(size), read_(true) {
+    // The game writes the return value and the out parameters where reflection puts them, whatever the size of the
+    // buffer: parameters that end past the size the function gives (a layout that moved in an update) are refused, so
+    // the function is never called with them.
+    size_t end = 0;
+    for (const Param& p : params_) {
+        if (p.offset < 0 || p.size <= 0) {
+            Fail(p.name.c_str(), "at offset " + std::to_string(p.offset) + ", " + std::to_string(p.size) + " bytes");
+            continue;
+        }
+        end = std::max(end, static_cast<size_t>(p.offset) + static_cast<size_t>(p.size));
+    }
+    if (end > size)
+        Fail("(parameters)",
+             "they end at " + std::to_string(end) + " bytes, past the function's " + std::to_string(size));
+    if (size > kMaxParmsSize)
+        Fail("(parameters)",
+             std::to_string(size) + " bytes, more than the " + std::to_string(kMaxParmsSize) + " a call holds");
+}
 
-Parms Parms::For(uintptr_t func) {
+Layout Layout::For(uintptr_t func) {
     if (!func) {
-        Parms none({}, 0);
+        Layout none({}, 0);
         none.Fail("(function)", "not found");
         return none;
     }
     return {Params(func), RdOr<uint16_t>(func + kFuncParmsSize, 0)};
 }
 
-const Param* Parms::Find(const char* name) const {
+const Param* Layout::Find(const char* name) const {
     for (const Param& p : params_)
         if (p.name == name) return &p;
     return nullptr;
+}
+
+void Layout::Fail(const char* name, const std::string& why) {
+    error_ += std::string(error_.empty() ? "" : "; ") + name + ": " + why;
+}
+
+Parms::Parms(const Layout& layout) noexcept
+    : layout_(&layout), size_(layout.Size() <= kMaxParmsSize ? layout.Size() : 0) {
+    memset(buf_, 0, size_);
+}
+
+std::string Parms::Errors() const {
+    const std::string layout = layout_->Error();
+    return layout.empty() || errors_.empty() ? layout + errors_ : layout + "; " + errors_;
 }
 
 void Parms::Fail(const char* name, const std::string& why) {
@@ -341,7 +375,7 @@ void Parms::Fail(const char* name, const std::string& why) {
 }
 
 bool Parms::Put(const char* name, const void* src, size_t size, const char* type) {
-    const Param* p = Find(name);
+    const Param* p = layout_->Find(name);
     if (!p) {
         Fail(name, "no such parameter");
         return false;
@@ -354,20 +388,19 @@ bool Parms::Put(const char* name, const void* src, size_t size, const char* type
         Fail(name, p->type + ", not " + type);
         return false;
     }
-    if (p->offset < 0 || static_cast<size_t>(p->offset) + size > buf_.size()) {
-        Fail(name, "outside the " + std::to_string(buf_.size()) + "-byte buffer");
+    if (p->offset < 0 || static_cast<size_t>(p->offset) + size > size_) {
+        Fail(name, "outside the " + std::to_string(size_) + "-byte buffer");
         return false;
     }
-    memcpy(buf_.data() + p->offset, src, size);
+    memcpy(buf_ + p->offset, src, size);
     return true;
 }
 
 bool Parms::Take(const char* name, void* dst, size_t size) const {
-    const Param* p = Find(name);
-    if (!p || static_cast<size_t>(p->size) != size || p->offset < 0 ||
-        static_cast<size_t>(p->offset) + size > buf_.size())
+    const Param* p = layout_->Find(name);
+    if (!p || static_cast<size_t>(p->size) != size || p->offset < 0 || static_cast<size_t>(p->offset) + size > size_)
         return false;
-    memcpy(dst, buf_.data() + p->offset, size);
+    memcpy(dst, buf_ + p->offset, size);
     return true;
 }
 
@@ -380,27 +413,32 @@ bool IsA(uintptr_t obj, uintptr_t cls) {
 
 bool IsLiveObject(uintptr_t obj) {
     int32_t idx;
-    return Plausible(obj) && Rd(obj + kObjIndex, idx) && ObjectAt(idx) == obj;
+    // The index bounded by the array's count first: a stale or garbage one would read past the chunk table.
+    return Plausible(obj) && Rd(obj + kObjIndex, idx) && idx >= 0 && idx < NumObjects() && ObjectAt(idx) == obj;
 }
 
 namespace {
 
 using ProcessEventFn = void(__fastcall*)(uintptr_t obj, uintptr_t func, void* parms);
 
-bool CallRaw(ProcessEventFn pe, uintptr_t obj, uintptr_t func, void* parms) {
+bool CallRaw(ProcessEventFn pe, uintptr_t obj, uintptr_t func, void* parms, Fault& fault) {
     __try {
         pe(obj, func, parms);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (CatchFault(GetExceptionInformation(), fault)) {
         return false;
     }
 }
 
 }  // namespace
 
-bool Call(uintptr_t obj, uintptr_t func, void* parms) {
+bool Call(uintptr_t obj, uintptr_t func, void* parms, Fault* fault) {
     if (!E.processEvent || !obj || !func) return false;
-    return CallRaw(reinterpret_cast<ProcessEventFn>(E.processEvent), obj, func, parms);
+    Fault f;
+    if (CallRaw(reinterpret_cast<ProcessEventFn>(E.processEvent), obj, func, parms, f)) return true;
+    AfterFault(f);  // a stack overflow: the guard page back
+    if (fault) *fault = f;
+    return false;
 }
 
 }  // namespace zanzo::ue

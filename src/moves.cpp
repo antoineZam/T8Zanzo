@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 
+#include "format.h"
 #include "log.h"
 #include "mem.h"
 #include "settings.h"
@@ -75,12 +76,12 @@ std::string Describe(uintptr_t player, int shift, uint32_t moveFrame) {
     const std::string at = ShiftText(shift);
     char b[256];
     if (!r.HasMoveset()) {
-        snprintf(b, sizeof b, "%s: no moveset (root %#llx)", at.c_str(), static_cast<unsigned long long>(r.root));
+        snprintf(b, sizeof b, "%s: no moveset (root %#llx)", at.c_str(), Ull(r.root));
         return b;
     }
     if (!r.OnRecord()) {
-        snprintf(b, sizeof b, "%s: %llu moves, current %#llx not a record of them, timer %u", at.c_str(),
-                 static_cast<unsigned long long>(r.count), static_cast<unsigned long long>(r.cur), timer);
+        snprintf(b, sizeof b, "%s: %llu moves, current %#llx not a record of them, timer %u", at.c_str(), Ull(r.count),
+                 Ull(r.cur), timer);
         return b;
     }
     char name[40] = {};
@@ -89,15 +90,14 @@ std::string Describe(uintptr_t player, int shift, uint32_t moveFrame) {
         for (char& c : name)
             if (c && (c < 0x20 || c > 0x7E)) c = '?';
     snprintf(b, sizeof b, "%s: record #%llu of %llu '%s', active %u-%u (hitbox 0: %u-%u), timer %u (ours %u)",
-             at.c_str(), static_cast<unsigned long long>((r.cur - r.moves) / kMoveSize),
-             static_cast<unsigned long long>(r.count), name, RdOr<uint32_t>(r.cur + kActive, 0),
+             at.c_str(), Ull((r.cur - r.moves) / kMoveSize), Ull(r.count), name, RdOr<uint32_t>(r.cur + kActive, 0),
              RdOr<uint32_t>(r.cur + kActive + 4, 0), RdOr<uint32_t>(r.cur + kFirstHitbox, 0),
              RdOr<uint32_t>(r.cur + kFirstHitbox + 4, 0), timer, moveFrame);
     return b;
 }
 
 void OnFrame(const uintptr_t players[2], const track::Tracker& tracker) {
-    if (!settings::Current().logMoves) return;
+    if (!settings::Current().logMoves || !LogIsOn()) return;  // nothing searched nor described for no log
     for (int s = 0; s < 2; ++s) {
         const uint32_t move = tracker.Move(s);
         if (!tracker.Fresh(s) || move == g_last[s]) continue;

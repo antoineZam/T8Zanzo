@@ -27,13 +27,20 @@
 //
 // Frozen: the fighter's body moves no more. The step state cannot say when: it lasts ~40 frames, and the body stops 10
 // to 58 frames after it began (median 17, 71 steps seen in game on 2026-12-15); nor can the moves, which change in the
-// middle of the step or long after it. Once a frame has moved the body at least Rules::moving, a frame moving it less
-// than Rules::stillRatio of the fastest frame of the movement is still, and Rules::stillFrames still frames in a row
-// freeze the echo (a ratio, not a distance: a slow step stops as well as a fast one), not before Rules::minFrames (set
+// middle of the step or long after it. A frame moving the body less than Rules::moving is still. Once a frame has moved
+// it at least that much, Rules::stillFrames still frames in a row freeze the echo, not before Rules::minFrames (set
 // when an up or down tap started the echo: a tap at the end of another move saw that move's last frames, then a pause
-// before the step's own). No movement within Rules::startFrames of its first frame: frozen too. Frozen, a frame that is
-// not still again (at least Rules::moving, and not under the ratio of the movement before) starts a new movement: the
-// echo follows it. The move changes are only noted, for the log.
+// before the step's own). No movement within Rules::startFrames of its first frame: frozen too. Frozen, the first frame
+// moving the body again starts a new movement: the echo follows it. So the frames left out are frames where the fighter
+// stood still, and while the fighter moves the echo shows a new pose at every frame, the game's 60 a second: it holds
+// no pose and jumps over none. Until the reactivity work (2026-12-16), a frame under a fifth of the movement's fastest
+// was still too, so that a slow step would stop as a fast one: the echo froze when the fighter slowed (the end of a
+// step, a sidewalk after it, at 1.5 to 2 cm a frame), held its pose while the fighter went on, then followed again past
+// the frames it had not copied. In the Practice logs of 2026-12-16 (step 5, every step's echo shown), 257 of its 502
+// freezes went on again, 1,149 frames were held while the fighter moved at least 0.5 cm, and the jumps on going on were
+// 4.7 cm in median, 128 over 5 cm, up to 65; replayed on the same frames, this rule holds none and jumps 1.4 cm at
+// most. Its echo goes further along the fighter's way before it waits (60 cm in median), and waits in fewer of them
+// (179 of 551 within the frames logged). The move changes are only noted, for the log.
 namespace zanzo::echo {
 
 constexpr int kMaxDelay = 30;  // ghost_delay's upper bound: a ring of 31 copies a side
@@ -53,68 +60,85 @@ struct Sample {
 };
 
 struct Rules {
-    int delay = 8;            // frames the echo is behind the fighter (ghost_delay), 1 to kMaxDelay
-    int life = 40;            // frames from the first frame it is shown to its end (ghost_frames)
-    bool hidden = false;      // it starts hidden, until Reveal (only on an evade); else shown from its first frame
-    double moving = 0.5;      // a frame that moves the body this far or more is a frame of the step
-    double stillRatio = 0.2;  // once it moved: a frame moving it less than this share of the fastest one is still
-    int stillFrames = 3;      // that many still frames in a row end the step
-    int minFrames = 10;       // ... from this frame on (in game, a step's body stops 10 frames into it or later)
-    int startFrames = 15;     // no movement this long after the first frame: frozen
+    int delay = 8;         // frames the echo is behind the fighter (ghost_delay), 1 to kMaxDelay
+    int life = 40;         // frames from the first frame it is shown to its end (ghost_frames)
+    bool hidden = false;   // it starts hidden, until Reveal (only on an evade); else shown from its first frame
+    double moving = 0.5;   // a frame moving the body this far or more is one of a movement; less, a still one
+    int stillFrames = 3;   // that many still frames in a row end the movement
+    int minFrames = 10;    // ... from this frame on (in game, a step's body stops 10 frames into it or later)
+    int startFrames = 15;  // no movement this long after the first frame: frozen
 };
 
 enum class End : uint8_t { None, Stopped, NeverMoved };
 
-// What to do with the ring at one frame.
+// How the pose shown went while the echo was seen, a frame fed at a time (the frame of its reveal not counted): a new
+// pose, the next frame the fighter was copied at, or the same one while it waits (the fighter stands still, or there
+// is no copy of `delay` frames ago yet: it shows the step's first pose). Frozen only while the fighter stands, it never
+// holds a pose while the fighter moves, nor jumps over frames where it moved: until the reactivity work (2026-12-16),
+// it did both (counted then as held and skipped frames; the numbers: Frozen, above).
+struct Cadence {
+    int fresh = 0, waiting = 0;
+};
+
+// What to do with the ring at one frame, besides showing the copy Showing() says.
 struct Step {
-    int hide = -1;         // the copy to hide (shown until now), -1: none
-    int write = -1;        // the copy that takes the fighter as it is now, -1: none (frozen)
-    int show = -1;         // the copy to show, -1: no change (or the echo is hidden)
-    bool over = false;     // the echo is over (its time is up, or it was dropped hidden): `hide` was its last copy
+    // The copy that takes the fighter as it is now, -1: none (frozen). Not the one to show after it, but at the echo's
+    // first frame (its first copy, shown once written); often the one shown before it, which the game hides first.
+    int write = -1;
+    bool over = false;     // the echo is over (its time is up, or it was dropped hidden)
     bool dropped = false;  // over hidden, nothing awaiting it (no evade): never seen, or hidden again
 };
 
+// The echo says which copy is to be seen after each call (Showing): the game shows that one and hides the one it
+// showed once all of a pass's calls are made, so the pose on screen changes once a frame at most (a reveal and the
+// frame fed at the same pass: once, not shown then hidden at once).
 class Echo {
    public:
-    // A step begins: a new echo. A running one ends: its copy shown is returned, to hide (-1: none).
-    int Start(const Rules& rules);
+    // A step begins: a new echo (a running one ends).
+    void Start(const Rules& rules);
     // Another step during the echo: it goes on (noted for the log).
     void Stepped();
     // Every frame of the echo, its first frame first: where the fighter is now, and whether anything awaits it (an
     // evade that may still show it: the fighter's step goes on, or an attack on it is still to be judged). Hidden with
     // nothing awaiting it, it is over.
     Step Feed(const Sample& now, bool awaited);
-    // Shows a hidden echo now: the copy to show (-1: none written yet, the next Feed shows it). Its life counts from
-    // the next frame fed (from the first Reveal). An echo already shown stays as it is, and a Withdraw then leaves it
-    // shown: this reveal is not what showed it.
-    int Reveal();
-    // The last Reveal is undone (a rollback withdrew its evade): if it is what shows the echo, the echo is hidden
-    // again; the copy to hide (-1: none). Its life goes on.
-    int Withdraw();
-    // Ends the echo now: the copy to hide (-1: none). What it did stays for Describe.
-    int Stop();
+    // Shows a hidden echo now, on the copy of `delay` frames ago (from the first frame fed if none is written yet). Its
+    // life counts from the next frame fed (from the first Reveal). True if this reveal shows it; an echo already shown
+    // stays as it is, and a Withdraw then leaves it shown: this reveal is not what showed it.
+    bool Reveal();
+    // The last Reveal is undone (a rollback withdrew its evade): true if it is what showed the echo, hidden again now.
+    // Its life goes on.
+    bool Withdraw();
+    // Ends the echo now. What it did stays for Describe.
+    void Stop();
 
     bool On() const { return on_; }
     bool Visible() const { return visible_; }
-    int RevealedAt() const { return revealedAt_; }  // the frame its life counts from, -1: never shown
+    int Showing() const { return visible_ ? shown_ : -1; }  // the copy to be seen now, -1: none
+    int RevealedAt() const { return revealedAt_; }          // the frame its life counts from, -1: never shown
     bool Frozen() const { return end_ != End::None; }
-    End Ended() const { return end_; }          // why it is frozen now (None: it follows)
-    int Age() const { return k_; }              // the frame last fed, 0 = its first; -1 before
-    int Followed() const { return v_; }         // frames it followed (wrote a copy), 0 = its first; -1 before
-    int FrozenOn() const { return frozenOn_; }  // the frame whose copy it last froze on, -1: never frozen
-    int Shown() const { return shown_; }        // the copy shown (hidden: that would be), -1: none
+    End Ended() const { return end_; }             // why it is frozen now (None: it follows)
+    int Age() const { return k_; }                 // the frame last fed, 0 = its first; -1 before
+    int Followed() const { return v_; }            // frames it followed (wrote a copy), 0 = its first; -1 before
+    int FrozenOn() const { return frozenOn_; }     // the frame whose copy it last froze on, -1: never frozen
+    int Shown() const { return shown_; }           // the copy shown (hidden: that would be), -1: none
+    const Cadence& Seen() const { return seen_; }  // how its pose went while seen
     const Rules& RulesInForce() const { return rules_; }
     // What is left of the opacity at this frame: 1 for the first half of its life (the user's choice, 2026-12-15:
     // shown whole, then a gradual fade), then down in a straight line to 0 when the time is up; 1 before it is shown.
     float Fade() const;
-    // For the log (GHOST_ECHO): "delay 8, life 80, 81 frame(s), shown from 0: steps at 0 45, first move 2258, moves
-    // 32769@36 2264@45; moving from 1 (182.0 in all); frozen at 19 on frame 10 (stopped), follows again at 45, frozen
-    // at 63 on frame 54 (stopped) | per frame: 4.6 6.5 ..." ("never shown"; "shown from 13, hidden again at 15").
+    // For the log (GHOST_ECHO): "delay 8, life 80, 81 frame(s), shown from 0 (60 new pose(s), 20 waiting): steps at 0
+    // 45, first move 2258, moves 32769@36 2264@45; moving from 1 (182.0 in all); frozen at 19 on frame 10 (stopped),
+    // follows again at 45, frozen at 63 on frame 54 (stopped) | per frame: 4.6 6.5 ..." ("never shown"; "shown from 13,
+    // hidden again at 15 (...)").
     std::string Describe() const;
 
    private:
     static constexpr int kKept = 64;  // frames whose movement the log shows
     static constexpr int kNoted = 8;  // steps, move changes, freezes the log shows
+
+    void Follow(double moved, Step& out);  // Feed once the echo goes on: frozen, or the ring's next copy
+    void Count(int before);                // Feed's frame in seen_, `before` the copy shown before it
 
     Rules rules_;
     bool on_ = false;
@@ -123,8 +147,9 @@ class Echo {
     int k_ = -1, v_ = -1, shown_ = -1, frozenOn_ = -1;
     int revealedAt_ = -1, hiddenAt_ = -1;  // hiddenAt: the frame Withdraw hid it again at, -1: never
     int writtenAt_[kMaxDelay + 1] = {};    // the frame each copy took the fighter at (for the log)
+    Cadence seen_;
     Sample last_;
-    double fastest_ = 0, travelled_ = 0;  // fastest: the frame that moved the body most in this movement
+    double travelled_ = 0;
     int movingFrom_ = -1, stepFrom_ = -1, stillRun_ = 0;  // stepFrom: this movement's first frame, -1 before one
     uint32_t firstMove_ = 0;
     float moved_[kKept] = {};  // how far each frame moved the body

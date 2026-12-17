@@ -1,8 +1,13 @@
 // A function's parameters set by name, on the layout Zanzo.log gave for GameplayStatics:
 // BeginDeferredActorSpawnFromClass (2026-12-14, 144 bytes): each value at its offset once its size, and its type when
-// given, match; a wrong name, size or type is refused and kept for the log; ReturnValue read back.
+// given, match; a wrong name, size or type is refused and kept for the log; ReturnValue read back. Parameters that end
+// past the size the function gives, or a size over what a call holds, are an error of the layout from the start. Each
+// call's parameters are its own (setting one leaves the others and the layout as they are), and making, setting and
+// reading them allocates nothing.
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <new>
 #include <string>
 
 #include "../src/ue.h"
@@ -11,6 +16,16 @@
 using namespace zanzo;
 using testing::Check;
 
+// Every allocation of the program, counted.
+static int g_allocations = 0;
+void* operator new(size_t n) {
+    ++g_allocations;
+    if (void* p = malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { free(p); }
+void operator delete(void* p, size_t /*n*/) noexcept { free(p); }
+
 namespace {
 
 struct Transform {  // FTransform with doubles (UE 5): rotation, translation, scale 3D, each 4 doubles (W padding)
@@ -18,15 +33,16 @@ struct Transform {  // FTransform with doubles (UE 5): rotation, translation, sc
 };
 static_assert(sizeof(Transform) == 96);
 
-ue::Parms SpawnParms() {
-    return ue::Parms({{"WorldContextObject", "ObjectProperty", 0x0, 8},
-                      {"ActorClass", "ClassProperty", 0x8, 8},
-                      {"SpawnTransform", "StructProperty", 0x10, 96},
-                      {"CollisionHandlingOverride", "EnumProperty", 0x70, 1},
-                      {"Owner", "ObjectProperty", 0x78, 8},
-                      {"TransformScaleMethod", "EnumProperty", 0x80, 1},
-                      {"ReturnValue", "ObjectProperty", 0x88, 8}},
-                     144);
+const ue::Layout& Spawn() {
+    static const ue::Layout layout({{"WorldContextObject", "ObjectProperty", 0x0, 8},
+                                    {"ActorClass", "ClassProperty", 0x8, 8},
+                                    {"SpawnTransform", "StructProperty", 0x10, 96},
+                                    {"CollisionHandlingOverride", "EnumProperty", 0x70, 1},
+                                    {"Owner", "ObjectProperty", 0x78, 8},
+                                    {"TransformScaleMethod", "EnumProperty", 0x80, 1},
+                                    {"ReturnValue", "ObjectProperty", 0x88, 8}},
+                                   144);
+    return layout;
 }
 
 template <class T>
@@ -39,7 +55,8 @@ T At(ue::Parms& p, size_t offset) {
 }  // namespace
 
 int wmain() {
-    ue::Parms p = SpawnParms();
+    Check(Spawn().Ok() && Spawn().Size() == 144 && Spawn().Error().empty(), "the layout: 144 bytes, no error");
+    ue::Parms p(Spawn());
     bool zeroed = true;
     for (size_t i = 0; i < p.Size(); ++i) zeroed = zeroed && static_cast<const uint8_t*>(p.Data())[i] == 0;
     Check(p.Size() == 144 && zeroed && p.Ok(), "144 zeroed bytes, no error");
@@ -57,6 +74,13 @@ int wmain() {
     Check(p.Set("CollisionHandlingOverride", uint8_t{1}) && At<uint8_t>(p, 0x70) == 1, "an enum byte at 0x70");
     Check(p.Ok(), "no error so far");
 
+    // Each call's own: another on the same layout is zeroed, a copy changed leaves the one it was copied from.
+    ue::Parms other(Spawn());
+    ue::Parms copy = p;
+    Check(copy.Set("ActorClass", uintptr_t{7}) && At<uintptr_t>(p, 0x8) == cls && At<uintptr_t>(other, 0x0) == 0 &&
+              At<uintptr_t>(copy, 0x0) == world,
+          "another call's parameters are zeroed; a copy set leaves the first as it was");
+
     Check(!p.Set("Owner", uint32_t{7}) && At<uintptr_t>(p, 0x78) == 0, "a 4-byte value for an 8-byte one: refused");
     Check(!p.Set("Nope", world), "an unknown name: refused");
     Check(!p.Set("WorldContextObject", world, "StructProperty"), "the wrong type: refused");
@@ -64,6 +88,7 @@ int wmain() {
               p.Errors().find("Nope: no such parameter") != std::string::npos &&
               p.Errors().find("WorldContextObject: ObjectProperty, not StructProperty") != std::string::npos,
           "the refusals kept for the log: " + p.Errors());
+    Check(Spawn().Ok() && ue::Parms(Spawn()).Ok(), "the layout keeps no refusal of a call");
 
     const uintptr_t spawned = 0x1f5ebeb7080;
     memcpy(static_cast<uint8_t*>(p.Data()) + 0x88, &spawned, sizeof spawned);  // what the call writes back
@@ -72,11 +97,50 @@ int wmain() {
     uint32_t small = 0;
     Check(!p.Get("ReturnValue", small), "read back with the wrong size: refused");
 
-    ue::Parms bad({{"Far", "ObjectProperty", 0x90, 8}}, 0x94);
-    Check(!bad.Set("Far", world) && bad.Errors().find("outside the 148-byte buffer") != std::string::npos,
-          "a parameter beyond the buffer: refused");
+    // What a frame's calls do with their parameters (K2_SetWorldTransform's names are longer than a short string's
+    // 15 characters): no allocation.
+    const ue::Layout place({{"NewTransform", "StructProperty", 0x0, 96},
+                            {"bSweep", "BoolProperty", 0x60, 1},
+                            {"SweepHitResult", "StructProperty", 0x68, 232},
+                            {"bTeleport", "BoolProperty", 0x150, 1}},
+                           337);
+    const int before = g_allocations;
+    for (int call = 0; call < 100; ++call) {
+        ue::Parms c(place);
+        c.Set("NewTransform", t, "StructProperty");
+        c.Set("bSweep", false, "BoolProperty");
+        c.Set("bTeleport", true, "BoolProperty");
+        uintptr_t back = 0;
+        ue::Parms s(Spawn());
+        s.Set("WorldContextObject", world, "ObjectProperty");
+        s.Get("ReturnValue", back);
+    }
+    const int made = g_allocations - before;  // before the message, which allocates
+    Check(made == 0, "200 calls' parameters made, set and read: " + std::to_string(made) + " allocation(s)");
 
-    ue::Parms none = ue::Parms::For(0);
-    Check(none.Size() == 0 && !none.Ok() && !none.Set("Owner", world), "no function: an empty buffer, an error");
+    // Parameters past the size the function gives (its layout moved in an update): the game would write its return
+    // value or an out parameter past the buffer. An error from the start, whatever is set.
+    const ue::Layout bad({{"Far", "ObjectProperty", 0x90, 8}}, 0x94);
+    ue::Parms onBad(bad);
+    Check(!bad.Ok() && bad.Error() == "(parameters): they end at 152 bytes, past the function's 148" && !onBad.Ok(),
+          "parameters ending past the function's size: the layout and its calls not Ok: " + bad.Error());
+    Check(!onBad.Set("Far", world) && onBad.Errors().find("outside the 148-byte buffer") != std::string::npos,
+          "and a value past the buffer refused: " + onBad.Errors());
+    const ue::Layout odd({{"Neg", "IntProperty", -4, 4}, {"Empty", "StructProperty", 0, 0}}, 16);
+    Check(!odd.Ok() && odd.Error() == "Neg: at offset -4, 4 bytes; Empty: at offset 0, 0 bytes",
+          "a parameter at a negative offset or of no size: an error: " + odd.Error());
+    const ue::Layout exact({{"Last", "ObjectProperty", 0x8, 8}}, 0x10);
+    Check(exact.Ok(), "parameters ending at the function's size exactly: fine (the real layouts above too)");
+    const ue::Layout huge({{"Big", "StructProperty", 0x0, 600}}, 600);
+    ue::Parms onHuge(huge);
+    Check(!huge.Ok() && huge.Error() == "(parameters): 600 bytes, more than the 512 a call holds" &&
+              onHuge.Size() == 0 && !onHuge.Ok(),
+          "a function taking more than a call holds: an error, no buffer: " + huge.Error());
+
+    const ue::Layout none = ue::Layout::For(0), unread;
+    ue::Parms onNone(none);
+    Check(none.Size() == 0 && !none.Ok() && !onNone.Set("Owner", world) && !unread.Ok() &&
+              unread.Error() == "(layout): not read",
+          "no function, or a layout not read: an error, an empty buffer");
     return testing::Verdict();
 }

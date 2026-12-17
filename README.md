@@ -1,21 +1,21 @@
 # Zanzo
 
 A native mod for TEKKEN 8: when an attack whiffs **because you sidestepped it**, an afterimage of your fighter
-(残像, *zanzō*) stays a fraction of a second where the attack was aimed, with a sound. Nothing shows when an attack
-misses for another reason (range, crouching, backdash), and nothing changes in the gameplay.
+(残像, *zanzō*) stays a fraction of a second where the attack was aimed (a sound is planned, not written yet). Nothing
+shows when an attack misses for another reason (range, crouching, backdash), and nothing changes in the gameplay.
 
-> **Status: in development, not playable yet.** J0 is done: the engine layer is in place (the mod loads, finds the
-> engine and the battle, hooks the fighters and logs both sides every frame). J1 works in game: a frozen copy of the
-> fighter (body, costume parts, rigid pieces) appears where it stood on every sidestep tap, with no evade check yet;
-> the customisation's colours and the glasses are still missing on it. J2, paused: the ghost material. The game's
-> effect materials are not built for animated meshes (drawn grey and opaque); a character material with a fade of its
-> own works (`ghost_base`, `ghost_opacity_params` try others live). Now: the afterimage is a delayed echo, it follows
-> the fighter `ghost_delay` frames late while fading out, waits on the last pose it replayed when the fighter stops,
-> and follows its next movements (another step, a dash) from there. It follows a fighter from the moment the game's
-> player data says it starts a sidestep or a sidewalk: either fighter, the CPU too, and never on a jump or a crouch.
-> The evade rule judges every attack of both fighters (`EVADE` / `NO_EVADE` lines), and the afterimage now waits for
-> it: the echo follows each step unseen and is shown only when the rule says the step made an attack miss
-> (`evade = 0` shows it on every step again). Not played yet in this form.
+> **Status: in development, not released.** The mod reads both fighters every frame and judges every attack of both
+> (the evade rule: `EVADE` / `NO_EVADE` lines). When a fighter starts a sidestep or a sidewalk (the CPU's too, never
+> on a jump or a crouch), an echo of it follows it `ghost_delay` frames late, unseen: a copy of the fighter (body,
+> costume parts, rigid pieces) that replays its pose and its place. The echo is shown at the frame its `EVADE` is given
+> (the frame after the attack's active window, the first where no contact can still come), follows the fighter at the
+> game's 60 frames a second while it fades out, waits where the fighter stands, and is dropped unseen if no evade comes
+> (`evade = 0` shows one on every step). Played and validated in Practice: the six first steps of the evade detection
+> (2026-12-16). Written since and not played yet: the reactivity work (one pose a frame on screen, frozen only where the
+> fighter stands) and the corrections of the code review of 2026-12-17. To come: the just evade's colour, the sound, a
+> test online (rollbacks), and a ghost material every match loads (J2, paused: the game's effect materials are drawn
+> grey and opaque on animated meshes; a character material with a fade of its own works, `ghost_base` tries others
+> live).
 
 Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
 (`dinput8.dll`). It does not need T8VFX or T8Mods, and works next to
@@ -67,9 +67,22 @@ Game closed: copy `build\Zanzo.asi` into `TEKKEN 8\Polaris\Binaries\Win64` (the 
 `dinput8.dll` must be there, as MishimaSparks installs it). `Zanzo.ini` is written at the first start; `Zanzo.log`
 says what the mod found and did. Remove `Zanzo.asi` (and its `.ini` / `.log`) to uninstall.
 
+Only the mod's own thread writes `Zanzo.log`. A line of the game thread (`STATE`, `EVADE`, `GHOST_*`...) is copied
+into a queue in memory (256 KiB, made once, no lock) and written within a tenth of a second: the game never waits for
+the disk. Each line keeps the time it was logged at, and each thread's lines their order. Should the queue ever be
+full, a line is dropped rather than waited for, and a `LOG … line(s) of the game thread dropped` line says how many.
+At a normal exit the queue is written; on a crash, up to a tenth of a second of the game thread's lines can be missing.
+A log stops at 64 MiB (a session of the step tests made 3 MB): its last line says so (`LOG 64 MiB reached`), and the
+next save of `Zanzo.ini` with `log = 1` starts a new one, the full one kept as `Zanzo.prev.log`.
+
 Offline only until it has been tested online. It changes no byte of the game: one entry of a vtable in memory.
 
-`Zanzo.ini` is re-read when saved, so the afterimages can be tuned while playing (Training is the easiest place):
+`Zanzo.ini` is re-read when saved, so the afterimages can be tuned while playing (Training is the easiest place). A
+save is in force within a fifth of a second: the mod looks every tenth of a second and reads the file once its write
+time and size are the same at two looks, so a save caught half-way (an editor empties the file, then writes it) is
+never read. `enabled = 0` switches the whole mod off: an afterimage on screen goes at the fighters' next frame (its
+`GHOST_ECHO` line says `the mod is switched off`). After a failed game call (`GHOST_OFF`), the copies stay off until the
+next match: the one on screen is hidden too, unless the call faulted inside the engine (no other call is made there).
 | Key | Default | |
 |---|---|---|
 | `ghosts` | 1 | the afterimages on (1) or off (0): one for a fighter that starts a sidestep or a sidewalk (the game's sidestep state: the CPU's steps too, none on a jump or a crouch) |
@@ -92,9 +105,10 @@ save gives the next copies a fresh material: a parameter taken out of the `.ini`
 
 For the evade detection (J3), `record = 1` writes both fighters' data at every frame into
 `Zanzo-<date>-<time>.rec` next to the `.asi` (`RECORD` lines in the log; `record = 0` stops it, each switch to 1
-starts a new file). A short scene played in Practice is then searched offline for where the game keeps the sidestep,
-the kind of attack and its outcome on the defender, and where each fighter stands and faces (judged against the
-fighter's root component, whose location each frame holds, and the other fighter's direction):
+starts a new file, never over an earlier one: two in the same second are `…-2.rec`, `…-3.rec`). A short scene played
+in Practice is then searched offline for where the game keeps the sidestep, the kind of attack and its outcome on the
+defender, and where each fighter stands and faces (judged against the fighter's root component, whose location each
+frame holds, and the other fighter's direction):
 
 ```
 py tools\find_fields.py "...\Win64\Zanzo-20261215-224500.rec"
@@ -118,8 +132,11 @@ active frame (its move, its step, its simple state, its own attack):
 EVADE P2 vs P1 move 1552 active 10-10: distance 71, angle 2.5 -> 42.8, step 8 frames before -> evaded | P1 in move 2264: sidestep, simple 1
 ```
 
-`STATS EVADE` lines count them by reason when the match is left. Both fighters are judged once a game frame, with
-both readings of that frame (each fighter's new frame comes at its own pass of the hook).
+`STATS EVADE` lines count them by reason when the match is left, then say how soon they came: how many frames after
+the attack's first active frame the `EVADE`s were given (the frame after the active window: the first where no contact
+can still come, since a defender's contact sometimes shows one frame late), and how often and how long the pair
+waited for the attacker's reading of the frame. Both fighters are judged once a game frame, with both readings of that
+frame (each fighter's new frame comes at its own pass of the hook).
 
 That verdict is what shows the afterimage (`evade = 1`, the default): the defender's echo, followed unseen since its
 step began, is shown at the pass its `EVADE` is given (`GHOST_SHOW P1 on EVADE P2 vs P1 move 1552: seen from frame 14
@@ -127,7 +144,16 @@ of its step for 40 frames, following the fighter`), 8 to 45 frames after the ste
 `ghost_frames` from then. An echo whose step ends with no `EVADE` is dropped unseen (its `GHOST_ECHO` line says
 `no evade`; it waits while an attack whose active window began during the step is still to be judged). Online, a
 rollback that withdraws the `EVADE` hides the echo again (`GHOST_HIDE`) until the replay decides. `GHOSTS echoes=…
-shown=…` at the end of a match counts the echoes followed and those seen.
+shown=… | poses while seen: … new, … waiting` at the end of a match counts the echoes followed, those seen, and the
+frames they were seen: a new pose (one a frame, 60 a second, while the fighter moves) or the same one while waiting
+(the fighter stands, or there is no copy of `ghost_delay` frames ago yet). Each `GHOST_ECHO` line says it for its echo
+(`shown from 14 (38 new pose(s), 2 waiting)`). The echo waits only where the fighter stands (it moves its body less
+than 0.5 cm a frame): it never holds its pose while the fighter goes on, nor jumps over what it did.
+
+`STATS TIME` at the end of a match says what the mod cost the game thread: the passes of the hook without a new frame
+of a fighter, and those with one, whole and in their parts (reading the fighters, the evade rule, the afterimage with
+no echo, an echo followed unseen, an echo shown), each as runs, mean and longest in microseconds; then each fighter's
+frame intervals (16.7 ms at 60 frames a second), with those under half a frame and over one and a half.
 
 The thresholds were measured in Practice and are re-read when saved, as the other keys:
 | Key | Default | |
@@ -143,10 +169,12 @@ get a new one, with every key).
 ## Layout
 | Path | |
 |---|---|
-| `src/log`, `mem`, `ue`, `game`, `hook`, `fighters`, `track` | engine layer from MishimaSparks: log, safe memory reads, Unreal objects / names / reflection / `ProcessEvent`, battle data, vtable hook, fighter actors, per-frame tracking with rollbacks |
+| `src/mem`, `ue`, `game`, `hook`, `fighters`, `track` | engine layer from MishimaSparks: safe memory reads, Unreal objects / names / reflection / `ProcessEvent`, battle data, vtable hook, fighter actors, per-frame tracking with rollbacks |
+| `src/log`, `src/logring.h` | `Zanzo.log`, written by the watch thread only; the other threads' lines go through a queue of a fixed size that never locks, allocates nor waits (`logring`, pure logic) |
 | `src/settings` | `Zanzo.ini`, re-read when saved |
-| `src/ghosts` | the copies' host actor, spawned at each match, and each side's echo, started when the side's step begins: a ring of `ghost_delay` + 1 copies, the fighter copied into one each frame, the one of `ghost_delay` frames ago shown once the evade rule says the side evaded (`GHOST_SHOW`) |
+| `src/ghosts` | the copies' host actor, spawned at each match, and each side's echo, started when the side's step begins: a ring of `ghost_delay` + 1 copies made a copy a frame after the spawn (`GHOST_HOST P1 ring ready: … the longest frame's build … us`), the fighter copied into one each frame, the one of `ghost_delay` frames ago shown once the evade rule says the side evaded (`GHOST_SHOW`) |
 | `src/echo` | the delayed echo in pure logic: which copy of the ring to write and to show at each frame, when to wait (the body moves no more) and when to follow again, hidden until revealed (its life counted from there), dropped when nothing awaits it; a `GHOST_ECHO` line says what each echo did |
+| `src/perf` | what a piece of work costs the game thread (runs, mean, longest) and how regularly a fighter's frames come, for `STATS TIME` |
 | `src/materials` | J2 study (log only): the game's translucent materials and the overlays it sets on the fighters |
 | `src/evade` | J4 core, in pure logic: the evade rule, fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends, and whether an `EVADE` may still come before (`Pending`: the echo waits for it); rollbacks withdraw it. Its `StepWatch` says when a fighter's step begins: that starts the echo; `Distance` and `AngleOff` are the range and the angle off the attacker's facing it measures, and the `STATE` lines show |
 | `src/moves` | J3 study (log only, with `log_moves`): whether the player struct leads to the move record being played and its active window, as TKMovesets documents this build; its struct may start elsewhere than ours, so the shift is searched (`MOVE_REC_SHIFT`, `MOVE_REC` lines) |
@@ -158,7 +186,8 @@ get a new one, with every key).
 | `tests/` | tests run outside the game, listed in `tests/tests.txt` (those of `tests/linux.txt` also run on Linux); `tests/testing.h` holds what they share |
 | `tools/check_names.py` | the names of `src/needs` in the game exe on disk |
 | `tools/find_names.py` | the names of the game exe that contain some words |
-| `tools/find_fields.py` | where a recording's player structs keep the sidestep state, the attack type and the hit outcome (TekkenBot's values), judged against the scene's taps and presses, and where each fighter stands and faces, judged against its root component and the other fighter's direction |
+| `tools/find_fields.py` | where a recording's player structs keep the sidestep state, the attack type and the hit outcome (TekkenBot's values), judged against the scene's taps and presses, and where each fighter stands and faces, judged against its root component and the other fighter's direction; a recording is untrusted input: a malformed one is refused (exit code 2) or cut where it stops making sense |
+| `tools/find_fields_test.py` | `find_fields.py`'s reader on recordings made by the test, good and malformed (run by `tools/xcheck.sh`) |
 | `tools/xcheck.sh` | the build and the checks without Visual Studio |
 | `.clang-format`, `.clang-tidy`, `ruff.toml`, `.editorconfig` | style and analysis settings |
 

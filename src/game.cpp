@@ -2,6 +2,8 @@
 
 #include <cstdio>
 
+#include "format.h"
+
 namespace zanzo::game {
 
 namespace {
@@ -48,8 +50,7 @@ uintptr_t FindRootStorage(const Module& exe, std::string& how) {
     const char* known = !b                               ? ""
                         : exe.Rva(storage) == b->rootRva ? ", as expected for this build"
                                                          : ", NOT where it was in this build";
-    snprintf(buf, sizeof buf, "storage rva %#llx (code at rva %#llx%s)",
-             static_cast<unsigned long long>(exe.Rva(storage)), static_cast<unsigned long long>(exe.Rva(hits[0])),
+    snprintf(buf, sizeof buf, "storage rva %#llx (code at rva %#llx%s)", Ull(exe.Rva(storage)), Ull(exe.Rva(hits[0])),
              known);
     how = buf;
     return storage;

@@ -6,7 +6,9 @@
 #include <optional>
 
 #include "evade.h"
+#include "format.h"
 #include "log.h"
+#include "perf.h"
 #include "settings.h"
 
 namespace zanzo::verdicts {
@@ -20,9 +22,44 @@ constexpr const char* kSide[2] = {"P1", "P2"};
 // match is left.
 struct Counts {
     std::atomic<int> reasons[kReasons] = {}, just{0}, withdrawn{0};
+    // How soon the verdicts given came (an EVADE is when the afterimage is shown): for the EVADEs, the frames from the
+    // first active frame (Verdict::waited), the longest, and the window's part (its frames after the first); for
+    // every verdict, the time the pair waited for the defender's reading when it came at an earlier pass.
+    std::atomic<uint64_t> evades{0}, waited{0}, inWindow{0}, longest{0}, given{0};
+    perf::Stat pairWait;
     void Add(const evade::Verdict& v, int n) {
         reasons[static_cast<int>(v.reason)] += n;
         if (v.just) just += n;
+    }
+    void Given(const evade::Verdict& v, uint64_t wait) {
+        ++given;
+        if (wait) pairWait.Add(wait);
+        if (v.reason != evade::Reason::Evaded) return;
+        ++evades;
+        waited += v.waited;
+        inWindow += v.activeEnd - v.activeStart;
+        if (v.waited > longest) longest = v.waited;
+    }
+    // " | EVADEs 1.0 frame(s) after the first active frame (0.0 in the window), 1 at most | the defender read at an
+    // earlier pass for 3 of 148 verdicts: waited 3 x 5.1 us (max 9.0)", and from 0 again.
+    std::string Delays(uint64_t ticksPerSecond) {
+        char b[160];
+        const uint64_t n = evades.exchange(0), w = waited.exchange(0), in = inWindow.exchange(0);
+        const uint64_t most = longest.exchange(0);
+        if (n)
+            snprintf(b, sizeof b,
+                     " | EVADEs %.1f frame(s) after the first active frame (%.1f in the window), %llu at most",
+                     static_cast<double>(w) / static_cast<double>(n), static_cast<double>(in) / static_cast<double>(n),
+                     Ull(most));
+        else
+            snprintf(b, sizeof b, " | no EVADE");
+        std::string out = b;
+        const perf::Stat::Taken pairs = pairWait.Take();
+        snprintf(b, sizeof b, " | the defender read at an earlier pass for %llu of %llu verdicts", Ull(pairs.count),
+                 Ull(given.exchange(0)));
+        out += b;
+        if (pairs.count) out += ": " + perf::Describe("waited", pairs, ticksPerSecond);
+        return out;
     }
 };
 Counts g_counts[2];                 // [a]: side a attacking the other
@@ -36,8 +73,9 @@ struct Judging {
 };
 Judging g;
 
-// Both judges fed a game frame: P1 and P2 as they were at it. What they decided goes into `out`.
-void JudgeFrame(const state::Fighter& one, const state::Fighter& two, Defenders& out) {
+// Both judges fed a game frame: P1 and P2 as they were at it, read `read[s]` before the pass that pairs them (0: at
+// it). What they decided goes into `out`.
+void JudgeFrame(const state::Fighter& one, const state::Fighter& two, const uint64_t read[2], Defenders& out) {
     if (one.player != g.players[0] || two.player != g.players[1]) {  // other fighters: nothing of those before
         g = Judging();
         g.players[0] = one.player;
@@ -54,14 +92,15 @@ void JudgeFrame(const state::Fighter& one, const state::Fighter& two, Defenders&
                 g_counts[a].Add(*w, -1);
                 ++g_counts[a].withdrawn;
                 d.withdrawn = w->reason == evade::Reason::Evaded;
-                if (set.logEvade)
+                if (set.logEvade && LogIsOn())
                     Log("EVADE_WITHDRAWN (a rollback plays %u frame(s) again): %s", g.replayed,
                         evade::Describe(*w, kSide[a], kSide[1 - a]).c_str());
             }
         judge.SetRules(rules);
         if (const std::optional<evade::Verdict> v = judge.Feed(f[a], f[1 - a])) {
             g_counts[a].Add(*v, 1);
-            if (set.logEvade) Log("%s", evade::Describe(*v, kSide[a], kSide[1 - a]).c_str());
+            g_counts[a].Given(*v, read[1 - a]);
+            if (set.logEvade && LogIsOn()) Log("%s", evade::Describe(*v, kSide[a], kSide[1 - a]).c_str());
             if (v->reason == evade::Reason::Evaded) d.evaded = v;
         }
     }
@@ -76,12 +115,13 @@ Defenders OnFrame(const state::Latest& latest, const track::Tracker& tracker) {
     g.replayed = std::max({g.replayed, tracker.Replayed(0), tracker.Replayed(1)});
     const std::optional<state::Fighter>& one = latest[0];
     const std::optional<state::Fighter>& two = latest[1];
-    if (latest.Paired() && one && two) JudgeFrame(*one, *two, out);  // else the frame's other side is still to come
+    const uint64_t read[2] = {latest.Time() - latest.At(0), latest.Time() - latest.At(1)};
+    if (latest.Paired() && one && two) JudgeFrame(*one, *two, read, out);  // else the frame's other side is to come
     for (int a = 0; a < 2; ++a) out[1 - a].pending = g.judges[a].Pending();
     return out;
 }
 
-std::array<std::string, 2> MatchLeft() {
+std::array<std::string, 2> MatchLeft(uint64_t ticksPerSecond) {
     const unsigned long long frames = g_frames.exchange(0);
     std::array<std::string, 2> out;
     for (int a = 0; a < 2; ++a) {
@@ -102,6 +142,7 @@ std::array<std::string, 2> MatchLeft() {
         out[a] += by;
         snprintf(b, sizeof b, " just=%d withdrawn=%d frames=%llu", c.just.exchange(0), c.withdrawn.exchange(0), frames);
         out[a] += b;
+        out[a] += c.Delays(ticksPerSecond);
     }
     return out;
 }

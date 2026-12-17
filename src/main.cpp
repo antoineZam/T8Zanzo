@@ -9,6 +9,7 @@
 #include <string>
 
 #include "fighters.h"
+#include "format.h"
 #include "game.h"
 #include "ghosts.h"
 #include "hook.h"
@@ -17,9 +18,11 @@
 #include "mem.h"
 #include "moves.h"
 #include "needs.h"
+#include "perf.h"
 #include "recorder.h"
 #include "settings.h"
 #include "state.h"
+#include "ticks.h"
 #include "track.h"
 #include "ue.h"
 #include "verdicts.h"
@@ -35,7 +38,6 @@ uintptr_t g_rootStorage;
 const game::Offsets g_off{};
 
 unsigned long long Rva(uintptr_t a) { return g_exe.Contains(a) ? a - g_exe.base : 0; }
-unsigned long long U(uintptr_t a) { return static_cast<unsigned long long>(a); }
 
 // A loaded module's full path, as log text.
 std::string PathText(HMODULE m) { return Ascii(ModulePath(m)); }
@@ -43,7 +45,7 @@ std::string PathText(HMODULE m) { return Ascii(ModulePath(m)); }
 void LogGameAndLoaders() {
     const char* build = game::BuildName(g_exe);
     Log("GAME exe=%s pid=%lu base=%#llx image_size=%#llx stamp=%#x build=%s", PathText(nullptr).c_str(),
-        GetCurrentProcessId(), U(g_exe.base), U(g_exe.size), g_exe.stamp,
+        GetCurrentProcessId(), Ull(g_exe.base), Ull(g_exe.size), g_exe.stamp,
         *build ? build : "unknown (not one this version was made on)");
     if (HMODULE loader = GetModuleHandleW(L"dinput8.dll"))
         Log("ASI_LOADER %s version %s", PathText(loader).c_str(), ModuleVersion(loader).c_str());
@@ -86,22 +88,76 @@ void FindOtherMods() {
 track::Tracker g_tracker("MOVE");
 state::Latest g_latest;
 
+// What the mod costs the game thread, counted at every pass of the hook and written when the match is left (STATS
+// TIME): a pass without a new frame (the fighters' frame counters only), and one with a new frame, whole and in its
+// parts: reading the fighters, the evade rule, the afterimage by what it held (no echo, an echo followed unseen, one
+// shown). And how regularly each fighter's frames come (from one game frame to the next).
+struct PassTimes {
+    perf::Stat idle, frame, reading, rule, echoes[3];  // echoes[ghosts::Load]
+    perf::Intervals sides[2];
+};
+PassTimes g_time;
+uint64_t g_ticksPerSecond = 0, g_frameTicks = 0;  // QueryPerformanceFrequency, a 60th of it (set before the hook)
+uint64_t g_freshAt[2] = {};                       // game thread: when each side's last new frame came, and its number
+uint32_t g_freshFrame[2] = {};
+using ticks::Now;
+
 void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/) {
+    const uint64_t start = Now();
     fighters::OnActorEvent(self);
-    if (!settings::Current().enabled) return;
     uintptr_t players[2];
-    if (game::Players(g_rootStorage, g_off, players) && g_tracker.Sample(players, g_off)) {
-        // The evade rule's fields of each side with a new frame, read once for every reader below.
-        const state::Sides now = state::Read(players, g_tracker);
-        g_latest.Update(players, now);  // and each side's latest reading, for the readers comparing both sides
-        state::OnFrame(now, g_latest);  // with log_state, the evade rule's fields of both sides (STATE)
-        // The evade rule on both sides, once a game frame (EVADE lines), then the afterimage: an echo is shown at the
-        // pass its EVADE is given.
-        const verdicts::Defenders rule = verdicts::OnFrame(g_latest, g_tracker);
-        ghosts::OnFrame(now, rule, g_gameCallsAllowed);
-        moves::OnFrame(players, g_tracker);  // J3 study: with log_moves, the move record behind each move (MOVE_REC)
-        recorder::OnFrame(players);          // J3 study: with record, both player structs into a file
+    if (!settings::Current().enabled) {
+        // Switched off: an echo still on ends at the fighters' next frame (calls only at a new frame), its copy hidden.
+        if (ghosts::AnyOn() && game::Players(g_rootStorage, g_off, players) && g_tracker.Sample(players, g_off))
+            ghosts::SwitchOff(g_gameCallsAllowed);
+        return;
     }
+    if (!game::Players(g_rootStorage, g_off, players) || !g_tracker.Sample(players, g_off)) {
+        g_time.idle.Add(Now() - start);
+        return;
+    }
+    for (int s = 0; s < 2; ++s) {
+        if (!g_tracker.Fresh(s)) continue;
+        const uint32_t frame = g_tracker.Frame(s);
+        if (g_freshAt[s] && frame == g_freshFrame[s] + 1)  // the next game frame (no new round, no rollback)
+            g_time.sides[s].Add(start - g_freshAt[s], g_frameTicks);
+        g_freshAt[s] = start;
+        g_freshFrame[s] = frame;
+    }
+    // The evade rule's fields of each side with a new frame, read once for every reader below.
+    const state::Sides now = state::Read(players, g_tracker);
+    g_latest.Update(players, now, start);  // and each side's latest reading, for the readers comparing both sides
+    state::OnFrame(now, g_latest);         // with log_state, the evade rule's fields of both sides (STATE)
+    const uint64_t read = Now();
+    // The evade rule on both sides, once a game frame (EVADE lines), then the afterimage: an echo is shown at the pass
+    // its EVADE is given.
+    const verdicts::Defenders rule = verdicts::OnFrame(g_latest, g_tracker);
+    const uint64_t judged = Now();
+    const ghosts::Load load = ghosts::OnFrame(now, rule, g_gameCallsAllowed);
+    const uint64_t shown = Now();
+    moves::OnFrame(players, g_tracker);  // J3 study: with log_moves, the move record behind each move (MOVE_REC)
+    recorder::OnFrame(players);          // J3 study: with record, both player structs into a file
+    g_time.reading.Add(read - start);
+    g_time.rule.Add(judged - read);
+    g_time.echoes[static_cast<int>(load)].Add(shown - judged);
+    g_time.frame.Add(Now() - start);
+}
+
+// Watch thread, when the match is left, e.g. (round numbers, not a measurement): "passes without a new frame 80000 x
+// 0.5 us (max 10.0) | with one 7000 x 20.0 us (max 400.0): reading ..., rule ..., no echo ..., echo hidden ..., echo
+// shown ... | P1 frames 7000 x 16.7 ms (max 33.4), 0 under half a frame, 1 over one and a half | P2 frames ...".
+// Counted from 0 again.
+std::string TimesTaken() {
+    const uint64_t f = g_ticksPerSecond;
+    PassTimes& t = g_time;
+    return perf::Describe("passes without a new frame", t.idle.Take(), f) + " | " +
+           perf::Describe("with one", t.frame.Take(), f) + ": " + perf::Describe("reading", t.reading.Take(), f) +
+           ", " + perf::Describe("rule", t.rule.Take(), f) + ", " +
+           perf::Describe("no echo", t.echoes[static_cast<int>(ghosts::Load::None)].Take(), f) + ", " +
+           perf::Describe("echo hidden", t.echoes[static_cast<int>(ghosts::Load::Hidden)].Take(), f) + ", " +
+           perf::Describe("echo shown", t.echoes[static_cast<int>(ghosts::Load::Shown)].Take(), f) + " | " +
+           perf::Describe("P1 frames", t.sides[0].Take(), f) + " | " +
+           perf::Describe("P2 frames", t.sides[1].Take(), f);
 }
 
 // ---- watch thread ---------------------------------------------------------------------------------------------
@@ -112,6 +168,7 @@ void WaitForMishimaSparks(uintptr_t vtable) {
     if (!g_mishimaSparks) return;
     for (int waited = 0; waited < 5000; waited += 100) {
         if (!hook::SlotModule(g_exe, vtable, ue::E.peSlot).empty()) return;  // not the game's function any more
+        LogFlush();  // the game thread's lines meanwhile (the fighters of an earlier match are hooked)
         Sleep(100);
     }
     Log("HOOK waited 5 s for MishimaSparks' hook on vtable rva %#llx: not there, Zanzo hooks first (MishimaSparks "
@@ -127,7 +184,7 @@ void SetupMatch() {
         WaitForMishimaSparks(vt);
         std::string r;
         bool ok = hook::HookProcessEvent(g_exe, vt, ue::E.peSlot, r);
-        Log("FIGHTER %s (%s) = %#llx vtable_rva=%#llx hook: %s%s", a.name.c_str(), a.cls.c_str(), U(a.obj), Rva(vt),
+        Log("FIGHTER %s (%s) = %#llx vtable_rva=%#llx hook: %s%s", a.name.c_str(), a.cls.c_str(), Ull(a.obj), Rva(vt),
             ok ? "" : "FAILED ", r.c_str());
     }
     fighters::RescanAll();  // the match's own components, not those seen at character select
@@ -163,8 +220,9 @@ void SetupMatch() {
         needs::LogInventory(r);
         Log("UNREAL_INVENTORY %s", r.c_str());
     }
+    const size_t forgotten = materials::NewMatch();
     materials::LogInventory(r);  // J2 study: what was loaded with this match
-    Log("MATERIALS_INVENTORY %s", r.c_str());
+    Log("MATERIALS_INVENTORY %s (%zu address(es) of objects gone since forgotten)", r.c_str(), forgotten);
     materials::LogSkinnedMaterials(r);  // and what the game draws on animated meshes
     Log("SKEL_MATERIALS %s", r.c_str());
 }
@@ -197,6 +255,7 @@ void WatchMatches() {
     bool first = true;
     std::string lost;
     for (;;) {
+        LogFlush();  // what the game thread logged since the last tick
         JudgePlayerData();
         std::string r;
         if (settings::ReloadIfChanged(r)) {
@@ -234,7 +293,7 @@ void WatchMatches() {
         uint32_t frame = now ? RdOr<uint32_t>(players[0] + g_off.frame, 0) : 0;
         switch (clock.See(now, frame)) {
             case game::MatchClock::Event::Found:
-                Log("MATCH_FOUND root=%#llx (loading) frame=%u", U(RdOr<uintptr_t>(g_rootStorage, 0)), frame);
+                Log("MATCH_FOUND root=%#llx (loading) frame=%u", Ull(RdOr<uintptr_t>(g_rootStorage, 0)), frame);
                 break;
             case game::MatchClock::Event::Started:
                 Log("MATCH_RUNNING frame=%u", frame);
@@ -244,11 +303,14 @@ void WatchMatches() {
                 first = false;
                 break;
             case game::MatchClock::Event::Left:
-                Log("MATCH_LEFT hook_calls=%llu hook_faults=%llu", static_cast<unsigned long long>(hook::Calls()),
-                    static_cast<unsigned long long>(hook::Faults()));
+                Log("MATCH_LEFT hook_calls=%llu hook_faults=%llu%s foreign_calls=%llu (game thread %lu)",
+                    Ull(hook::Calls()), Ull(hook::Faults()),
+                    hook::Faults() ? (" (the first: " + hook::FirstFault() + ")").c_str() : "", Ull(hook::Foreign()),
+                    static_cast<unsigned long>(hook::GameThread()));
                 g_tracker.LogStatsAndReset();
+                Log("STATS TIME %s", TimesTaken().c_str());
                 Log("GHOSTS %s", ghosts::MatchLeft().c_str());
-                for (const std::string& line : verdicts::MatchLeft())
+                for (const std::string& line : verdicts::MatchLeft(g_ticksPerSecond))
                     if (settings::Current().logEvade) Log("STATS EVADE %s", line.c_str());
                 break;
             case game::MatchClock::Event::None:
@@ -302,6 +364,8 @@ DWORD WINAPI MainThread(LPVOID /*parameter*/) {
         return 0;
     }
     Log("PROCESS_EVENT %s", r.c_str());
+    g_ticksPerSecond = ticks::PerSecond();
+    g_frameTicks = g_ticksPerSecond / 60;
     hook::SetCallback(&OnFighterEvent);
     WatchMatches();
     return 0;
@@ -309,7 +373,7 @@ DWORD WINAPI MainThread(LPVOID /*parameter*/) {
 
 }  // namespace
 
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_self = module;
         DisableThreadLibraryCalls(module);
@@ -317,6 +381,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                            reinterpret_cast<LPCWSTR>(&DllMain), &pinned);
         if (HANDLE t = CreateThread(nullptr, 0, MainThread, nullptr, 0, nullptr)) CloseHandle(t);
+    } else if (reason == DLL_PROCESS_DETACH && reserved) {  // the process exits (pinned, it is never unloaded before)
+        LogAtExit();
     }
     return TRUE;
 }

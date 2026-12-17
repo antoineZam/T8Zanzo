@@ -84,6 +84,15 @@ class NotARecordingError(Exception):
     """The file is not a Zanzo recording, or not of this version."""
 
 
+class CutShortError(Exception):
+    """A frame does not fit in what is left of the file, or in its structs: the recording ends before it."""
+
+
+# The most bytes of a player struct a header may give: the mod records 0x10000 (src/recfile.h); a file is untrusted,
+# and its span sizes two arrays before anything else is read.
+MAX_SPAN = 0x100000
+
+
 @dataclass
 class Side:
     """One side of the recording: its struct's words as they changed, where the fighter was, the structs kept."""
@@ -161,6 +170,9 @@ def apply_runs(data: bytes, at: int, runs: int, state: array[int]) -> tuple[int,
     for _ in range(runs):
         first, count = RUN.unpack_from(data, at)
         at += RUN.size
+        if first + count > len(state) or at + 4 * count > len(data):
+            msg = f"a run of words {first} to {first + count} past the struct or the file"
+            raise CutShortError(msg)
         values = array("I")
         values.frombytes(data[at : at + 4 * count])
         at += 4 * count
@@ -195,6 +207,17 @@ def read_side(data: bytes, at: int, side: Side, state: array[int], frame: int) -
     return at
 
 
+def check_header(span: int, known: dict[str, int]) -> None:
+    """Refuse a struct size and offsets the reader cannot take: the file is untrusted."""
+    if not 0 < span <= MAX_SPAN or span % 4:
+        msg = f"a struct of {span} bytes (a multiple of 4, at most {MAX_SPAN:#x})"
+        raise NotARecordingError(msg)
+    outside = [name for name, offset in known.items() if offset % 4 or offset + 4 > span]
+    if outside:
+        msg = f"the {', '.join(outside)} offset(s) not a word of the {span:#x}-byte struct"
+        raise NotARecordingError(msg)
+
+
 def read(path: Path) -> Recording:
     """Read a recording; the structs are kept a few frames after each press (PROBES)."""
     data = path.read_bytes()
@@ -206,6 +229,7 @@ def read(path: Path) -> Recording:
         msg = f"recording version {version}, this tool reads version {VERSION}"
         raise NotARecordingError(msg)
     known = {"move": move, "move_frame": move_frame, "frame": frame, "input": word}
+    check_header(span, known)
     rec = Recording(stamp, span, known, (Side(), Side()))
     states = (array("I", bytes(span)), array("I", bytes(span)))
     probe_at: tuple[set[int], set[int]] = (set(), set())
@@ -220,7 +244,7 @@ def read(path: Path) -> Recording:
             at += FRAME.size
             for s in (0, 1):
                 at = read_side(data, at, rec.sides[s], states[s], index)
-        except struct.error:  # cut short (the game closed while writing): the frames before it are kept
+        except (struct.error, CutShortError):  # cut short (the game closed while writing): the frames before are kept
             at = start
             break
         rec.ms.append(ms)

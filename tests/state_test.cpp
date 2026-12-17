@@ -87,7 +87,7 @@ int wmain() {
           "without the other side at the same frame, only where it is: " + state::Where(1, Of(now, 1), std::nullopt));
 
     state::Latest latest;
-    latest.Update(players, now);
+    latest.Update(players, now, 100);
     const std::optional<state::Fighter>& p1Latest = latest[0];  // Update changes both in place
     const std::optional<state::Fighter>& p2Latest = latest[1];
     Check(p1Latest && p2Latest && p2Latest->move == 32769 && latest.Paired(),
@@ -95,7 +95,7 @@ int wmain() {
 
     now = read();
     Check(now[0] && !now[1], "P2 shows the same frame again: nothing read of it");
-    latest.Update(players, now);
+    latest.Update(players, now, 200);
     Check(p1Latest && p1Latest->frame == 1202 && p2Latest && p2Latest->frame == 1201 && !latest.Paired(),
           "P1's new frame replaces its reading; P2, without one, keeps its latest; not paired");
     text = state::Where(0, Of(now, 0), latest[1]);
@@ -103,19 +103,21 @@ int wmain() {
           "P1's line at a pass without P2's new frame still says where P2 is: " + text);
     const uintptr_t moved[2] = {players[0], players[1] + 8};
     state::Latest other = latest;
-    other.Update(moved, state::Sides{});
+    other.Update(moved, state::Sides{}, 300);
     Check(other[0] && !other[1], "a side whose player struct changed is forgotten, the other one kept");
-    other.Update(moved, state::Sides{});
+    other.Update(moved, state::Sides{}, 400);
     Check(!other.Paired(), "and not paired while it is not read again");
     m.p2.Set(1202, 32769, 0, 2);  // P2's new frame at the next pass, as at the start of most of P1's moves in game
     m.Sample();
     state::Latest paired = latest;
-    paired.Update(players, state::Read(players, m.tracker));
+    paired.Update(players, state::Read(players, m.tracker), 210);
     const std::optional<state::Fighter>& p1Paired = paired[0];
     const std::optional<state::Fighter>& p2Paired = paired[1];
     Check(paired.Paired() && p1Paired && p1Paired->frame == 1202 && p2Paired && p2Paired->frame == 1202,
           "P2's new frame a pass after P1's: paired then, both readings of the same game frame");
-    paired.Update(players, state::Sides{});
+    Check(paired.Time() == 210 && paired.At(1) == 210 && paired.At(0) == 200,
+          "when: the pair's pass at 210, P2 read then, P1 at its own pass, 10 before (200)");
+    paired.Update(players, state::Sides{}, 220);
     Check(!paired.Paired(), "once a game frame: not again at the pass after");
     state::Fighter later = Of(now, 0);
     Check(!state::Changed(f, later), "a later frame of the same values is not a change");

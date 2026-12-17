@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 
+#include "format.h"
 #include "log.h"
 #include "mem.h"
 #include "ue.h"
@@ -183,7 +184,7 @@ void OnActorEvent(uintptr_t actor) {
         g_side[side] = a;
     }
     g_scanWanted[side] = true;
-    Log("SIDE P%d = %s (%s) = %#llx", side + 1, a.name.c_str(), a.cls.c_str(), static_cast<unsigned long long>(actor));
+    Log("SIDE P%d = %s (%s) = %#llx", side + 1, a.name.c_str(), a.cls.c_str(), Ull(actor));
 }
 
 void ScanComponents() {

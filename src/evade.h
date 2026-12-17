@@ -115,7 +115,10 @@ struct Verdict {
     float distance = 0;                         // A-D at the first active frame
     float angleAtStart = 0, angleAtActive = 0;  // D off A's axis, in degrees
     int stepLead = -1;                          // frames from D's step start to the first active frame; -1: no step
-    Fighter defender;                           // D at the first active frame
+    // Frames from the first active frame to the verdict's: the window's frames after its first, then the frame after
+    // the window (D's contact for the last active frame is seen there for sure, see Judge).
+    uint32_t waited = 0;
+    Fighter defender;  // D at the first active frame
 };
 // "EVADE P2 vs P1 move 1552 active 10-10: distance 71, angle 2.5 -> 42.8, step 8 frames before -> evaded | P1 in move
 // 2264: sidestep, simple 1", or "NO_EVADE ...: hit | ...": the verdict on the `attacker`'s move against the
@@ -132,7 +135,11 @@ class Judge {
     // A and D at this frame. A verdict on the frame A's active window is over (its move went past the window, or
     // changed after the window began); nothing otherwise, and nothing for a move that is not an attack, that ends
     // before its first active frame, or that is first seen past it (its start was missed: nothing to judge C6 by;
-    // also the end of a move a rollback plays again after the move that followed it was undone).
+    // also the end of a move a rollback plays again after the move that followed it was undone). That frame, the one
+    // after the last active frame, is the first where no contact can still come: D's reading of a frame mostly shows
+    // a contact of A's frame (in the logs of Practice on 2026-12-16, 465 of the 474 new contacts by attacks of 1 to 3
+    // active frames), but 9 times only the frame after, with D's reaction (D read at its pass before A's frame touched
+    // it; P1 the defender 7 times, P2 twice). An EVADE given on the last active frame could have been one of those.
     std::optional<Verdict> Feed(const Fighter& a, const Fighter& d);
     // A rollback of `frames` frames: the frames to come replay them. What was seen in the frames undone is forgotten
     // (the move's start, its first active frame, a contact, D's step, a verdict); what came before them stays. The

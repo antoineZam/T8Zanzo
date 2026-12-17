@@ -43,35 +43,26 @@ std::function<Sample(int)> Measured(const std::vector<double>& moved) {
     };
 }
 
-// The ring as the game would hold it: the frame each copy holds and whether it is shown.
+// The ring as the game holds it: the frame each copy holds, and the one shown, made the echo's once a pass's calls
+// are made (as src/ghosts.cpp does).
 struct Ring {
     int holds[echo::kMaxDelay + 1] = {};
-    bool shown[echo::kMaxDelay + 1] = {};
-    bool ok = true;      // a copy written while shown, or two shown at once
-    int visible = -1;    // the frame shown after the last step (-1: none)
+    bool ok = true;      // a copy written that is then the one shown (but the first, shown once written)
+    int visible = -1;    // the frame shown after the last call (-1: none)
     int lastShown = -1;  // the last frame ever shown
     Ring() {
         for (int& h : holds) h = -1;
     }
-    void Apply(const echo::Step& st, int k) {
-        if (st.hide >= 0) shown[st.hide] = false;
+    void Apply(const Echo& e, const echo::Step& st, int k) {
         if (st.write >= 0) {
-            ok = ok && !shown[st.write];
+            ok = ok && (st.write != e.Showing() || e.Followed() == 0);
             holds[st.write] = k;
         }
-        Set(st.show, true);
+        Sync(e);
     }
-    // A copy shown or hidden (-1: none), as Reveal and Withdraw ask.
-    void Set(int copy, bool on) {
-        if (copy >= 0) shown[copy] = on;
-        int count = 0;
-        visible = -1;
-        for (int i = 0; i <= echo::kMaxDelay; ++i)
-            if (shown[i]) {
-                ++count;
-                visible = holds[i];
-            }
-        ok = ok && count <= 1;
+    void Sync(const Echo& e) {
+        const int copy = e.Showing();
+        visible = copy >= 0 ? holds[copy] : -1;
         if (visible >= 0) lastShown = visible;
     }
 };
@@ -83,7 +74,7 @@ Ring Play(Echo& e, const echo::Rules& rules, const std::function<Sample(int)>& a
     e.Start(rules);
     for (int k = 0; k < frames; ++k) {
         const echo::Step st = e.Feed(at(k), kNothingAwaits);
-        ring.Apply(st, k);
+        ring.Apply(e, st, k);
         if (each) each(k, ring, st);
     }
     return ring;
@@ -164,8 +155,11 @@ int Run() {
     }
     {
         // Two of Reina's steps measured in game (2026-12-15, cm a frame from the up or down tap that started the echo
-        // then, GHOST_ECHO lines). A down step: frozen as in game. A tap at the end of another move: that move's last
-        // frame, a pause, then the step; it froze at frame 4 on its first copy, it now waits for the step.
+        // then, GHOST_ECHO lines). A down step: it goes on at 1.4 to 2 cm a frame to frame 28, then stops; the echo
+        // follows it to the end and freezes on frame 22 (the rule before froze on frame 11, in the middle of the step,
+        // the fighter going on). A tap at the end of another move: that move's last frame, a slow frame, then the
+        // step, slower again after it (1.5 to 3 cm a frame): followed all along (the rule before froze at 15 on frame
+        // 6 and followed again at 18).
         const std::vector<double> down = {0.0, 2.0, 2.6, 4.6, 6.5, 7.7, 9.0, 8.9, 10.4, 9.4, 8.5, 7.3, 6.1, 4.6,
                                           3.6, 2.9, 2.4, 2.0, 1.8, 1.6, 1.5, 1.6, 1.6,  1.7, 1.7, 1.7, 1.6, 1.4};
         const std::vector<double> late = {5.1, 0.7, 0.2, 0.7, 1.7, 5.0, 6.8, 7.9, 9.0, 8.9, 10.4,
@@ -173,14 +167,17 @@ int Run() {
         Echo e;
         echo::Rules r;
         r.life = 60;
-        Play(e, r, Measured(down), 30);
-        Check(e.Ended() == echo::End::Stopped && e.FrozenOn() == 11,
-              "a down step: frozen on frame 11 | " + e.Describe());
+        Play(e, r, Measured(down), 35);
+        Check(e.Describe().find("; frozen at 31 on frame 22 (stopped) |") != std::string::npos,
+              "a down step: followed to its end, frozen on frame 22 once the fighter stands | " + e.Describe());
         Play(e, r, Measured(late), 24);
-        Check(e.Describe().find("; frozen at 15 on frame 6 (stopped), follows again at 18 |") != std::string::npos,
-              "a tap at the end of another move: no stop before frame 10, frozen on frame 6, then it follows the "
-              "movement after the step | " +
-                  e.Describe());
+        Check(!e.Frozen() && e.Describe().find("; never frozen |") != std::string::npos,
+              "a tap at the end of another move: followed all along, the slower frames too | " + e.Describe());
+        // A pause of 4 still frames right after the first frame (a tap at the end of another move): no stop before
+        // frame 10, it waits for the step.
+        const std::vector<double> paused = {5.1, 0.2, 0.2, 0.2, 0.2, 1.7, 5.0, 6.8, 7.9, 9.0, 8.9, 10.4, 9.4};
+        Play(e, r, Measured(paused), 14);
+        Check(!e.Frozen(), "a pause before frame 10: not the end of the step | " + e.Describe());
     }
     {
         // Another movement after the step (another step, a dash): the frozen echo follows it, from the frame it
@@ -224,13 +221,15 @@ int Run() {
         Echo e;
         echo::Rules r;
         Play(e, r, Sidestep, 15);
-        const int shown = e.Shown();
-        const int hide = e.Start(r);
+        const int shown = e.Showing();
+        e.Start(r);
+        const int none = e.Showing();
         const echo::Step first = e.Feed(Sidestep(0), kNothingAwaits);
-        Check(shown >= 0 && hide == shown && first.hide == -1 && first.write == 0 && first.show == 0 && e.Age() == 0,
-              "a restart hides the copy shown, then writes and shows copy 0");
-        Check(e.Stop() == 0 && !e.On() && e.Feed(Sidestep(1), kNothingAwaits).write == -1 && e.Stop() == -1,
-              "stopped: its copy hidden, nothing more");
+        Check(shown >= 0 && none == -1 && first.write == 0 && e.Showing() == 0 && e.Age() == 0,
+              "a restart: the copy shown goes, then copy 0 is written and shown");
+        e.Stop();
+        Check(!e.On() && !e.Visible() && e.Showing() == -1 && e.Feed(Sidestep(1), kNothingAwaits).write == -1,
+              "stopped: nothing shown, not seen (what STATS TIME counts), nothing more");
     }
     {
         // Shorter than its delay: its first copy until the end.
@@ -256,7 +255,7 @@ int Run() {
         echo::Rules r;
         e.Start(r);
         e.Feed(Sidestep(0), kNothingAwaits);
-        Check(e.Visible() && e.RevealedAt() == 0 && e.Reveal() == -1 && e.Withdraw() == -1 && e.Visible() &&
+        Check(e.Visible() && e.RevealedAt() == 0 && !e.Reveal() && !e.Withdraw() && e.Visible() &&
                   !e.Feed(Sidestep(1), kNothingAwaits).over,
               "on every step: shown from frame 0, a reveal or a withdrawal changes nothing");
     }
@@ -271,12 +270,12 @@ int Run() {
         e.Start(r);
         bool unseen = true;
         for (int k = 0; k <= 12; ++k) {
-            ring.Apply(e.Feed(Sidestep(k), true), k);
+            ring.Apply(e, e.Feed(Sidestep(k), true), k);
             unseen = unseen && ring.visible == -1 && e.Fade() == 1.0F;
         }
-        const int copy = e.Reveal();
-        ring.Set(copy, true);
-        Check(unseen && ring.ok && e.Visible() && copy == echo::Written(4, 8) && ring.visible == 4 &&
+        const bool revealed = e.Reveal();
+        ring.Sync(e);
+        Check(unseen && ring.ok && revealed && e.Showing() == echo::Written(4, 8) && ring.visible == 4 &&
                   e.RevealedAt() == 13,
               "hidden, the ring goes on unseen; revealed at frame 12, it shows frame 4 at once");
         float whole = 0, half = 0;
@@ -284,7 +283,7 @@ int Run() {
         bool late = true, dropped = false;
         for (int k = 13; k < 80 && overAt < 0; ++k) {
             const echo::Step st = e.Feed(Sidestep(k), false);
-            ring.Apply(st, k);
+            ring.Apply(e, st, k);
             if (k < 23) late = late && ring.visible == k - 8;
             if (k == 33) whole = e.Fade();
             if (k == 43) half = e.Fade();
@@ -293,7 +292,7 @@ int Run() {
         }
         Check(ring.ok && late && whole == 1.0F && half == 0.5F && overAt == 53 && !dropped && ring.visible == -1,
               "its life counts from the reveal: whole to frame 33, half at 43, over at 53 | " + e.Describe());
-        Check(e.Describe().find(" frame(s), shown from 13: steps at 0,") != std::string::npos,
+        Check(e.Describe().find(" frame(s), shown from 13 (") != std::string::npos,
               "the log says when it was first shown: " + e.Describe());
     }
     {
@@ -305,14 +304,15 @@ int Run() {
         r.delay = 12;
         Ring ring;
         e.Start(r);
-        for (int k = 0; k <= 45; ++k) ring.Apply(e.Feed(Sidestep(k), true), k);
-        ring.Set(e.Reveal(), true);
+        for (int k = 0; k <= 45; ++k) ring.Apply(e, e.Feed(Sidestep(k), true), k);
+        e.Reveal();
+        ring.Sync(e);
         const int frozenOn = ring.visible;
         float whole = 0, half = 0;
         int overAt = -1;
         for (int k = 46; k < 120 && overAt < 0; ++k) {
             const echo::Step st = e.Feed(Sidestep(k), false);
-            ring.Apply(st, k);
+            ring.Apply(e, st, k);
             if (k == 66) whole = e.Fade();
             if (k == 76) half = e.Fade();
             if (st.over) overAt = k;
@@ -327,15 +327,15 @@ int Run() {
         r.hidden = true;
         Ring ring;
         e.Start(r);
-        for (int k = 0; k < 10; ++k) ring.Apply(e.Feed(Sidestep(k), true), k);
+        for (int k = 0; k < 10; ++k) ring.Apply(e, e.Feed(Sidestep(k), true), k);
         const echo::Step last = e.Feed(Sidestep(10), false);
-        ring.Apply(last, 10);
-        Check(last.over && last.dropped && last.hide == -1 && last.write == -1 && ring.lastShown == -1 && !e.On() &&
+        ring.Apply(e, last, 10);
+        Check(last.over && last.dropped && last.write == -1 && ring.lastShown == -1 && !e.On() &&
                   e.Describe().find(", never shown: ") != std::string::npos,
               "hidden with nothing awaiting it: dropped at frame 10, never seen | " + e.Describe());
         e.Start(r);
         e.Feed(Sidestep(0), true);
-        Check(e.Stop() == -1, "a hidden echo stopped: no copy to hide");
+        Check(e.Showing() == -1 && e.Shown() == 0, "hidden: its first copy written, none to show");
     }
     {
         // A withdrawn reveal (a rollback undid the evade): hidden again, the ring going on; revealed again, it shows
@@ -346,23 +346,81 @@ int Run() {
         r.hidden = true;
         Ring ring;
         e.Start(r);
-        for (int k = 0; k <= 12; ++k) ring.Apply(e.Feed(Sidestep(k), true), k);
-        ring.Set(e.Reveal(), true);
-        for (int k = 13; k <= 14; ++k) ring.Apply(e.Feed(Sidestep(k), true), k);
-        const int hidden = e.Withdraw();
-        ring.Set(hidden, false);
-        bool unseen = !e.Visible() && hidden >= 0 && ring.visible == -1;
+        for (int k = 0; k <= 12; ++k) ring.Apply(e, e.Feed(Sidestep(k), true), k);
+        e.Reveal();
+        ring.Sync(e);
+        for (int k = 13; k <= 14; ++k) ring.Apply(e, e.Feed(Sidestep(k), true), k);
+        const bool hidden = e.Withdraw();
+        ring.Sync(e);
+        bool unseen = !e.Visible() && hidden && ring.visible == -1;
         for (int k = 15; k <= 17; ++k) {
-            ring.Apply(e.Feed(Sidestep(k), true), k);
+            ring.Apply(e, e.Feed(Sidestep(k), true), k);
             unseen = unseen && ring.visible == -1;
         }
-        ring.Set(e.Reveal(), true);
+        e.Reveal();
+        ring.Sync(e);
         Check(ring.ok && unseen && ring.visible == 9 && e.RevealedAt() == 13 &&
-                  e.Describe().find(", shown from 13, hidden again at 14: ") != std::string::npos,
+                  e.Describe().find(", shown from 13, hidden again at 14 (") != std::string::npos,
               "withdrawn at frame 14: hidden, the ring going on; shown again at 17 on frame 9, its life from 13 | " +
                   e.Describe());
-        Check(e.Reveal() == -1 && e.Withdraw() == -1 && e.Visible(),
-              "a 2nd reveal while shown, withdrawn: the echo stays shown");
+        Check(!e.Reveal() && !e.Withdraw() && e.Visible(), "a 2nd reveal while shown, withdrawn: the echo stays shown");
+    }
+    {
+        // How the pose shown goes, frame by frame: the sidestep shown from its first frame, 8 frames late, for 40
+        // frames. Frame 0 shows its first pose; until frame 8 there is no copy of 8 frames ago (waiting); frames 9 to
+        // 22 show frames 1 to 14, one new pose a frame; frozen from 23 while the fighter stands (waiting).
+        Echo e;
+        echo::Rules r;
+        r.life = 40;
+        Play(e, r, Sidestep, 41);
+        const echo::Cadence& c = e.Seen();
+        Check(c.fresh == 15 && c.waiting == 25,
+              "a sidestep: 15 new poses, 25 waiting (the first copy, then the fighter standing) | " + e.Describe());
+        Check(e.Describe().find(", shown from 0 (15 new pose(s), 25 waiting): ") != std::string::npos,
+              "the log says it: " + e.Describe());
+        // A step slowing to 1.5 cm a frame for 5 frames (under a fifth of its fastest), then going on at 10: followed
+        // all along, a new pose a frame (the rule before froze the echo, held its pose 3 frames while the fighter
+        // moved, then jumped past the frames it had not copied).
+        std::vector<double> slows(40, 10.0);
+        for (size_t i = 10; i < 15; ++i) slows[i] = 1.5;
+        Play(e, r, Measured(slows), 41);
+        const echo::Cadence slow = e.Seen();
+        Check(
+            slow.fresh == 32 && slow.waiting == 8 && !e.Frozen(),
+            "a step slowing for 5 frames: a new pose every frame once there is one of 8 frames ago | " + e.Describe());
+        // Frozen where the fighter stood, it goes on at the first frame the body moves again, slowly as it may (0.6 cm
+        // a frame): a new pose at every frame from there, none left out.
+        std::vector<double> again(20, 6.0);
+        again.resize(30, 0.0);
+        again.resize(45, 0.6);
+        r.life = 80;
+        bool fresh = true;
+        int shownBefore = -1;
+        Play(e, r, Measured(again), 46, [&](int k, const Ring& g, const echo::Step&) {
+            if (k >= 40) fresh = fresh && g.visible == shownBefore + 1;  // 8 frames after the movement went on at 31
+            shownBefore = g.visible;
+        });
+        Check(fresh && e.Describe().find("follows again at 31") != std::string::npos,
+              "moving again at 0.6 cm a frame: followed at once, a new pose a frame | " + e.Describe());
+        // Seen in game (step 6, 2026-12-16, P1's echo revealed at frame 9 of its step, ghost_delay 12): the body went
+        // on at 0.7 to 1.1 cm a frame, then stood (0.2 cm, then 0). The rule before froze the echo at frame 29 and held
+        // its pose 14 frames while the fighter moved; now it follows to the stand.
+        const std::vector<double> inGame = {1.7, 5.0, 6.8, 8.0, 9.0, 8.9, 10.4, 8.7, 6.7, 8.2, 6.1, 4.6, 3.6,
+                                            2.9, 2.2, 1.9, 1.7, 1.7, 2.1, 2.8,  4.1, 5.2, 5.5, 5.2, 3.5, 2.0,
+                                            0.8, 0.7, 0.7, 0.7, 0.7, 0.7, 0.9,  1.0, 1.1, 1.1, 1.0, 0.9, 0.9,
+                                            0.9, 0.9, 0.2, 0.2, 0.2, 0.2, 0.0,  0.0, 0.0, 0.0};
+        Echo g;
+        r.delay = 12;
+        r.hidden = true;
+        g.Start(r);
+        const auto at = Measured(inGame);
+        for (int k = 0; k <= 9; ++k) g.Feed(at(k), true);
+        g.Reveal();
+        for (int k = 10; k < 50; ++k) g.Feed(at(k), false);
+        Check(g.Seen().fresh == 31 && g.Seen().waiting == 9 &&
+                  g.Describe().find("; frozen at 44 on frame 31 (stopped) |") != std::string::npos,
+              "seen in game: a new pose at every frame from the copy of 12 frames ago until the fighter stands | " +
+                  g.Describe());
     }
     {
         // The fade, and the log's line.

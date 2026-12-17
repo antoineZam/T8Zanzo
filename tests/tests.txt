@@ -9,10 +9,14 @@ settings_test: src/settings.cpp
 fighters_test: src/fighters.cpp src/ue.cpp src/mem.cpp src/log.cpp
 match_test: src/game.cpp src/mem.cpp
 parms_test: src/ue.cpp src/mem.cpp
+objects_test: src/ue.cpp src/mem.cpp
 static_scan: src/mem.cpp src/ue.cpp src/game.cpp
 evade_test: src/evade.cpp
 echo_test: src/echo.cpp
 moves_test: src/moves.cpp src/mem.cpp src/log.cpp src/settings.cpp
 recfile_test: src/recfile.cpp
 state_test: src/state.cpp src/track.cpp src/evade.cpp src/mem.cpp src/log.cpp src/settings.cpp
-verdicts_test: src/verdicts.cpp src/state.cpp src/track.cpp src/evade.cpp src/mem.cpp src/log.cpp src/settings.cpp
+verdicts_test: src/verdicts.cpp src/state.cpp src/track.cpp src/evade.cpp src/perf.cpp src/mem.cpp src/log.cpp src/settings.cpp
+perf_test: src/perf.cpp
+logring_test:
+log_test: src/log.cpp src/mem.cpp

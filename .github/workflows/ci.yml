@@ -1,5 +1,6 @@
 # On every push and pull request: the MSVC build and the tests on Windows, the cross check and the analysers on
-# Linux (tools/xcheck.sh). The actions are pinned to a commit, the token can only read.
+# Linux (tools/xcheck.sh). The actions are pinned to a commit, the token can only read and is not kept after the
+# checkout.
 name: CI
 on:
   push:
@@ -17,6 +18,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false  # the token is not left in .git/config for the repository's own scripts
       - name: Build and test (static_scan is skipped, no game here)
         shell: cmd
         run: build.bat test
@@ -27,6 +30,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false  # the token is not left in .git/config for the repository's own scripts
       - name: Install the tools
         run: |
           # The image's Microsoft repository is not needed here and made apt-get update fail (403, "no longer

@@ -79,14 +79,40 @@ struct Param {
 std::vector<Param> Params(uintptr_t func);          // needs FindFieldLayout first
 int ParamOffset(uintptr_t func, const char* name);  // -1 if the function has no such parameter
 
-// A function's parameters for a Call: a zeroed buffer of the size the function takes, each value put by name at its
+// The most bytes of parameters a Call takes (the largest used: K2_SetWorldTransform's 337, Zanzo.log's UNREAL lines).
+constexpr size_t kMaxParmsSize = 512;
+
+// A function's parameters as reflection gives them, and the size of the buffer it takes: read once (watch thread),
+// never changed after; each call's Parms points to it. Parameters that do not fit in the size the function gives (the
+// game would write its return value or an out parameter past the buffer: a layout moved by an update), or a size over
+// kMaxParmsSize, are an error from the start: the function is not called.
+class Layout {
+   public:
+    Layout() noexcept = default;                     // not read yet: an error
+    Layout(std::vector<Param> params, size_t size);  // for the tests and For
+    static Layout For(uintptr_t func);               // needs FindFieldLayout first; func 0: an error
+
+    const Param* Find(const char* name) const;
+    size_t Size() const { return size_; }
+    bool Ok() const { return read_ && error_.empty(); }
+    std::string Error() const { return read_ ? error_ : "(layout): not read"; }  // "" if Ok
+
+   private:
+    void Fail(const char* name, const std::string& why);
+
+    std::vector<Param> params_;
+    size_t size_ = 0;
+    std::string error_;
+    bool read_ = false;
+};
+
+// One call's parameters, on a function's Layout: a zeroed buffer of its size, inside the object (no allocation: a
+// call's parameters live on the stack), 16-byte aligned as FTransform wants; each value put by name at its
 // parameter's offset once its size (and its type, when given) is the one reflection says. What could not be set is
-// kept for the log. The buffer comes from operator new: 16-byte aligned, as FTransform wants.
+// kept for the log (only then is text made).
 class Parms {
    public:
-    Parms() noexcept = default;                     // empty: a function's parameters come from For
-    Parms(std::vector<Param> params, size_t size);  // for the tests and For
-    static Parms For(uintptr_t func);               // needs FindFieldLayout first; func 0: an empty buffer, an error
+    explicit Parms(const Layout& layout) noexcept;
 
     template <class T>
     bool Set(const char* name, const T& value, const char* type = nullptr) {
@@ -99,29 +125,31 @@ class Parms {
         static_assert(std::is_trivially_copyable_v<T>);
         return Take(name, &value, sizeof value);
     }
-    void* Data() { return buf_.data(); }
-    size_t Size() const { return buf_.size(); }
-    bool Ok() const { return errors_.empty(); }
-    const std::string& Errors() const { return errors_; }  // "Owner: 4 bytes given, 8 expected; ..."
+    void* Data() { return buf_; }
+    size_t Size() const { return size_; }
+    bool Ok() const { return layout_->Ok() && errors_.empty(); }
+    std::string Errors() const;  // the layout's error, then "Owner: 4 bytes given, 8 expected; ..."
 
    private:
-    const Param* Find(const char* name) const;
     bool Put(const char* name, const void* src, size_t size, const char* type);
     bool Take(const char* name, void* dst, size_t size) const;
     void Fail(const char* name, const std::string& why);
 
-    std::vector<Param> params_;
-    std::vector<uint8_t> buf_;
+    alignas(16) uint8_t buf_[kMaxParmsSize];  // first: no padding before it (512 + 8 + 8 + 32 bytes, a multiple of 16)
+    const Layout* layout_;
+    size_t size_;
     std::string errors_;
 };
 
 // obj's class is cls or derives from it (SuperStruct chain).
 bool IsA(uintptr_t obj, uintptr_t cls);
-// obj is a live object: its InternalIndex points back to it in GUObjectArray (an object destroyed since is not).
+// obj is a live object: its InternalIndex, within the array's count, points back to it in GUObjectArray (an object
+// destroyed since is not).
 bool IsLiveObject(uintptr_t obj);
 
 // UObject::ProcessEvent(obj, func, parms) on the calling thread, which must be the game thread: from the hook's
-// callback (a ProcessEvent this causes on a hooked object does not run the callback again). False if it faulted.
-bool Call(uintptr_t obj, uintptr_t func, void* parms);
+// callback (a ProcessEvent this causes on a hooked object does not run the callback again). False if it faulted (the
+// fault in `fault`, if given) or there is nothing to call.
+bool Call(uintptr_t obj, uintptr_t func, void* parms, Fault* fault = nullptr);
 
 }  // namespace zanzo::ue

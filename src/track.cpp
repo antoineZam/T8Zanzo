@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "format.h"
 #include "log.h"
 #include "mem.h"
 
@@ -57,9 +58,8 @@ std::string Describe(const DataCheck& c) {
     snprintf(b, sizeof b,
              "frame +1 on %.1f%% of %llu steps, move frame 1-2 on %.1f%% of %llu move changes, "
              "move frame +1 on %.1f%% of %llu frames in a move",
-             pct(c.stepsByOne, c.steps), static_cast<unsigned long long>(c.steps), pct(c.changesFresh, c.changes),
-             static_cast<unsigned long long>(c.changes), pct(c.steadyCounting, c.steady),
-             static_cast<unsigned long long>(c.steady));
+             pct(c.stepsByOne, c.steps), Ull(c.steps), pct(c.changesFresh, c.changes), Ull(c.changes),
+             pct(c.steadyCounting, c.steady), Ull(c.steady));
     return b;
 }
 
@@ -150,7 +150,7 @@ bool Tracker::Sample(const uintptr_t players[2], const game::Offsets& o) {
         any = true;
         if (changed) {
             ++s.moves;
-            if (logMoves_) {
+            if (logMoves_ && LogIsOn()) {
                 std::string inputs;
                 for (int i = 0; i < 6 && i < s.hist.n; ++i) inputs += (i ? " " : "") + Show(s.hist.w[i]);
                 Log("%s P%d frame %-8u %5u -> %-5u%s | inputs, newest first: %s", tag_, side + 1, frame, from, move,
@@ -170,11 +170,10 @@ void Tracker::LogStatsAndReset() {
             uint64_t span = s.spanBefore + (last >= first && first ? uint64_t(last) - first + 1 : 0);
             Log("STATS %s P%d frames_seen=%llu of %llu (%.2f%%) in %llu round(s), gaps=%llu max_gap=%u, "
                 "move_changes=%llu, rollbacks=%llu max_rollback=%u",
-                tag_, side + 1, static_cast<unsigned long long>(frames), static_cast<unsigned long long>(span),
-                span ? 100.0 * static_cast<double>(frames) / static_cast<double>(span) : 0.0,
-                static_cast<unsigned long long>(s.rounds.load() + 1), static_cast<unsigned long long>(s.skips.load()),
-                s.maxGap.load(), static_cast<unsigned long long>(s.moves.load()),
-                static_cast<unsigned long long>(s.rollbacks.load()), s.maxRollback.load());
+                tag_, side + 1, Ull(frames), Ull(span),
+                span ? 100.0 * static_cast<double>(frames) / static_cast<double>(span) : 0.0, Ull(s.rounds.load() + 1),
+                Ull(s.skips.load()), s.maxGap.load(), Ull(s.moves.load()), Ull(s.rollbacks.load()),
+                s.maxRollback.load());
         } else {
             Log("STATS %s P%d no frame seen", tag_, side + 1);
         }

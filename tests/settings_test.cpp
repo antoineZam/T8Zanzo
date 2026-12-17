@@ -2,7 +2,8 @@
 // a number out of range is clamped, an unknown key is reported, the evade rule's thresholds default to the rule's own
 // and are read, the afterimage waits for an evade of either side unless evade and evade_sides say otherwise (a side
 // that is none is refused), the ghost material's names and lists are read, Load writes the file when it is missing and
-// refuses one over 64 KiB (its report saying only what it did), and ReloadIfChanged reads it again once saved.
+// refuses one over 64 KiB (its report saying only what it did), and ReloadIfChanged reads a save once the file is the
+// same at two looks: a save caught half-way (emptied, then written at the same write time) is never put in force.
 #include <windows.h>
 
 #include <cstdio>
@@ -16,6 +17,30 @@
 
 using namespace zanzo;
 using testing::Check;
+
+namespace {
+
+// The time `seconds` from now, as a file's write time.
+FILETIME SecondsOn(int seconds) {
+    FILETIME t;
+    GetSystemTimeAsFileTime(&t);
+    ULARGE_INTEGER v{{t.dwLowDateTime, t.dwHighDateTime}};
+    v.QuadPart += static_cast<ULONGLONG>(seconds) * 10000000;
+    return {v.LowPart, v.HighPart};
+}
+
+// The file holds `text`, written at `when`.
+void Save(const std::wstring& path, const std::string& text, FILETIME when) {
+    {
+        std::ofstream f(path.c_str(), std::ios::binary);
+        f << text;
+    }
+    HANDLE h = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    SetFileTime(h, nullptr, nullptr, &when);
+    CloseHandle(h);
+}
+
+}  // namespace
 
 int wmain() {
     const settings::Settings d;
@@ -136,19 +161,26 @@ int wmain() {
     Check(report.rfind("written with the defaults; read: on", 0) == 0, "missing file written: " + report);
     Check(GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES, "the file exists");
     Check(!settings::ReloadIfChanged(report), "unchanged file: not re-read");
-    Sleep(50);
-    {
-        std::ofstream f(path.c_str(), std::ios::binary);
-        f << "enabled = 0\r\nlog = 1\r\n";
-    }
-    HANDLE h = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    FILETIME later;
-    GetSystemTimeAsFileTime(&later);
-    reinterpret_cast<ULARGE_INTEGER*>(&later)->QuadPart += 10000000;  // one second on: a new write time for sure
-    SetFileTime(h, nullptr, nullptr, &later);
-    CloseHandle(h);
+    // A save (its write time a second on: a new one for sure) is read once it is the same at two looks in a row (the
+    // mod looks every tenth of a second).
+    Save(path, "enabled = 0\r\nlog = 1\r\n", SecondsOn(1));
+    Check(!settings::ReloadIfChanged(report) && settings::Current().enabled,
+          "a save seen once: not read yet (it could be half-way)");
     bool reread = settings::ReloadIfChanged(report);  // before the message, which shows its report
-    Check(reread && !settings::Current().enabled, "saved file re-read: " + report);
+    Check(reread && !settings::Current().enabled, "the same at the next look: re-read: " + report);
+    Check(!settings::ReloadIfChanged(report), "and not again");
+    // A save caught half-way, as an editor saves in place: the file emptied, then written, both at one write time
+    // (NTFS takes it at the clock's tick: so in 176 of 200 saves measured on 2026-12-17). The empty text is never put
+    // in force (it would give every key its default); the whole one is read, its size told it apart.
+    const FILETIME tick = SecondsOn(2);
+    Save(path, "", tick);
+    Check(!settings::ReloadIfChanged(report) && !settings::Current().enabled, "emptied, seen once: not read");
+    Save(path, "enabled = 0\r\nghost_delay = 12\r\n", tick);
+    Check(!settings::ReloadIfChanged(report) && !settings::Current().enabled && settings::Current().ghostDelay == 8,
+          "then written at the same write time, seen once: not read yet, nothing of the empty text in force");
+    reread = settings::ReloadIfChanged(report);
+    Check(reread && !settings::Current().enabled && settings::Current().ghostDelay == 12,
+          "the same at the next look: the whole text read: " + report);
     {
         std::ofstream f(path.c_str(), std::ios::binary);
         f << "enabled = 0\r\n" << std::string(size_t{70} * 1024, ';');

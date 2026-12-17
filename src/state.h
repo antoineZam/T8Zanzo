@@ -79,9 +79,14 @@ Sides Read(const uintptr_t players[2], const track::Tracker& tracker);
 // forgotten until it is read again: never compared with a fighter that is not there any more.
 class Latest {
    public:
-    // Game thread, after Read at each pass: the sides read now replace theirs.
-    void Update(const uintptr_t players[2], const Sides& now);
+    // Game thread, after Read at each pass: the sides read now replace theirs. `time`: when the pass began, on the
+    // caller's clock (QueryPerformanceCounter in the mod).
+    void Update(const uintptr_t players[2], const Sides& now, uint64_t time);
     const std::optional<Fighter>& operator[](int side) const { return sides_[side]; }
+    // When the pass of the last Update began, and the pass a side's latest reading came at: a reader comparing both
+    // sides at the second one's pass waited Time() - At(side) for the first.
+    uint64_t Time() const { return time_; }
+    uint64_t At(int side) const { return at_[side]; }
     // Whether both sides showed a new frame since the pass that last paired them: true once a game frame, at the pass
     // of the side whose new frame comes second, when both latest readings are of the same game frame (what a reader
     // comparing them frame by frame takes, as the evade rule does). The frame counters cannot pair them: they are not
@@ -95,6 +100,7 @@ class Latest {
     Sides sides_;
     bool waiting_[2] = {};  // a new frame since the last pair
     bool paired_ = false;
+    uint64_t time_ = 0, at_[2] = {};
 };
 // Whether two frames differ in more than the frame counter, the move frame and the place (what a STATE line is
 // written for).

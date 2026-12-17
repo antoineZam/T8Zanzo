@@ -60,7 +60,8 @@ evade::Rules EvadeRules(const Settings& s);
 bool EvadeSide(const Settings& s, int side);
 // Reads the ini (64 KiB at most), writing it first with the defaults if it is missing. `report` says what happened.
 void Load(const std::wstring& path, std::string& report);
-// Re-reads the ini if it changed since the last read; true when new settings are in force.
+// Re-reads the ini if it changed since the last read (its write time or its size) and was the same at the call before
+// (a save caught half-way is not read), and did not change while being read; true when new settings are in force.
 bool ReloadIfChanged(std::string& report);
 
 // For the tests: the ini's text with the defaults, a text read over the settings in force, what is in force.
