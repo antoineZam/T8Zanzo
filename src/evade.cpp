@@ -1,5 +1,6 @@
 #include "evade.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
@@ -51,6 +52,16 @@ Reason Decide(const Facts& f, const Rules& r) {
     if (f.angleAtStart > r.startAngle) return Reason::NotInLine;
     if (f.angleAtActive < r.evadeAngle) return Reason::StillInLine;
     return Reason::Evaded;
+}
+
+// Where a fighter will be `k` times its move from `before` to `now` further on: its place and facing going on as they
+// went (the turn taken the short way round).
+Fighter Onward(const Fighter& before, const Fighter& now, float k) {
+    Fighter f = now;
+    f.x += (now.x - before.x) * k;
+    f.y += (now.y - before.y) * k;
+    if (now.facingKnown && before.facingKnown) f.yaw += std::remainder(now.yaw - before.yaw, 360.0F) * k;
+    return f;
 }
 
 // What a log line says a verdict is: "JUST", "evaded", or why not.
@@ -218,6 +229,35 @@ std::string Describe(const Verdict& v, const char* attacker, const char* defende
     return b;
 }
 
+std::string Describe(const Anticipation& a, const char* attacker, const char* defender) {
+    char step[96] = "no step";
+    if (a.stepLead >= 0)
+        snprintf(step, sizeof step, "step %d frames before (stepping from move frame %u, %s)", a.stepLead,
+                 a.steppedFrom, a.stepping ? "still" : "over");
+    char b[320];
+    snprintf(b, sizeof b,
+             "ANTICIPATE %s vs %s move %u active %u-%u at move frame %u, %u frame(s) ahead%s: distance %.0f, angle "
+             "%.1f -> %.1f now -> %.1f, %s -> %s",
+             attacker, defender, a.move, a.activeStart, a.activeEnd, a.moveFrame, a.ahead,
+             a.earliest ? " (the earliest)" : "", a.distance, a.angleAtStart, a.angleNow, a.angle, step,
+             Said(a.reason, a.just));
+    return b;
+}
+
+std::string Outcome(const Anticipation& a, const Verdict* v, const char* attacker, const char* defender) {
+    char b[256];
+    const int n = snprintf(b, sizeof b, "ANTICIPATED %s vs %s move %u active %u-%u: %s %u frame(s) ahead -> ", attacker,
+                           defender, a.move, a.activeStart, a.activeEnd, Said(a.reason, a.just), a.ahead);
+    const size_t at = n > 0 ? std::min(static_cast<size_t>(n), sizeof b - 1) : 0;
+    if (!v)
+        snprintf(b + at, sizeof b - at, "the move ended before its first active frame");
+    else
+        snprintf(b + at, sizeof b - at, "%s; today's rule: %s (%s), %u frame(s) later",
+                 v->contact == Contact::None ? "whiffed" : Name(v->contact),
+                 v->reason == Reason::Evaded ? "EVADE" : "NO_EVADE", Said(v->reason, v->just), a.ahead + v->waited);
+    return b;
+}
+
 void Judge::Open(const Fighter& a, const Fighter& d) {
     at_ = Attempt{};
     at_.on = true;
@@ -260,11 +300,50 @@ Reason Judge::Why() const {
                   rules_);
 }
 
+void Judge::Stepped(const Fighter& a, const Fighter& d) {
+    if (d.step == Step::None || at_.steppedAt) return;
+    at_.steppedAt = frames_;
+    at_.steppedFrom = a.moveFrame;
+    at_.stepBegan = step_.Since().value_or(frames_);  // fed just before: the step's start, maybe before the move's
+}
+
+void Judge::Anticipate(const Fighter& a, const Fighter& d, bool before) {
+    Anticipation& x = at_.ahead;
+    x = Anticipation{.move = at_.move, .activeStart = at_.v.activeStart, .activeEnd = at_.v.activeEnd};
+    x.moveFrame = a.moveFrame;
+    x.ahead = x.activeStart > a.moveFrame ? x.activeStart - a.moveFrame : 0;
+    x.earliest = x.ahead < rules_.ahead;
+    x.angleAtStart = at_.v.angleAtStart;
+    x.angleNow = Aim(a, d).second;
+    // How A and D went over the frame fed before, in A's move frames (one, or more over a hitch), within the move: the
+    // frame before its start is another move's, from which A turns at once toward D.
+    float k = 0;
+    if (before && lastA_.move == a.move && a.moveFrame > lastA_.moveFrame)
+        k = static_cast<float>(x.ahead) / static_cast<float>(a.moveFrame - lastA_.moveFrame);
+    std::tie(x.distance, x.angle) = Aim(Onward(lastA_, a, k), Onward(lastD_, d, k));
+    x.stepping = d.step != Step::None;
+    x.steppedFrom = at_.steppedFrom;
+    if (at_.steppedAt) x.stepLead = static_cast<int>(frames_ + x.ahead - at_.stepBegan);
+    x.reason = Decide({.isThrow = at_.startA.attack == Attack::Throw,
+                       .homing = at_.homing,
+                       .stepping = at_.steppedAt != 0,
+                       .distance = x.distance,
+                       .angleAtStart = x.angleAtStart,
+                       .angleAtActive = x.angle},
+                      rules_);
+    x.just = x.reason == Reason::Evaded && static_cast<uint32_t>(x.stepLead) <= rules_.justWindow;
+    at_.anticipated = true;
+    at_.anticipatedAt = frames_;
+    anticipated_ = x;
+}
+
 std::optional<Verdict> Judge::Close() {
     Verdict v = at_.v;
     v.reason = Why();
     v.just = v.reason == Reason::Evaded && static_cast<uint32_t>(v.stepLead) <= rules_.justWindow;
     v.waited = static_cast<uint32_t>(frames_ - at_.activatedAt);
+    v.contact = at_.contact;
+    if (at_.anticipated) v.anticipated = at_.ahead;
     at_.decided = true;
     given_ = v;
     givenAt_ = frames_;
@@ -281,7 +360,16 @@ void Judge::Touch(const Fighter& d) {
 std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
     ++frames_;
     step_.Feed(d.step, frames_);
+    anticipated_.reset();
+    unanswered_.reset();
+    std::optional<Verdict> out = Advance(a, d, lastAt_ && lastAt_ + 1 == frames_);
+    lastA_ = a;
+    lastD_ = d;
+    lastAt_ = frames_;
+    return out;
+}
 
+std::optional<Verdict> Judge::Advance(const Fighter& a, const Fighter& d, bool before) {
     std::optional<Verdict> out;
     if (at_.on && (a.move != at_.move || a.moveFrame < at_.lastFrame)) {  // A's move changed, or started again
         if (at_.active && !at_.decided) {  // ended inside its window, or on the frame after: decided now
@@ -289,6 +377,8 @@ std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
             // (in Practice the 2nd hit of a string came out on the very frame its 1st one's hit showed).
             Touch(d);
             out = Close();
+        } else if (!at_.active && at_.anticipated) {
+            unanswered_ = at_.ahead;  // ended before its first active frame: no verdict to carry it
         }
         at_ = Attempt{};  // ended before it: nothing to say
     }
@@ -297,8 +387,14 @@ std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
     if (!at_.on) return out;
     at_.lastFrame = a.moveFrame;
     if (at_.decided) return out;
-    if (!at_.active && a.tracking == Tracking::Homing) at_.homing = true;  // the start-up says how it tracks
-    if (!at_.active && a.moveFrame >= at_.v.activeStart) Activate(a, d);
+    if (!at_.active) {
+        if (a.tracking == Tracking::Homing) at_.homing = true;  // the start-up says how it tracks
+        if (!at_.anticipated) {
+            Stepped(a, d);
+            if (rules_.ahead && a.moveFrame + rules_.ahead >= at_.v.activeStart) Anticipate(a, d, before);
+        }
+        if (a.moveFrame >= at_.v.activeStart) Activate(a, d);
+    }
     if (!at_.active) return out;
     Touch(d);
     if (a.moveFrame > at_.v.activeEnd) out = Close();  // the window is over (what D shows now counts too)
@@ -309,6 +405,7 @@ std::optional<Verdict> Judge::Rewind(uint32_t frames) {
     const uint64_t to = frames_ > frames ? frames_ - frames : 0;  // the last frame kept
     frames_ = to;
     step_.Rewind(to);
+    lastAt_ = 0;  // the frame before the replay's first is not kept
     std::optional<Verdict> withdrawn;
     if (given_ && givenAt_ > to) withdrawn = std::exchange(given_, std::nullopt);
     if (!at_.on) return withdrawn;
@@ -318,6 +415,8 @@ std::optional<Verdict> Judge::Rewind(uint32_t frames) {
     }
     if (withdrawn) at_.decided = false;  // its own: the move before is decided at the latest when this one starts
     if (at_.active && at_.activatedAt > to) at_.active = false;
+    if (at_.anticipated && at_.anticipatedAt > to) at_.anticipated = false;  // the replay gives it again
+    if (at_.steppedAt > to) at_.steppedAt = at_.stepBegan = at_.steppedFrom = 0;
     if (at_.contactAt > to) {
         at_.contact = Contact::None;
         at_.contactAt = 0;

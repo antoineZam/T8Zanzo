@@ -92,6 +92,9 @@ struct Rules {
     // The step began at most this many frames before the first active frame: "just" (the evades of a jab: 2 to 15
     // frames, mostly 6 to 10; to be set with the just tier, step 7).
     uint32_t justWindow = 6;
+    // The anticipated verdict (Anticipation) is given this many frames before the first active frame (0: none): 2,
+    // the user's choice of 2026-12-17, 3 frames before today's verdict for a jab (50 ms).
+    uint32_t ahead = 2;
 };
 
 // Why: an evade, or the first condition that failed.
@@ -109,6 +112,28 @@ enum class Reason : uint8_t {
 constexpr int kReasons = static_cast<int>(Reason::StillInLine) + 1;  // how many: the last one above, plus one
 const char* Name(Reason r);
 
+// The anticipated verdict on an attack, given Rules::ahead frames before its first active frame, where no contact can
+// be known yet: whether the afterimage would be shown then, or the first condition that failed. Its C4 is the one the
+// user chose on 2026-12-17: D counts as stepping if it was in a step at A's move start or at any frame from there to
+// the decision (it need not be stepping any more at the first active frame; a step over before A's move started does
+// not count). C1 and C6 at the start are today's. C5 and C6 at the first active frame are judged with today's
+// thresholds on where A and D will be then, each going on as it went over its frame before (extrapolated: M1 of the
+// research note of 2026-12-17; a step moves the same way from one to the next, < 1 cm apart over its first 10 frames).
+struct Anticipation {
+    Reason reason = Reason::Evaded;  // never Hit or Blocked: no contact can be known yet
+    bool just = false;  // an evade whose step began at most Rules::justWindow frames before the first active frame
+    uint32_t move = 0, activeStart = 0, activeEnd = 0;
+    uint32_t moveFrame = 0;  // A's move frame it was given at
+    uint32_t ahead = 0;      // frames before the first active frame: Rules::ahead, or fewer (`earliest`)
+    bool earliest = false;   // the move's start-up was shorter (or its first frames were not seen): given at once
+    float distance = 0;      // A-D at the first active frame, extrapolated
+    float angleAtStart = 0, angleNow = 0;  // D off A's axis when the move started, and at this frame
+    float angle = 0;                       // and at the first active frame, extrapolated
+    int stepLead = -1;         // frames from the start of the step that counted to the first active frame; -1: none
+    uint32_t steppedFrom = 0;  // A's move frame D was first seen stepping at (1: the move's start); 0: never
+    bool stepping = false;     // D still stepping at this frame
+};
+
 struct Verdict {
     Reason reason = Reason::Evaded;
     bool just = false;  // an evade whose step began at most Rules::justWindow frames before the first active frame
@@ -119,13 +144,24 @@ struct Verdict {
     // Frames from the first active frame to the verdict's: the window's frames after its first, then the frame after
     // the window (D's contact for the last active frame is seen there for sure, see Judge).
     uint32_t waited = 0;
-    Fighter defender;  // D at the first active frame
+    Contact contact = Contact::None;          // what the attack did to D in its window (a hit winning over a block)
+    Fighter defender;                         // D at the first active frame
+    std::optional<Anticipation> anticipated;  // the anticipated verdict on the same move, when one was given
 };
 // "EVADE P2 vs P1 move 1552 active 10-10: distance 71, angle 2.5 -> 42.8, step 8 frames before -> evaded | P1 in move
 // 2264: sidestep, simple 1", or "NO_EVADE ...: hit | ...": the verdict on the `attacker`'s move against the
 // `defender`, and what the defender was doing at the move's first active frame (its move, its step, its simple state,
 // its own attack: an attack that starts by stepping aside, Reina's 1630, shows "sidestep, simple 1, attack mid").
 std::string Describe(const Verdict& v, const char* attacker, const char* defender);
+// "ANTICIPATE P2 vs P1 move 1552 active 10-10 at move frame 8, 2 frame(s) ahead: distance 80, angle 2.5 -> 20.6 now ->
+// 27.7, step 6 frames before (stepping from move frame 4, still) -> JUST": the anticipated verdict, where D is at this
+// frame, where both will be at the first active frame, the step that counted ("(the earliest)" after the frames
+// ahead: given at once; "over" when D's step ended before; "no step").
+std::string Describe(const Anticipation& a, const char* attacker, const char* defender);
+// "ANTICIPATED P2 vs P1 move 1552 active 10-10: JUST 2 frame(s) ahead -> whiffed; today's rule: EVADE (JUST), 3
+// frame(s) later" (or "-> hit; today's rule: NO_EVADE (hit), ..."): what the attack then did and what today's rule
+// said, `v` the verdict on the move; with no verdict, "-> the move ended before its first active frame".
+std::string Outcome(const Anticipation& a, const Verdict* v, const char* attacker, const char* defender);
 
 // One direction of the match: A attacking D (two of them for a match). Feed it every game frame, in order.
 class Judge {
@@ -142,6 +178,13 @@ class Judge {
     // active frames), but 9 times only the frame after, with D's reaction (D read at its pass before A's frame touched
     // it; P1 the defender 7 times, P2 twice). An EVADE given on the last active frame could have been one of those.
     std::optional<Verdict> Feed(const Fighter& a, const Fighter& d);
+    // The anticipated verdict given at the frame fed last: at the first frame of A's attack at most Rules::ahead
+    // frames before its first active frame (seen before that frame or at it), once a move; the verdict on the move
+    // carries it too. A rollback that undoes its frame gives it again in the replay.
+    const std::optional<Anticipation>& Anticipated() const { return anticipated_; }
+    // An anticipated verdict on a move that ended at the frame fed last, before its first active frame: no verdict
+    // will carry it.
+    const std::optional<Anticipation>& Unanswered() const { return unanswered_; }
     // A rollback of `frames` frames: the frames to come replay them. What was seen in the frames undone is forgotten
     // (the move's start, its first active frame, a contact, D's step, a verdict); what came before them stays. The
     // latest verdict, if it was given in the frames undone: it is withdrawn (its ghost goes, it is not counted), the
@@ -158,10 +201,14 @@ class Judge {
     struct Attempt {
         bool on = false, active = false, decided = false;  // active: its first active frame was seen
         bool homing = false;                               // a frame of its start-up said it homes in
+        bool anticipated = false;                          // its anticipated verdict was given
         uint32_t move = 0, lastFrame = 0;
-        uint64_t openedAt = 0, activatedAt = 0, contactAt = 0;  // when, in frames fed
+        uint32_t steppedFrom = 0;  // A's move frame D was first seen stepping at, from the move's start on
+        uint64_t openedAt = 0, activatedAt = 0, contactAt = 0, anticipatedAt = 0;  // when, in frames fed
+        uint64_t steppedAt = 0, stepBegan = 0;  // when D was first seen stepping, and when that step began (0: never)
         Fighter startA, startD;
         Verdict v;
+        Anticipation ahead;
         Contact contact = Contact::None;
     };
     // The verdict on the attempt, were its window over now.
@@ -171,14 +218,22 @@ class Judge {
     std::optional<Verdict> Close();
     void Open(const Fighter& a, const Fighter& d);
     void Activate(const Fighter& a, const Fighter& d);
-    void Touch(const Fighter& d);  // D's contact at this frame, a hit winning over a block
+    void Touch(const Fighter& d);                      // D's contact at this frame, a hit winning over a block
+    void Stepped(const Fighter& a, const Fighter& d);  // D stepping at this frame of the start-up: C4 of Anticipation
+    // The anticipated verdict at this frame, A and D as they were at the frame fed before (`before`: that frame was
+    // fed) to tell how they go on.
+    void Anticipate(const Fighter& a, const Fighter& d, bool before);
+    std::optional<Verdict> Advance(const Fighter& a, const Fighter& d, bool before);  // Feed, once the frame is counted
 
     Rules rules_;
     Attempt at_;
     std::optional<Verdict> given_;  // the latest verdict, given when givenAt_ frames were fed: a rollback withdraws it
     uint64_t givenAt_ = 0;
-    uint64_t frames_ = 0;  // frames fed
-    StepWatch step_;       // when D's current step began, in frames fed
+    uint64_t frames_ = 0;    // frames fed
+    StepWatch step_;         // when D's current step began, in frames fed
+    Fighter lastA_, lastD_;  // A and D at the frame fed last (lastAt_; 0: not kept)
+    uint64_t lastAt_ = 0;
+    std::optional<Anticipation> anticipated_, unanswered_;  // given or left without a verdict at the frame fed last
 };
 
 }  // namespace zanzo::evade
