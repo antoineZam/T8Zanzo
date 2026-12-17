@@ -19,6 +19,7 @@
 #include "materials.h"
 #include "mem.h"
 #include "settings.h"
+#include "ticks.h"
 #include "ue.h"
 
 namespace zanzo::ghosts {
@@ -138,7 +139,11 @@ struct Copy {
 };
 struct Side {
     Copy ring[kRing];
-    int made = 0;            // copies of the ring made in this host
+    int made = 0;  // copies of the ring made in this host
+    // The ring is made a copy a frame (GrowOne): from how many copies, in how many frames, its game calls and the
+    // longest frame's build in ticks, for the log once it has as many copies as ghost_delay asks (GHOST_HOST).
+    int grownFrom = 0, grownFrames = 0;
+    uint64_t grownCalls = 0, grownLongest = 0;
     int visible = -1;        // the copy the game shows (Sync makes it the echo's), -1: none
     echo::Echo echo;         // the side's echo: one at a time, a step starts it again
     evade::StepWatch steps;  // when the side's step began: a new one starts the echo
@@ -304,21 +309,45 @@ bool MakeCopy(Copy& c) {
     return true;
 }
 
-// The side's ring has at least `n` copies (ghost_delay may grow while playing).
-bool Grow(Side& side, int s, int n) {
-    if (side.made >= n) return true;
-    const int before = side.made;
-    for (; side.made < n; ++side.made)
-        if (!MakeCopy(side.ring[side.made])) return false;
-    if (before) Log("GHOST_HOST P%d ring grown from %d to %d copies (ghost_delay %d)", s + 1, before, n, n - 1);
+// The copies a side's ring is to have: ghost_delay + 1 (ghost_delay may grow while playing; a ring never shrinks).
+int RingWanted() { return echo::Slots(std::clamp(settings::Current().ghostDelay, 1, echo::kMaxDelay)); }
+
+// One more copy of the side's ring (72 game calls with 8 part slots and 4 rigid piece slots). The ring is made a copy
+// a frame of its side, not all at the spawn of the host (26 copies, 1,872 calls with ghost_delay 12, in one frame):
+// a frame with no echo on makes the next copy (PlaySide), and an echo's frame that writes a copy not made yet makes it
+// (EchoFrame): at its k-th frame an echo writes copy k at most, so a step soon after the spawn starts its echo on time
+// and no frame makes more than one copy. Said in the log once the ring has the copies ghost_delay asks.
+bool GrowOne(Side& side, int s) {
+    const uint64_t calls = g_calls, start = ticks::Now();
+    if (side.made >= kRing) return Fail("ring", "no slot left for a copy");  // cannot be: wanted <= kRing
+    if (!MakeCopy(side.ring[side.made])) return false;
+    ++side.made;
+    const uint64_t took = ticks::Now() - start;
+    ++side.grownFrames;
+    side.grownCalls += g_calls - calls;
+    side.grownLongest = std::max(side.grownLongest, took);
+    const int wanted = RingWanted();
+    if (side.made < wanted) return true;
+    if (LogIsOn())
+        Log("GHOST_HOST P%d ring %s %d copies (ghost_delay %d + 1), a copy a frame: %d frame(s), %llu game calls, the "
+            "longest frame's build %.1f us",
+            s + 1,
+            side.grownFrom ? ("grown from " + std::to_string(side.grownFrom) + " to").c_str() : "ready:", side.made,
+            wanted - 1, side.grownFrames, static_cast<unsigned long long>(side.grownCalls),
+            ticks::Us(side.grownLongest));
+    side.grownFrom = side.made;
+    side.grownFrames = 0;
+    side.grownCalls = side.grownLongest = 0;
     return true;
 }
 
-// The match's host: a plain actor at the origin with a root, then for each side a ring of ghost_delay + 1 copies.
+// The match's host: a plain actor at the origin with a root; each side's ring is made a copy a frame from then
+// (GrowOne).
 bool SpawnHost() {
     uintptr_t world = fighters::Holding(0) ? fighters::Holding(0) : fighters::Holding(1);
     if (!world) return false;  // no fighter yet: at the next frame
     if (++g.hosts > kMaxHosts) return Fail("host", "spawned too often in this match");
+    const uint64_t before = g_calls;
     ue::Parms p(g_spawn.layout);
     p.Set("WorldContextObject", world, "ObjectProperty");
     p.Set("ActorClass", g_actorClass, "ClassProperty");
@@ -335,21 +364,20 @@ bool SpawnHost() {
     if (!Run(g_finish, g_statics, f)) return false;
     g.host = actor;
     for (Side& side : g.sides) {  // what an earlier host held went with it
-        side.made = 0;
+        side.made = side.grownFrom = side.grownFrames = 0;
+        side.grownCalls = side.grownLongest = 0;
         side.visible = -1;
         side.echo = echo::Echo{};
         side.mid = side.midParent = 0;
         side.midLook = nullptr;
     }
     if (!AddComponent(g_sceneClass, false)) return false;  // the root
-    const uint64_t before = g_calls;
-    const int copies = echo::Slots(std::clamp(settings::Current().ghostDelay, 1, echo::kMaxDelay));
-    for (int s = 0; s < 2; ++s)
-        if (!Grow(g.sides[s], s, copies)) return false;
-    Log("GHOST_HOST %s = %#llx: a ring of %d copies per side (ghost_delay + 1), each a body, %zu part slots and %zu "
-        "rigid piece slots, hidden (%llu game calls)",
-        ue::ObjName(actor).c_str(), U(actor), copies, kMaxParts, kMaxRigid,
-        static_cast<unsigned long long>(g_calls - before));
+    if (LogIsOn())
+        Log("GHOST_HOST %s = %#llx: spawned with its root (%llu game calls); each side's ring of %d copies "
+            "(ghost_delay "
+            "+ 1), each a body, %zu part slots and %zu rigid piece slots, hidden, is made a copy a frame",
+            ue::ObjName(actor).c_str(), U(actor), static_cast<unsigned long long>(g_calls - before), RingWanted(),
+            kMaxParts, kMaxRigid);
     return true;
 }
 
@@ -700,7 +728,6 @@ bool StartEcho(int s) {
     rules.delay = std::clamp(st.ghostDelay, 1, echo::kMaxDelay);
     rules.life = st.ghostFrames > 0 ? st.ghostFrames : 1;
     rules.hidden = st.evade;
-    if (!Grow(side, s, echo::Slots(rules.delay))) return false;
     const GhostLook& paint = *g_look.load(std::memory_order_acquire);
     side.ghost = false;
     if (const uintptr_t parent = GhostParent(side, s, paint)) {
@@ -748,6 +775,8 @@ bool EchoFrame(int s, uint32_t move, bool on, bool awaited) {
         return true;
     }
     if (step.write >= 0) {
+        // The copy this frame writes, made now if the ring is not whole yet (GrowOne: one copy in a frame at most).
+        if (side.made <= step.write && !GrowOne(side, s)) return false;
         Copy& c = side.ring[step.write];
         if (side.visible == step.write && !Hide(side)) return false;
         if (c.ready != side.echoes && !Prepare(side, s, c)) return false;
@@ -911,7 +940,10 @@ bool PlaySide(int s, const std::optional<state::Fighter>& f, bool stepStarts, co
         else if ((!st.evade || settings::EvadeSide(st, s)) && !StartEcho(s))
             return false;
     }
-    if (!side.echo.On()) return Sync(side);
+    if (!side.echo.On()) {  // no echo this frame: the ring's next copy if it is not whole yet (GrowOne)
+        if (on && side.made < RingWanted() && !GrowOne(side, s)) return false;
+        return Sync(side);
+    }
     // An evade may still show a hidden echo while its step goes on, or while an attack on the side whose active window
     // began during it is not judged yet (in Practice, 7 of 75 evades came as the defender left its step).
     const bool awaited = side.steps.Since().has_value() || rule.pending;

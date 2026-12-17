@@ -21,6 +21,7 @@
 #include "recorder.h"
 #include "settings.h"
 #include "state.h"
+#include "ticks.h"
 #include "track.h"
 #include "ue.h"
 #include "verdicts.h"
@@ -99,12 +100,7 @@ PassTimes g_time;
 uint64_t g_ticksPerSecond = 0, g_frameTicks = 0;  // QueryPerformanceFrequency, a 60th of it (set before the hook)
 uint64_t g_freshAt[2] = {};                       // game thread: when each side's last new frame came, and its number
 uint32_t g_freshFrame[2] = {};
-
-uint64_t Now() {
-    LARGE_INTEGER t;
-    QueryPerformanceCounter(&t);
-    return static_cast<uint64_t>(t.QuadPart);
-}
+using ticks::Now;
 
 void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/) {
     const uint64_t start = Now();
@@ -364,9 +360,7 @@ DWORD WINAPI MainThread(LPVOID /*parameter*/) {
         return 0;
     }
     Log("PROCESS_EVENT %s", r.c_str());
-    LARGE_INTEGER frequency;
-    QueryPerformanceFrequency(&frequency);
-    g_ticksPerSecond = static_cast<uint64_t>(frequency.QuadPart);
+    g_ticksPerSecond = ticks::PerSecond();
     g_frameTicks = g_ticksPerSecond / 60;
     hook::SetCallback(&OnFighterEvent);
     WatchMatches();
