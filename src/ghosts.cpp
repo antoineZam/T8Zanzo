@@ -51,12 +51,13 @@ constexpr size_t kMaxRigid = 4;          // rigid pieces per copy (seen in game:
 constexpr int32_t kMaxCustomData = 256;  // floats of one component's custom data: more is not plausible
 constexpr int kMaxHosts = 3;             // hosts spawned in one match before giving up
 
-// A game function: found once by the watch thread with its empty parameters, which the game thread copies per call.
+// A game function: found once by the watch thread with its parameters' layout, on which the game thread builds each
+// call's parameters (ue::Parms: on the stack, no allocation).
 // An optional one may be missing (func 0): what it does is then skipped.
 struct Fn {
     const char* path;
     uintptr_t func = 0;
-    ue::Parms proto;  // set by Init (a static initialised without allocating: it cannot throw)
+    ue::Layout layout;  // set by Init (a static initialised without allocating: it cannot throw)
     bool optional = false;
     const char* Name() const { return strrchr(path, ':') + 1; }
 };
@@ -178,7 +179,7 @@ void EndEcho(Side& side, int s, const char* why) {
 }
 
 ue::Parms VisibilityParms(bool visible) {
-    ue::Parms p = g_setVisibility.proto;
+    ue::Parms p(g_setVisibility.layout);
     p.Set("bNewVisibility", visible, "BoolProperty");
     p.Set("bPropagateToChildren", true, "BoolProperty");
     return p;
@@ -218,7 +219,7 @@ bool Run(const Fn& fn, uintptr_t obj, ue::Parms& p) {
 // A call with one parameter.
 template <class T>
 bool Run1(const Fn& fn, uintptr_t obj, const char* name, const T& value) {
-    ue::Parms p = fn.proto;
+    ue::Parms p(fn.layout);
     p.Set(name, value);
     return Run(fn, obj, p);
 }
@@ -235,14 +236,14 @@ bool Quiet(uintptr_t c) {
 }
 
 bool SetAsset(uintptr_t c, uintptr_t asset) {
-    ue::Parms p = g_setAsset.proto;
+    ue::Parms p(g_setAsset.layout);
     p.Set("NewMesh", asset, "ObjectProperty");
     p.Set("bReinitPose", true, "BoolProperty");
     return Run(g_setAsset, c, p);
 }
 
 bool Follow(uintptr_t part, uintptr_t body) {
-    ue::Parms p = g_setLeader.proto;
+    ue::Parms p(g_setLeader.layout);
     p.Set("NewLeaderBoneComponent", body, "ObjectProperty");
     p.Set("bForceUpdate", true, "BoolProperty");
     p.Set("bInFollowerShouldTickPose", false, "BoolProperty");
@@ -250,7 +251,7 @@ bool Follow(uintptr_t part, uintptr_t body) {
 }
 
 bool Attach(uintptr_t part, uintptr_t body) {
-    ue::Parms p = g_attach.proto;
+    ue::Parms p(g_attach.layout);
     p.Set("Parent", body, "ObjectProperty");
     p.Set("SocketName", kNoName, "NameProperty");
     p.Set("LocationRule", kSnapToTarget, "EnumProperty");
@@ -261,13 +262,13 @@ bool Attach(uintptr_t part, uintptr_t body) {
 }
 
 bool WorldOf(uintptr_t c, Transform& out) {
-    ue::Parms p = g_getWorld.proto;
+    ue::Parms p(g_getWorld.layout);
     if (!Run(g_getWorld, c, p)) return false;
     return p.Get("ReturnValue", out) || Fail(g_getWorld.Name(), "no transform");
 }
 
 bool PlaceAt(uintptr_t c, const Transform& t) {
-    ue::Parms p = g_setWorld.proto;
+    ue::Parms p(g_setWorld.layout);
     p.Set("NewTransform", t, "StructProperty");
     p.Set("bSweep", false, "BoolProperty");
     p.Set("bTeleport", true, "BoolProperty");
@@ -275,7 +276,7 @@ bool PlaceAt(uintptr_t c, const Transform& t) {
 }
 
 uintptr_t AddComponent(uintptr_t cls, bool manualAttachment) {
-    ue::Parms p = g_addComponent.proto;
+    ue::Parms p(g_addComponent.layout);
     p.Set("Class", cls, "ClassProperty");
     p.Set("bManualAttachment", manualAttachment, "BoolProperty");
     p.Set("RelativeTransform", kIdentity, "StructProperty");
@@ -318,7 +319,7 @@ bool SpawnHost() {
     uintptr_t world = fighters::Holding(0) ? fighters::Holding(0) : fighters::Holding(1);
     if (!world) return false;  // no fighter yet: at the next frame
     if (++g.hosts > kMaxHosts) return Fail("host", "spawned too often in this match");
-    ue::Parms p = g_spawn.proto;
+    ue::Parms p(g_spawn.layout);
     p.Set("WorldContextObject", world, "ObjectProperty");
     p.Set("ActorClass", g_actorClass, "ClassProperty");
     p.Set("SpawnTransform", kIdentity, "StructProperty");
@@ -327,7 +328,7 @@ bool SpawnHost() {
     if (!Run(g_spawn, g_statics, p)) return false;
     uintptr_t actor = 0;
     if (!p.Get("ReturnValue", actor) || !actor) return Fail(g_spawn.Name(), "no actor");
-    ue::Parms f = g_finish.proto;
+    ue::Parms f(g_finish.layout);
     f.Set("Actor", actor, "ObjectProperty");
     f.Set("SpawnTransform", kIdentity, "StructProperty");
     f.Set("TransformScaleMethod", kMultiplyWithRoot, "EnumProperty");
@@ -383,7 +384,7 @@ bool CopyCustomData(uintptr_t copy, uintptr_t source, std::string* seen) {
             if (readable) *seen += num > 8 ? " ...)" : ")";
         }
         for (int32_t i = 0; readable && i < num; ++i) {
-            ue::Parms p = k.fn->proto;
+            ue::Parms p(k.fn->layout);
             p.Set("DataIndex", i, "IntProperty");
             p.Set("Value", values[i], "FloatProperty");
             if (!Run(*k.fn, copy, p)) return false;
@@ -413,7 +414,7 @@ std::string MaterialInfo(uintptr_t m) {
 }
 
 bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
-    ue::Parms n = g_numMaterials.proto;
+    ue::Parms n(g_numMaterials.layout);
     if (!Run(g_numMaterials, source, n)) return false;
     int32_t count = 0;
     if (!n.Get("ReturnValue", count) || count < 0 || count > kMaxSlots) return Fail(g_numMaterials.Name(), "no count");
@@ -422,7 +423,7 @@ bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
         *seen += " " + std::to_string(count) + " slot(s) overrides=" + std::to_string(overrides) + " [";
     }
     for (int32_t i = 0; i < count; ++i) {
-        ue::Parms get = g_getMaterial.proto;
+        ue::Parms get(g_getMaterial.layout);
         get.Set("ElementIndex", i, "IntProperty");
         uintptr_t m = 0;
         if (!Run(g_getMaterial, source, get)) return false;
@@ -431,7 +432,7 @@ bool CopyMaterials(uintptr_t copy, uintptr_t source, std::string* seen) {
             *seen +=
                 std::string(i ? ", " : "") + (m ? ue::ClassName(m) : "none") + (i == 0 && m ? MaterialInfo(m) : "");
         if (!m) continue;
-        ue::Parms set = g_setMaterial.proto;
+        ue::Parms set(g_setMaterial.layout);
         set.Set("ElementIndex", i, "IntProperty");
         set.Set("Material", m, "ObjectProperty");
         if (!Run(g_setMaterial, copy, set)) return false;
@@ -451,12 +452,12 @@ void LogLong(const std::string& prefix, const std::string& text) {
 
 // Every slot of the copy's piece takes the same material (the copy's ghost material).
 bool SetAllMaterials(uintptr_t copy, uintptr_t material) {
-    ue::Parms n = g_numMaterials.proto;
+    ue::Parms n(g_numMaterials.layout);
     if (!Run(g_numMaterials, copy, n)) return false;
     int32_t count = 0;
     if (!n.Get("ReturnValue", count) || count < 0 || count > kMaxSlots) return Fail(g_numMaterials.Name(), "no count");
     for (int32_t i = 0; i < count; ++i) {
-        ue::Parms set = g_setMaterial.proto;
+        ue::Parms set(g_setMaterial.layout);
         set.Set("ElementIndex", i, "IntProperty");
         set.Set("Material", material, "ObjectProperty");
         if (!Run(g_setMaterial, copy, set)) return false;
@@ -465,14 +466,14 @@ bool SetAllMaterials(uintptr_t copy, uintptr_t material) {
 }
 
 bool SetScalar(uintptr_t mid, const ue::FName& name, float value) {
-    ue::Parms p = g_setScalar.proto;
+    ue::Parms p(g_setScalar.layout);
     p.Set("ParameterName", name, "NameProperty");
     p.Set("Value", value, "FloatProperty");
     return Run(g_setScalar, mid, p);
 }
 
 bool SetVector(uintptr_t mid, const ue::FName& name, const LinearColor& value) {
-    ue::Parms p = g_setVector.proto;
+    ue::Parms p(g_setVector.layout);
     p.Set("ParameterName", name, "NameProperty");
     p.Set("Value", value, "StructProperty");
     return Run(g_setVector, mid, p);
@@ -480,7 +481,7 @@ bool SetVector(uintptr_t mid, const ue::FName& name, const LinearColor& value) {
 
 // A MaterialInstanceDynamic on `parent`, kept by the host (its outer).
 uintptr_t CreateMid(uintptr_t parent) {
-    ue::Parms p = g_createMid.proto;
+    ue::Parms p(g_createMid.layout);
     p.Set("WorldContextObject", g.host, "ObjectProperty");
     p.Set("Parent", parent, "ObjectProperty");
     p.Set("OptionalName", kNoName, "NameProperty");
@@ -840,12 +841,12 @@ bool Init(std::string& report) {
     g_miVectors = ue::ParamOffset(found[7], "VectorParameterValues");
     g_miTextures = ue::ParamOffset(found[7], "TextureParameterValues");
     g_materialStatics = found[8];
-    std::string unfit;  // a function whose parameters do not fit in its buffer (ue::Parms) is never called
+    std::string unfit;  // a function whose parameters do not fit in its buffer (ue::Layout) is never called
     for (size_t i = 0; i < std::size(kFns); ++i) {
         kFns[i]->func = found[kFirstFn + i];
-        kFns[i]->proto = ue::Parms::For(found[kFirstFn + i]);
-        if (kFns[i]->func && !kFns[i]->proto.Ok())
-            unfit += std::string(" ") + kFns[i]->Name() + " (" + kFns[i]->proto.Errors() + ")";
+        kFns[i]->layout = ue::Layout::For(found[kFirstFn + i]);
+        if (kFns[i]->func && !kFns[i]->layout.Ok())
+            unfit += std::string(" ") + kFns[i]->Name() + " (" + kFns[i]->layout.Error() + ")";
     }
     if (!unfit.empty()) {
         report = "parameters not as reflection should give them:" + unfit;
