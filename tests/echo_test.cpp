@@ -228,8 +228,8 @@ int Run() {
         Check(shown >= 0 && none == -1 && first.write == 0 && e.Showing() == 0 && e.Age() == 0,
               "a restart: the copy shown goes, then copy 0 is written and shown");
         e.Stop();
-        Check(!e.On() && e.Showing() == -1 && e.Feed(Sidestep(1), kNothingAwaits).write == -1,
-              "stopped: nothing shown, nothing more");
+        Check(!e.On() && !e.Visible() && e.Showing() == -1 && e.Feed(Sidestep(1), kNothingAwaits).write == -1,
+              "stopped: nothing shown, not seen (what STATS TIME counts), nothing more");
     }
     {
         // Shorter than its delay: its first copy until the end.

@@ -109,8 +109,13 @@ uint64_t Now() {
 void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/) {
     const uint64_t start = Now();
     fighters::OnActorEvent(self);
-    if (!settings::Current().enabled) return;
     uintptr_t players[2];
+    if (!settings::Current().enabled) {
+        // Switched off: an echo still on ends at the fighters' next frame (calls only at a new frame), its copy hidden.
+        if (ghosts::AnyOn() && game::Players(g_rootStorage, g_off, players) && g_tracker.Sample(players, g_off))
+            ghosts::SwitchOff(g_gameCallsAllowed);
+        return;
+    }
     if (!game::Players(g_rootStorage, g_off, players) || !g_tracker.Sample(players, g_off)) {
         g_time.idle.Add(Now() - start);
         return;

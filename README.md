@@ -78,7 +78,9 @@ Offline only until it has been tested online. It changes no byte of the game: on
 `Zanzo.ini` is re-read when saved, so the afterimages can be tuned while playing (Training is the easiest place). A
 save is in force within a fifth of a second: the mod looks every tenth of a second and reads the file once its write
 time and size are the same at two looks, so a save caught half-way (an editor empties the file, then writes it) is
-never read.
+never read. `enabled = 0` switches the whole mod off: an afterimage on screen goes at the fighters' next frame (its
+`GHOST_ECHO` line says `the mod is switched off`). After a failed game call (`GHOST_OFF`), the copies stay off until the
+next match: the one on screen is hidden too, unless the call faulted inside the engine (no other call is made there).
 | Key | Default | |
 |---|---|---|
 | `ghosts` | 1 | the afterimages on (1) or off (0): one for a fighter that starts a sidestep or a sidewalk (the game's sidestep state: the CPU's steps too, none on a jump or a crouch) |

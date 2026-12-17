@@ -167,10 +167,42 @@ State g;
 
 unsigned long long U(uintptr_t a) { return static_cast<unsigned long long>(a); }
 
-bool Fail(const char* what, const std::string& why) {
+void LogEcho(const Side& side, int s, const char* why);
+
+// The side's echo ends now (the copies off, the fighter gone, the mod switched off): what it did in the log; Sync
+// hides its copy.
+void EndEcho(Side& side, int s, const char* why) {
+    if (!side.echo.On()) return;
+    side.echo.Stop();
+    LogEcho(side, s, why);
+}
+
+ue::Parms VisibilityParms(bool visible) {
+    ue::Parms p = g_setVisibility.proto;
+    p.Set("bNewVisibility", visible, "BoolProperty");
+    p.Set("bPropagateToChildren", true, "BoolProperty");
+    return p;
+}
+
+// The copies are off for the match: the echoes end, so that nothing is held on screen nor counted as shown (STATS
+// TIME), and the copies shown are hidden as far as can be, by a call made past Run, its result ignored. Not after a
+// fault inside the engine: another call there could find it in the state the fault left.
+bool Fail(const char* what, const std::string& why, bool faulted = false) {
     if (!g.off) Log("GHOST_OFF %s: %s (no copy until the next match)", what, why.c_str());
     g.off = true;
     ++g_failures;
+    for (int s = 0; s < 2; ++s) {
+        Side& side = g.sides[s];
+        const int shown = std::exchange(side.visible, -1);
+        if (shown >= 0 && !faulted) {
+            ue::Parms p = VisibilityParms(false);
+            const uintptr_t body = side.ring[shown].body;
+            if (p.Ok() && ue::IsLiveObject(body)) ue::Call(body, g_setVisibility.func, p.Data());
+        }
+        EndEcho(side, s,
+                faulted ? "the copies are off (a game call faulted: its copy may stay on screen)"
+                        : "the copies are off (a game call failed)");
+    }
     return false;
 }
 
@@ -179,7 +211,7 @@ bool Run(const Fn& fn, uintptr_t obj, ue::Parms& p) {
     ++g_calls;
     if (!p.Ok()) return Fail(fn.Name(), p.Errors());
     if (!ue::IsLiveObject(obj)) return Fail(fn.Name(), "the object is gone");
-    if (!ue::Call(obj, fn.func, p.Data())) return Fail(fn.Name(), "the call faulted");
+    if (!ue::Call(obj, fn.func, p.Data())) return Fail(fn.Name(), "the call faulted", true);
     return true;
 }
 
@@ -192,9 +224,7 @@ bool Run1(const Fn& fn, uintptr_t obj, const char* name, const T& value) {
 }
 
 bool SetVisible(uintptr_t c, bool visible) {
-    ue::Parms p = g_setVisibility.proto;
-    p.Set("bNewVisibility", visible, "BoolProperty");
-    p.Set("bPropagateToChildren", true, "BoolProperty");
+    ue::Parms p = VisibilityParms(visible);
     return Run(g_setVisibility, c, p);
 }
 
@@ -627,13 +657,6 @@ void Judged(Side& side, int s, const verdicts::Defender& rule) {
         e.RulesInForce().life, e.Frozen() ? "where it froze (the fighter stopped)" : "following the fighter");
 }
 
-// The side's echo ends now (the copies off, the fighter gone): what it did in the log; Sync hides its copy.
-void EndEcho(Side& side, int s, const char* why) {
-    if (!side.echo.On()) return;
-    side.echo.Stop();
-    LogEcho(side, s, why);
-}
-
 // The copy the game shows for the side, hidden (-1: none).
 bool Hide(Side& side) {
     const int shown = std::exchange(side.visible, -1);
@@ -930,6 +953,27 @@ void Play(const state::Sides& now, const verdicts::Defenders& rule, bool callsAl
 Load OnFrame(const state::Sides& now, const verdicts::Defenders& rule, bool callsAllowed) {
     Play(now, rule, callsAllowed);
     return Held();
+}
+
+bool AnyOn() {
+    for (const Side& side : g.sides)
+        if (side.echo.On() || side.visible >= 0) return true;
+    return false;
+}
+
+void SwitchOff(bool callsAllowed) {
+    // Calls only where Play would make them: in its match, the host there, calls allowed. Otherwise there is nothing to
+    // hide (the host went with its level; nothing is shown in safe mode or once the copies are off).
+    const bool calls = g_ready.load(std::memory_order_acquire) && g_running.load() && g.match == g_match.load() &&
+                       !g.off && callsAllowed && ue::IsLiveObject(g.host);
+    for (int s = 0; s < 2; ++s) {
+        Side& side = g.sides[s];
+        EndEcho(side, s, "the mod is switched off (enabled = 0)");
+        if (!calls)
+            side.visible = -1;
+        else if (!Hide(side))
+            return;  // the copies are off: Fail ended both echoes and hid what it could
+    }
 }
 
 }  // namespace zanzo::ghosts

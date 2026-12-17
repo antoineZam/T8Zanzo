@@ -48,5 +48,10 @@ enum class Load : uint8_t { None, Hidden, Shown };
 // echo when its step begins, plays a frame of each side's echo. `now`: the sides with a new frame (state::Read).
 // callsAllowed is false in safe mode.
 Load OnFrame(const state::Sides& now, const verdicts::Defenders& rule, bool callsAllowed);
+// Game thread, while the mod is switched off (enabled = 0), when OnFrame no longer runs: whether an echo is still on
+// or a copy still shown (two tests), and, at a pass with a new frame, SwitchOff ends the echoes (GHOST_ECHO ... the mod
+// is switched off) and hides the copies shown.
+bool AnyOn();
+void SwitchOff(bool callsAllowed);
 
 }  // namespace zanzo::ghosts
