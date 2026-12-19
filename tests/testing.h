@@ -13,6 +13,10 @@ namespace zanzo::testing {
 
 inline int g_fails = 0;
 
+// The output unbuffered (set before main): a test that crashes still shows how far it went, in the CI's log and in
+// the annotation build.bat writes for a failed test.
+inline const bool g_unbuffered = setvbuf(stdout, nullptr, _IONBF, 0) == 0;
+
 inline void Check(bool ok, const std::string& what) {
     printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
     g_fails += !ok;

@@ -34,10 +34,22 @@ if defined FAILED (echo TESTS FAILED & exit /b 1)
 echo all tests passed
 exit /b 0
 
-rem One test: 0 passed, 77 skipped, anything else failed.
+rem One test: 0 passed, 77 skipped, anything else failed. A failed test's exit code (and in hex) and its last line are
+rem also written as a GitHub annotation, which the run's page shows without signing in.
 :run
 echo --- %1
-build\%1.exe
+build\%1.exe > build\test\%1.out 2>&1
 set "RC=%ERRORLEVEL%"
-if "%RC%"=="77" (echo %1 skipped) else if not "%RC%"=="0" set "FAILED=1"
+type build\test\%1.out
+if "%RC%"=="77" (echo %1 skipped& exit /b 0)
+if "%RC%"=="0" exit /b 0
+set "FAILED=1"
+cmd /c exit %RC%
+set "HEX=%=ExitCode%"
+set "LAST=(nothing printed)"
+for /f "usebackq delims=" %%l in ("build\test\%1.out") do set "LAST=%%l"
+setlocal EnableDelayedExpansion
+echo %1 FAILED: exit code %RC% (0x!HEX!), last line: !LAST!
+echo ::error title=%1 failed::exit code %RC% (0x!HEX!), last line: !LAST!
+endlocal
 exit /b 0
