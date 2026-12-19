@@ -16,8 +16,10 @@
 // it goes on. Its life counts from the reveal, so a late one is seen whole as long as an early one: in Practice on
 // 2026-12-16 the verdicts that would reveal it came 8 to 45 frames after the step began (median 14, 2 of 75 past 20,
 // the middle of a 40-frame life, 1 past 40). A hidden echo nothing awaits any more (the step is over and no attack on
-// the fighter is left to judge) is dropped. Withdraw hides it again (a rollback undid the evade): its life goes on, a
-// Reveal shows it again where it is.
+// the fighter is left to judge) is dropped. Withdraw takes a reveal back (its evade turned out wrong, or a rollback
+// undid it): once no reveal is left to show it, it fades out over Rules::cancel frames, then is hidden again, following
+// the fighter unseen as before; a Reveal during the fade brings it back whole, its life going on; a Reveal after it
+// shows it for a whole life, as if it had never been seen.
 //
 // The ring: a copy can only take the fighter's pose of the moment (CopyPoseFromSkeletalComponent), so the pose of
 // `delay` frames ago is a copy written then. With delay + 1 copies, at the echo's v-th frame of following (0 = its
@@ -67,6 +69,10 @@ struct Rules {
     int stillFrames = 3;   // that many still frames in a row end the movement
     int minFrames = 10;    // ... from this frame on (in game, a step's body stops 10 frames into it or later)
     int startFrames = 15;  // no movement this long after the first frame: frozen
+    // Frames a withdrawn echo fades out over (Withdraw), its pass the first (3/4, 2/4, 1/4 of its opacity for 4, then
+    // hidden): a quick fade, not a cut, and as long as an online rollback (1 to 4 frames), so that a replay that gives
+    // the evade again shows it back before it is gone. 1: hidden at once.
+    int cancel = 4;
 };
 
 enum class End : uint8_t { None, Stopped, NeverMoved };
@@ -103,19 +109,23 @@ class Echo {
     // nothing awaiting it, it is over.
     Step Feed(const Sample& now, bool awaited);
     // Shows a hidden echo now, on the copy of `delay` frames ago (from the first frame fed if none is written yet). Its
-    // life counts from the next frame fed (from the first Reveal). True if this reveal shows it; an echo already shown
-    // stays as it is, and a Withdraw then leaves it shown: this reveal is not what showed it.
+    // life counts from the next frame fed (from the first Reveal since it was last hidden). True if this reveal shows
+    // it, or keeps it shown (it was fading out after a Withdraw: whole again, its life going on); an echo already shown
+    // by another reveal stays as it is. Each reveal holds it shown until it is withdrawn; nothing for an echo shown
+    // from its first frame (Rules::hidden false).
     bool Reveal();
-    // The last Reveal is undone (a rollback withdrew its evade): true if it is what showed the echo, hidden again now.
-    // Its life goes on.
+    // A Reveal taken back (its evade turned out wrong, or a rollback undid it): true if no other reveal holds the echo
+    // shown, which fades out now over Rules::cancel frames, then is hidden (Fading). Its life goes on while it fades.
     bool Withdraw();
     // Ends the echo now. What it did stays for Describe.
     void Stop();
 
     bool On() const { return on_; }
-    bool Visible() const { return visible_; }
+    bool Visible() const { return visible_; }  // fading out after a Withdraw too
+    bool Cancelling() const { return cancelStep_ > 0; }
     int Showing() const { return visible_ ? shown_ : -1; }  // the copy to be seen now, -1: none
-    int RevealedAt() const { return revealedAt_; }          // the frame its life counts from, -1: never shown
+    int RevealedAt() const { return revealedAt_; }          // the frame its life counts from, -1: not shown
+    int ShownFrom() const { return shownFrom_; }            // the frame it was first shown at, -1: never
     bool Frozen() const { return end_ != End::None; }
     End Ended() const { return end_; }             // why it is frozen now (None: it follows)
     int Age() const { return k_; }                 // the frame last fed, 0 = its first; -1 before
@@ -127,10 +137,12 @@ class Echo {
     // What is left of the opacity at this frame: 1 for the first half of its life (the user's choice, 2026-12-15:
     // shown whole, then a gradual fade), then down in a straight line to 0 when the time is up; 1 before it is shown.
     float Fade() const;
+    // And what a Withdraw leaves of it while it fades out: 1 - n / Rules::cancel at its n-th frame; 1 otherwise.
+    float Fading() const;
     // For the log (GHOST_ECHO): "delay 8, life 80, 81 frame(s), shown from 0 (60 new pose(s), 20 waiting): steps at 0
     // 45, first move 2258, moves 32769@36 2264@45; moving from 1 (182.0 in all); frozen at 19 on frame 10 (stopped),
     // follows again at 45, frozen at 63 on frame 54 (stopped) | per frame: 4.6 6.5 ..." ("never shown"; "shown from 13,
-    // hidden again at 15 (...)").
+    // withdrawn at 15, gone at 18 (...)"; "shown from 13, ..., shown again from 30 (...)").
     std::string Describe() const;
 
    private:
@@ -139,14 +151,19 @@ class Echo {
 
     void Follow(double moved, Step& out);  // Feed once the echo goes on: frozen, or the ring's next copy
     void Count(int before);                // Feed's frame in seen_, `before` the copy shown before it
+    void FadeOut();                        // a frame of the fade-out after a Withdraw: hidden at its last
 
     Rules rules_;
     bool on_ = false;
-    bool visible_ = false, revealing_ = false;  // revealing: the last Reveal is what shows it
+    bool visible_ = false;
+    int reveals_ = 0;     // the Reveals not withdrawn: each holds it shown
+    int cancelStep_ = 0;  // the frame of its fade-out after a Withdraw, 1 at the Withdraw's; 0: not fading out
     End end_ = End::None;
     int k_ = -1, v_ = -1, shown_ = -1, frozenOn_ = -1;
-    int revealedAt_ = -1, hiddenAt_ = -1;  // hiddenAt: the frame Withdraw hid it again at, -1: never
-    int writtenAt_[kMaxDelay + 1] = {};    // the frame each copy took the fighter at (for the log)
+    int revealedAt_ = -1, shownFrom_ = -1;
+    int withdrawnAt_ = -1,
+        goneAt_ = -1;                    // the last Withdraw that faded it out, and when it was then hidden (-1: never)
+    int writtenAt_[kMaxDelay + 1] = {};  // the frame each copy took the fighter at (for the log)
     Cadence seen_;
     Sample last_;
     double travelled_ = 0;

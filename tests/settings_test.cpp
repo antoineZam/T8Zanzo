@@ -54,18 +54,27 @@ int wmain() {
     // The evade rule's thresholds: the rule's own defaults (measured in Practice), read and clamped as any number.
     const evade::Rules r = settings::EvadeRules(s), rule;
     Check(r.maxDistance == rule.maxDistance && r.startAngle == rule.startAngle && r.evadeAngle == rule.evadeAngle &&
-              r.justWindow == rule.justWindow && rule.maxDistance == 130 && rule.startAngle == 30 &&
-              rule.evadeAngle == 25 && rule.justWindow == 6,
-          "the evade keys default to the rule's thresholds: 130 cm, 30 and 25 degrees, 6 frames");
+              r.justWindow == rule.justWindow && r.ahead == rule.ahead && rule.maxDistance == 130 &&
+              rule.startAngle == 30 && rule.evadeAngle == 25 && rule.justWindow == 6 && rule.ahead == 2,
+          "the evade keys default to the rule's thresholds: 130 cm, 30 and 25 degrees, 6 frames, 2 frames ahead");
     notes.clear();
     s = settings::Parse(
         "evade_max_distance = 0\nevade_start_angle = 35.5\nevade_angle = 200\nevade_just_window = 3\n"
-        "log_evade = 0\n",
+        "log_evade = 0\nevade_ahead = 0\n",
         d, notes);
     const evade::Rules set = settings::EvadeRules(s);
     Check(set.maxDistance == 0 && set.startAngle == 35.5F && set.evadeAngle == 180 && set.justWindow == 3 &&
-              !s.logEvade && notes.find("evade_angle = 200: outside 0-180, 180 used") != std::string::npos,
-          "the evade keys read: any distance, 35.5 degrees, an angle over 180 clamped, 3 frames, lines off:" + notes);
+              set.ahead == 0 && !s.logEvade &&
+              notes.find("evade_angle = 200: outside 0-180, 180 used") != std::string::npos,
+          "the evade keys read: any distance, 35.5 degrees, an angle over 180 clamped, 3 frames, none ahead, lines "
+          "off:" +
+              notes);
+    notes.clear();
+    s = settings::Parse("evade_ahead = 45\n", d, notes);
+    Check(settings::EvadeRules(s).ahead == 30 &&
+              notes.find("evade_ahead = 45: outside 0-30, 30 used") != std::string::npos &&
+              settings::Summary(s).find("; evade_just_window 6; evade_ahead 30;") != std::string::npos,
+          "evade_ahead past 30 frames clamped:" + notes);
 
     // The afterimage only on an evade, of both sides, unless the ini says otherwise; evade_sides is one of its words.
     Check(d.evade && d.evadeSides == "both" && settings::EvadeSide(d, 0) && settings::EvadeSide(d, 1),

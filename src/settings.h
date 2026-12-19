@@ -25,6 +25,7 @@ struct Settings {
     float evadeStartAngle = evade::Rules{}.startAngle;
     float evadeAngle = evade::Rules{}.evadeAngle;
     int evadeJustWindow = static_cast<int>(evade::Rules{}.justWindow);
+    int evadeAhead = static_cast<int>(evade::Rules{}.ahead);  // the anticipated verdict's frames ahead (0: none)
     bool ghosts = true;     // an afterimage of a fighter that evades by stepping aside, following its moves late
     int ghostFrames = 40;   // how long it stays once shown, in frames
     int ghostDelay = 8;     // how many frames late it follows the fighter

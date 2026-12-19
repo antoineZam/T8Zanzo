@@ -6,8 +6,9 @@
 // log says; an echo shown from its first frame (on every step) goes on whatever awaits it. An echo hidden until an
 // evade (detection step 6): the ring goes on unseen; a reveal shows the fighter of `delay` frames ago at once, early or
 // as late as seen in Practice, and its life counts from there; dropped once nothing awaits it, unseen; a withdrawn
-// reveal hides it again, a later one shows it where it is; a 2nd reveal while shown changes nothing. No Windows: runs
-// on Linux too.
+// reveal fades it out over 4 frames, following the fighter, then hides it, a later one shows it for a whole life; a
+// reveal during the fade brings it back whole; reveals counted (a 2nd one while shown holds it too); a cancel of 1
+// frame hides it at once. No Windows: runs on Linux too.
 #include <functional>
 #include <string>
 #include <vector>
@@ -338,9 +339,9 @@ int Run() {
         Check(e.Showing() == -1 && e.Shown() == 0, "hidden: its first copy written, none to show");
     }
     {
-        // A withdrawn reveal (a rollback undid the evade): hidden again, the ring going on; revealed again, it shows
-        // the copy of 8 frames ago, its life counted from the first reveal. A 2nd reveal while shown is not what shows
-        // it: withdrawn, the echo stays shown.
+        // A withdrawn reveal (its evade turned out wrong, or a rollback undid it): it fades out over 4 frames, the
+        // Withdraw's pass the first (3/4, 2/4, 1/4 of its opacity), following the fighter all the while, then is
+        // hidden, the ring going on; revealed again, it shows the copy of 8 frames ago for a whole life of its own.
         Echo e;
         echo::Rules r;
         r.hidden = true;
@@ -350,20 +351,80 @@ int Run() {
         e.Reveal();
         ring.Sync(e);
         for (int k = 13; k <= 14; ++k) ring.Apply(e, e.Feed(Sidestep(k), true), k);
-        const bool hidden = e.Withdraw();
+        const bool withdrawn = e.Withdraw();
         ring.Sync(e);
-        bool unseen = !e.Visible() && hidden && ring.visible == -1;
-        for (int k = 15; k <= 17; ++k) {
+        std::vector<float> fading = {e.Fading()};
+        std::vector<int> seen = {ring.visible};
+        for (int k = 15; k <= 18; ++k) {
             ring.Apply(e, e.Feed(Sidestep(k), true), k);
-            unseen = unseen && ring.visible == -1;
+            fading.push_back(e.Fading());
+            seen.push_back(ring.visible);
         }
+        Check(withdrawn && ring.ok && fading == std::vector<float>{0.75F, 0.5F, 0.25F, 1.0F, 1.0F} &&
+                  seen == std::vector<int>{6, 7, 8, -1, -1} && !e.Visible() && e.RevealedAt() == -1 && e.On(),
+              "withdrawn at frame 14: fading out at 14, 15 and 16 while following the fighter, hidden at 17, the ring "
+              "going on | " +
+                  e.Describe());
         e.Reveal();
         ring.Sync(e);
-        Check(ring.ok && unseen && ring.visible == 9 && e.RevealedAt() == 13 &&
-                  e.Describe().find(", shown from 13, hidden again at 14 (") != std::string::npos,
-              "withdrawn at frame 14: hidden, the ring going on; shown again at 17 on frame 9, its life from 13 | " +
-                  e.Describe());
-        Check(!e.Reveal() && !e.Withdraw() && e.Visible(), "a 2nd reveal while shown, withdrawn: the echo stays shown");
+        const int shownOn = ring.visible;
+        float whole = 0, half = 0;
+        int overAt = -1;
+        for (int k = 19; k < 80 && overAt < 0; ++k) {
+            const echo::Step st = e.Feed(Sidestep(k), false);
+            ring.Apply(e, st, k);
+            if (k == 39) whole = e.Fade();
+            if (k == 49) half = e.Fade();
+            if (st.over) overAt = k;
+        }
+        Check(ring.ok && shownOn == 10 && whole == 1.0F && half == 0.5F && overAt == 59 &&
+                  e.Describe().find(", shown from 13, withdrawn at 14, gone at 17, shown again from 19 (") !=
+                      std::string::npos,
+              "revealed again after it: on frame 10 at once, for a whole life from 19 | " + e.Describe());
+    }
+    {
+        // Each reveal holds the echo shown: a 2nd one while shown changes nothing, and once withdrawn the echo stays;
+        // withdrawn in its turn, the 1st lets it fade out; revealed during the fade, it is whole again at once, its
+        // life going on. A cancel of 1 frame hides it at once.
+        Echo e;
+        echo::Rules r;
+        r.hidden = true;
+        e.Start(r);
+        for (int k = 0; k <= 12; ++k) e.Feed(Sidestep(k), true);
+        const bool first = e.Reveal(), second = e.Reveal(), one = e.Withdraw();
+        const bool kept = e.Visible() && !e.Cancelling() && e.Fading() == 1.0F;
+        const bool both = e.Withdraw();
+        e.Feed(Sidestep(13), true);
+        const float mid = e.Fading();
+        const bool back = e.Reveal();
+        e.Feed(Sidestep(14), true);
+        Check(
+            first && !second && !one && kept && both && mid == 0.5F && back && e.Visible() && !e.Cancelling() &&
+                e.Fading() == 1.0F && e.RevealedAt() == 13 &&
+                e.Describe().find(", shown from 13, withdrawn at 12 (") != std::string::npos,
+            "two reveals: shown until both are withdrawn; revealed at the 2nd frame of the fade: whole, its life from "
+            "13 | " +
+                e.Describe());
+        Check(e.Withdraw() && !e.Withdraw() && e.Cancelling(),
+              "withdrawn again: it fades; more often than revealed: nothing");
+        r.cancel = 1;
+        Echo q;
+        q.Start(r);
+        for (int k = 0; k <= 5; ++k) q.Feed(Sidestep(k), true);
+        q.Reveal();
+        const bool at = q.Withdraw() && !q.Visible() && q.Showing() == -1;
+        const echo::Step last = q.Feed(Sidestep(6), false);
+        Check(at && last.over && last.dropped,
+              "a cancel of 1 frame: hidden at once, then dropped, nothing awaiting it");
+        Echo h;  // hidden again after its fade-out: it waits as long as an evade may show it, past the life it had
+        h.Start(r);
+        for (int k = 0; k <= 12; ++k) h.Feed(Sidestep(k), true);
+        h.Reveal();
+        h.Withdraw();
+        bool waits = true;
+        for (int k = 13; k <= 70; ++k) waits = waits && !h.Feed(Sidestep(k), true).over;
+        Check(waits && h.On() && !h.Visible() && h.RevealedAt() == -1,
+              "faded out, then awaited for 58 frames: still there, unseen, as if never shown | " + h.Describe());
     }
     {
         // How the pose shown goes, frame by frame: the sidestep shown from its first frame, 8 frames late, for 40
