@@ -2,9 +2,11 @@
 # Checks without Visual Studio (Linux, e.g. a cloud session or CI): builds Zanzo.asi and the tests of tests/tests.txt
 # with clang for x86_64-w64-mingw32, warnings as errors, builds and runs the tests that need no Windows
 # (tests/linux.txt), then runs the checks that are installed: clang-format (.clang-format), clang-tidy (.clang-tidy),
-# ruff (ruff.toml) and mypy --strict on the Python tools, their test (tools/find_fields_test.py), shellcheck on the
-# scripts. It is a check, not the release build (build.bat, MSVC), and the Windows tests are not run here.
-# Needs clang, lld and mingw-w64 (apt install clang lld mingw-w64; clang-tidy shellcheck; pip install ruff mypy).
+# ruff (ruff.toml) and mypy --strict on the Python tools, their tests (tools/find_fields_test.py, and
+# tools/make_mist_test.py where numpy is installed), shellcheck on the scripts. It is a check, not the release build
+# (build.bat, MSVC), and the Windows tests are not run here.
+# Needs clang, lld and mingw-w64 (apt install clang lld mingw-w64; clang-tidy shellcheck; pip install ruff mypy numpy:
+# mypy reads numpy's types in make_mist.py).
 # Usage: tools/xcheck.sh [output dir, default a new one of mktemp's: no fixed /tmp path another user could make first]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -63,6 +65,10 @@ fi
 if command -v python3 > /dev/null; then  # find_fields.py's reader on good and malformed recordings
     python3 tools/find_fields_test.py > "$out/find_fields_test.txt" || { cat "$out/find_fields_test.txt"; exit 1; }
     ran+=(find_fields_test)
+fi
+if command -v python3 > /dev/null && python3 -c 'import numpy' 2> /dev/null; then  # make_mist.py's textures
+    python3 tools/make_mist_test.py > "$out/make_mist_test.txt" || { cat "$out/make_mist_test.txt"; exit 1; }
+    ran+=(make_mist_test)
 fi
 if command -v shellcheck > /dev/null; then
     shellcheck tools/*.sh

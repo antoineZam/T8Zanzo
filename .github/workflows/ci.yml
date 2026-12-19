@@ -40,8 +40,10 @@ jobs:
             if grep -q packages.microsoft.com "$f"; then sudo rm -f "$f"; fi
           done
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld clang-tidy clang-format mingw-w64 shellcheck
+          sudo apt-get install -y --no-install-recommends clang lld clang-tidy clang-format mingw-w64 shellcheck \
+            python3-numpy
           pipx install ruff==0.16.9
           pipx install mypy==2.3.1
+          pipx inject mypy 'numpy>=2,<3'  # make_mist.py's types
       - name: Check
         run: tools/xcheck.sh
