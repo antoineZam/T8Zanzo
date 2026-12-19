@@ -22,24 +22,32 @@ constexpr const char* kSide[2] = {"P1", "P2"};
 // withdrawn verdict takes its own away) or when their attack ended before its first active frame.
 struct Anticipations {
     std::atomic<int> reasons[kReasons] = {}, just{0}, earliest{0};
-    // The EVADEs (the afterimage they would show): what the attack then did; how many the rule gave too, and how many
-    // of the rule's EVADEs were not anticipated ones.
-    std::atomic<int> whiffed{0}, hit{0}, blocked{0}, unanswered{0}, both{0}, missed{0};
-    std::atomic<uint64_t> sooner{0}, soonest{0}, given{0};  // frames from them to the rule's EVADE, over `given`
+    // The EVADEs (the afterimage they show): confirmed by the verdict's EVADE, or taken away (the attack touched D, the
+    // verdict refused it, the attack ended before its first active frame); and the verdict's EVADEs that were not
+    // anticipated ones (shown at the verdict), by the anticipated verdict's reason ([kReasons]: none was given).
+    std::atomic<int> confirmed{0}, hit{0}, blocked{0}, refused{0}, unanswered{0}, missed[kReasons + 1] = {};
+    std::atomic<uint64_t> sooner{0}, soonest{0}, given{0};  // frames from them to the verdict's EVADE, over `given`
     void Add(const evade::Anticipation& a, int n) {
         reasons[static_cast<int>(a.reason)] += n;
         if (a.just) just += n;
         if (a.earliest) earliest += n;
     }
     void Add(const evade::Verdict& v, int n) {
-        if (!v.anticipated) return;  // none was given (evade_ahead = 0)
+        const bool rule = v.reason == evade::Reason::Evaded;
+        if (!v.anticipated) {  // none was given (evade_ahead = 0)
+            if (rule) missed[kReasons] += n;
+            return;
+        }
         const evade::Anticipation& a = *v.anticipated;
         Add(a, n);
-        const bool shown = a.reason == evade::Reason::Evaded, rule = v.reason == evade::Reason::Evaded;
-        if (shown)
-            (v.contact == evade::Contact::Hit ? hit : v.contact == evade::Contact::Blocked ? blocked : whiffed) += n;
-        if (shown && rule) both += n;
-        if (!shown && rule) missed += n;
+        if (a.reason != evade::Reason::Evaded) {
+            if (rule) missed[static_cast<int>(a.reason)] += n;
+            return;
+        }
+        (rule                                   ? confirmed
+         : v.contact == evade::Contact::Hit     ? hit
+         : v.contact == evade::Contact::Blocked ? blocked
+                                                : refused) += n;
     }
     void Given(const evade::Verdict& v) {  // how much sooner, for the verdicts given (not taken away)
         if (!v.anticipated || v.anticipated->reason != evade::Reason::Evaded || v.reason != evade::Reason::Evaded)
@@ -68,17 +76,28 @@ struct Anticipations {
             out += std::to_string(n);
         }
         char b[320];
-        const int w = whiffed.exchange(0), h = hit.exchange(0), k = blocked.exchange(0), u = unanswered.exchange(0);
+        const int c = confirmed.exchange(0), h = hit.exchange(0), k = blocked.exchange(0), x = refused.exchange(0);
+        const int u = unanswered.exchange(0);
         const uint64_t n = given.exchange(0), s = sooner.exchange(0), most = soonest.exchange(0);
         snprintf(b, sizeof b,
-                 " just=%d earliest=%d | of the %d EVADEs: %d whiffed, %d hit, %d blocked, %d ended before "
-                 "their first active frame; %d also EVADEs of the rule, %.1f frame(s) sooner (%llu at most) | the "
-                 "rule's EVADEs not anticipated: %d",
-                 just.exchange(0), earliest.exchange(0), w + h + k + u, w, h, k, u, both.exchange(0),
-                 n ? static_cast<double>(s) / static_cast<double>(n) : 0.0, Ull(most), missed.exchange(0));
+                 " just=%d earliest=%d | of the %d EVADEs: %d confirmed by the verdict, %.1f frame(s) sooner (%llu at "
+                 "most); %d hit, %d blocked, %d refused by the verdict, %d ended before their first active frame | "
+                 "the verdict's EVADEs not anticipated (shown at the verdict):",
+                 just.exchange(0), earliest.exchange(0), c + h + k + x + u, c,
+                 n ? static_cast<double>(s) / static_cast<double>(n) : 0.0, Ull(most), h, k, x, u);
         std::string line = "given=" + std::to_string(all);
         line += out;
         line += b;
+        int late = 0;
+        std::string why;
+        for (int r = 0; r <= kReasons; ++r) {
+            const int m = missed[r].exchange(0);
+            late += m;
+            if (r == kReasons || (r != 0 && evade::OfAnticipation(static_cast<evade::Reason>(r))))
+                why += std::string(" ") + (r == kReasons ? "none given" : evade::Name(static_cast<evade::Reason>(r))) +
+                       "=" + std::to_string(m);
+        }
+        line += ' ' + std::to_string(late) + " (" + why.substr(1) + ")";
         return line;
     }
 };
@@ -156,8 +175,10 @@ void JudgeFrame(const state::Fighter& one, const state::Fighter& two, const uint
     for (int a = 0; a < 2; ++a) {
         evade::Judge& judge = g.judges[a];
         Defender& d = out[1 - a];
-        if (g.replayed)
-            if (const std::optional<evade::Verdict> w = judge.Rewind(g.replayed)) {
+        if (g.replayed) {
+            const std::optional<evade::Verdict> w = judge.Rewind(g.replayed);
+            for (const evade::Cue& c : judge.Cued()) d.cues.Add(c);  // what it showed in the frames undone
+            if (w) {
                 g_counts[a].Add(*w, -1);
                 ++g_counts[a].withdrawn;
                 d.withdrawn = w->reason == evade::Reason::Evaded;
@@ -165,6 +186,7 @@ void JudgeFrame(const state::Fighter& one, const state::Fighter& two, const uint
                     Log("EVADE_WITHDRAWN (a rollback plays %u frame(s) again): %s", g.replayed,
                         evade::Describe(*w, kSide[a], kSide[1 - a]).c_str());
             }
+        }
         judge.SetRules(rules);
         if (const std::optional<evade::Verdict> v = judge.Feed(f[a], f[1 - a])) {
             g_counts[a].Add(*v, 1);
@@ -183,6 +205,7 @@ void JudgeFrame(const state::Fighter& one, const state::Fighter& two, const uint
             d.anticipated = x;
             if (log) Log("%s", evade::Describe(*x, kSide[a], kSide[1 - a]).c_str());
         }
+        for (const evade::Cue& c : judge.Cued()) d.cues.Add(c);
     }
     g.replayed = 0;
     ++g_frames;

@@ -5,15 +5,19 @@
 // again; other fighters (a player struct that changed) are judged from nothing, the move of the fighter gone left
 // undecided. What MatchLeft counts, cleared at each call, and what each pass tells the defender's afterimage (an
 // EVADE given, withdrawn, or that may still come; the anticipated verdict, 2 frames before the first active frame,
-// and how it compares with the verdict).
+// and how it compares with the verdict; the cues: shown at the anticipated EVADE, taken away by a hit or the attack's
+// end, shown at the verdict for a step begun after the decision).
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <numbers>
 #include <string>
 #include <utility>
 
+#include "../src/settings.h"
 #include "../src/state.h"
 #include "../src/verdicts.h"
 #include "testing.h"
@@ -80,6 +84,9 @@ struct Match {
             if (d.withdrawn) seen[s] += " withdrawn@" + at;
             if (d.evaded) seen[s] += " EVADE@" + at + "(" + std::to_string(d.evaded->move) + ")";
             if (d.anticipated) seen[s] += " ahead@" + at + "(" + evade::Name(d.anticipated->reason) + ")";
+            for (const evade::Cue& c : d.cues)  // + shown, - taken away
+                seen[s] += std::string(c.Shows() ? " +" : " -") + evade::Name(c.kind) + "@" + at +
+                           (c.kind == evade::Cue::Kind::Refused ? std::string("(") + evade::Name(c.why) + ")" : "");
             if (!d.pending) {
                 Waited(s);
             } else {
@@ -144,19 +151,20 @@ int wmain() {
           "nothing given, nothing waited: " + said[0]);
     Check(said[3] ==
               "ANTICIPATE P2 vs P1 given=1 evaded=1 throw=0 homing=0 not_stepping=0 out_of_range=0 not_in_line=0 "
-              "still_in_line=0 just=1 earliest=0 | of the 1 EVADEs: 1 whiffed, 0 hit, 0 blocked, 0 ended before their "
-              "first active frame; 1 also EVADEs of the rule, 3.0 frame(s) sooner (3 at most) | the rule's EVADEs not "
-              "anticipated: 0",
-          "anticipated 2 frames before the first active frame: a just evade, the jab whiffed, the rule's EVADE 3 "
+              "still_in_line=0 just=1 earliest=0 | of the 1 EVADEs: 1 confirmed by the verdict, 3.0 frame(s) sooner (3 "
+              "at most); 0 hit, 0 blocked, 0 refused by the verdict, 0 ended before their first active frame | the "
+              "verdict's EVADEs not anticipated (shown at the verdict): 0 (throw=0 homing=0 not_stepping=0 "
+              "out_of_range=0 not_in_line=0 still_in_line=0 none given=0)",
+          "anticipated 2 frames before the first active frame: a just evade, confirmed by the verdict's EVADE 3 "
           "frames later: " +
               said[3]);
     Check(said[2].starts_with("ANTICIPATE P1 vs P2 given=0 evaded=0 ") && Has(said[2], "of the 0 EVADEs"),
           "nothing anticipated for P1: " + said[2]);
     std::string seen = m.Seen(0);
-    Check(seen == " ahead@8'(evaded) EVADE@11'(1552) | pending 4'..11" && m.Seen(1).empty(),
-          "for P1's afterimage: the anticipated verdict at the pair of frame 8; an EVADE may come from the pair of "
-          "P1's first frame of a step (P2's pass of frame 4) to the verdict, given at P2's pass of the frame after "
-          "the window; nothing for P2:" +
+    Check(seen == " ahead@8'(evaded) +ahead@8' EVADE@11'(1552) | pending 4'..11" && m.Seen(1).empty(),
+          "for P1's afterimage: shown at the anticipated verdict, at the pair of frame 8; an EVADE may come from the "
+          "pair of P1's first frame of a step (P2's pass of frame 4) to the verdict, given at P2's pass of the frame "
+          "after the window, which keeps it shown; nothing for P2:" +
               seen);
     said = verdicts::MatchLeft(kTicksPerSecond);
     Check(Has(said[1], "judged=0 ") && Has(said[1], " frames=0"), "counted from 0 again: " + said[1]);
@@ -178,12 +186,14 @@ int wmain() {
     Check(Has(said[1], "judged=1 evaded=1 ") && Has(said[1], " withdrawn=1 frames=24"),
           "a rollback past the verdict (given at frame 11) withdraws it, the replay gives it again: one evade: " +
               said[1]);
-    Check(Has(said[3], "given=1 evaded=1 ") && Has(said[3], "of the 1 EVADEs: 1 whiffed, ") &&
-              Has(said[3], "; 1 also EVADEs of the rule, 3.0 frame(s) sooner"),
-          "the anticipated verdict (frame 8, not undone) counted once, with the verdict given again: " + said[3]);
+    Check(
+        Has(said[3], "given=1 evaded=1 ") && Has(said[3], "of the 1 EVADEs: 1 confirmed by the verdict, 3.0 frame(s) "),
+        "the anticipated verdict (frame 8, not undone) counted once, with the verdict given again: " + said[3]);
     seen = m.Seen(0);
-    Check(seen == " ahead@8'(evaded) EVADE@11'(1552) withdrawn@11' EVADE@11'(1552) | pending 4'..11",
-          "for P1's afterimage: the EVADE withdrawn at the pass the replay gives it again:" + seen);
+    Check(seen == " ahead@8'(evaded) +ahead@8' EVADE@11'(1552) withdrawn@11' EVADE@11'(1552) | pending 4'..11",
+          "for P1's afterimage: the EVADE withdrawn at the pass the replay gives it again, its reveal at frame 8 "
+          "standing (not undone):" +
+              seen);
 
     // The anticipated verdict and the rule: P1's step over at frame 8, before the decision (P1 standing 42 cm off the
     // axis then, 27.7 degrees): an anticipated EVADE and the rule's (the user's rule of 2026-12-18: a step during the
@@ -193,34 +203,35 @@ int wmain() {
     said = verdicts::MatchLeft(kTicksPerSecond);
     Check(Has(said[1], "judged=1 evaded=1 ") && Has(said[1], " not_stepping=0 ") && Has(said[3], "given=1 evaded=1 ") &&
               Has(said[3], " just=0 ") &&
-              Has(said[3],
-                  "of the 1 EVADEs: 1 whiffed, 0 hit, 0 blocked, 0 ended before their first active frame; 1 "
-                  "also EVADEs of the rule, 3.0 frame(s) sooner (3 at most) | the rule's EVADEs not "
-                  "anticipated: 0"),
+              Has(said[3], "of the 1 EVADEs: 1 confirmed by the verdict, 3.0 frame(s) sooner (3 at most); 0 hit, ") &&
+              Has(said[3], "the verdict's EVADEs not anticipated (shown at the verdict): 0 ("),
           "a step over before the decision: anticipated, the jab whiffed, the rule's EVADE too: " + said[1] + " | " +
               said[3]);
     seen = m.Seen(0);
-    Check(seen == " ahead@8'(evaded) EVADE@11'(1552) | pending 1'..11",
-          "for P1's afterimage: the anticipated verdict, then the EVADE, waited for from P1's step:" + seen);
+    Check(seen == " ahead@8'(evaded) +ahead@8' EVADE@11'(1552) | pending 1'..11",
+          "for P1's afterimage: shown at the anticipated verdict, then the EVADE, waited for from P1's step:" + seen);
     for (uint32_t k = 1; k <= 21; ++k) m.Frame(k, {.step = 4, .hit = true});
     said = verdicts::MatchLeft(kTicksPerSecond);
     Check(Has(said[1], " hit=1 ") && Has(said[3], "given=1 evaded=1 ") &&
               Has(said[3],
-                  "of the 1 EVADEs: 0 whiffed, 1 hit, 0 blocked, 0 ended before their first active frame; 0 "
-                  "also EVADEs of the rule"),
+                  "of the 1 EVADEs: 0 confirmed by the verdict, 0.0 frame(s) sooner (0 at most); 1 hit, 0 blocked, 0 "
+                  "refused by the verdict, 0 ended before their first active frame"),
           "P1 hit after an anticipated EVADE: " + said[3]);
     seen = m.Seen(0);
-    Check(seen == " ahead@8'(evaded) | pending 4'..10",
-          "the hit seen at the pair of the first active frame: no EVADE to wait for from there:" + seen);
+    Check(seen == " ahead@8'(evaded) +ahead@8' -refused@10'(hit) | pending 4'..10",
+          "the hit seen at the pair of the first active frame: taken away there, no EVADE to wait for:" + seen);
     for (uint32_t k = 1; k <= 21; ++k) m.Frame(k, {.step = 9, .speed = 40});
     said = verdicts::MatchLeft(kTicksPerSecond);
     Check(Has(said[1], "judged=1 evaded=1 ") && Has(said[1], " just=1 ") &&
               Has(said[3], "given=1 evaded=0 throw=0 homing=0 not_stepping=1 ") && Has(said[3], "of the 0 EVADEs: ") &&
-              Has(said[3], "| the rule's EVADEs not anticipated: 1"),
+              Has(said[3],
+                  "the verdict's EVADEs not anticipated (shown at the verdict): 1 (throw=0 homing=0 not_stepping=1 "
+                  "out_of_range=0 not_in_line=0 still_in_line=0 none "
+                  "given=0)"),
           "a step begun after the decision: the rule's EVADE, not anticipated: " + said[1] + " | " + said[3]);
     seen = m.Seen(0);
-    Check(seen == " ahead@8'(not_stepping) EVADE@11'(1552) | pending 9'..11",
-          "for P1's afterimage: not stepping at the decision, the EVADE waited for from P1's step:" + seen);
+    Check(seen == " ahead@8'(not_stepping) EVADE@11'(1552) +verdict@11' | pending 9'..11",
+          "for P1's afterimage: not stepping at the decision, shown at the EVADE, waited for from P1's step:" + seen);
 
     // The jab cut at its frame 9 (P2 stands again), after its anticipated verdict (frame 8), before its first active
     // frame (10): no verdict, the anticipated one left unanswered.
@@ -228,11 +239,12 @@ int wmain() {
     said = verdicts::MatchLeft(kTicksPerSecond);
     Check(Has(said[1], "judged=0 ") && Has(said[3], "given=1 evaded=1 ") &&
               Has(said[3],
-                  "of the 1 EVADEs: 0 whiffed, 0 hit, 0 blocked, 1 ended before their first active frame; 0 "
-                  "also EVADEs of the rule, 0.0 frame(s) sooner (0 at most)"),
+                  "of the 1 EVADEs: 0 confirmed by the verdict, 0.0 frame(s) sooner (0 at most); 0 hit, 0 blocked, 0 "
+                  "refused by the verdict, 1 ended before their first active frame"),
           "the jab cut after its anticipated verdict: counted as ended before its first active frame: " + said[3]);
     seen = m.Seen(0);
-    Check(seen == " ahead@8'(evaded) | pending 4'..9", "for P1's afterimage: the anticipated verdict only:" + seen);
+    Check(seen == " ahead@8'(evaded) +ahead@8' -ended@9' | pending 4'..9",
+          "for P1's afterimage: shown at the anticipated verdict, taken away at the jab's end:" + seen);
 
     // Other fighters: P2's player struct changes during the jab's active frame. Nothing of the jab is judged, whereas
     // the same judge would have decided it, cut inside its window.
@@ -248,6 +260,28 @@ int wmain() {
           "a new player struct: the move of the fighter gone is not judged, its anticipated verdict not counted: " +
               said[1] + " | " + said[3]);
     seen = m.Seen(0);
-    Check(seen == " ahead@8'(evaded) | pending 4'..11", "nor waited for once that fighter is gone:" + seen);
+    Check(seen == " ahead@8'(evaded) +ahead@8' | pending 4'..11",
+          "nor waited for once that fighter is gone (its anticipated reveal left as it is: other fighters, a new "
+          "match, end the echoes):" +
+              seen);
+
+    // evade_ahead = 0 (in a Zanzo.ini of the test's): no anticipated verdict, the EVADE shows the afterimage at the
+    // verdict, as before the anticipation.
+    const std::filesystem::path ini = std::filesystem::temp_directory_path() / L"zanzo_verdicts_test.ini";
+    std::ofstream(ini) << "evade_ahead = 0\n";
+    std::string report;
+    settings::Load(ini.wstring(), report);
+    Match n;
+    for (uint32_t k = 1; k <= 21; ++k) n.Frame(k, {.step = 4});
+    said = verdicts::MatchLeft(kTicksPerSecond);
+    seen = n.Seen(0);
+    std::error_code gone;
+    std::filesystem::remove(ini, gone);
+    Check(settings::Current().evadeAhead == 0 && Has(said[1], "judged=1 evaded=1 ") && Has(said[3], "given=0 ") &&
+              Has(said[3],
+                  "(shown at the verdict): 1 (throw=0 homing=0 not_stepping=0 out_of_range=0 not_in_line=0 "
+                  "still_in_line=0 none given=1)") &&
+              seen == " EVADE@11'(1552) +verdict@11' | pending 4'..11",
+          "evade_ahead 0: shown at the verdict, none anticipated:" + seen + " | " + said[3]);
     return testing::Verdict();
 }
