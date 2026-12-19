@@ -247,6 +247,60 @@ std::string Describe(const Anticipation& a, const char* attacker, const char* de
     return b;
 }
 
+const char* Name(Cue::Kind k) {
+    switch (k) {
+        case Cue::Kind::Ahead:
+            return "ahead";
+        case Cue::Kind::Verdict:
+            return "verdict";
+        case Cue::Kind::Refused:
+            return "refused";
+        case Cue::Kind::Ended:
+            return "ended";
+        case Cue::Kind::Withdrawn:
+            return "withdrawn";
+    }
+    return "?";
+}
+
+std::string Describe(const Cue& c, const char* attacker, const char* defender) {
+    char b[160];
+    const char* word = c.kind == Cue::Kind::Ahead ? "ANTICIPATE " : c.kind == Cue::Kind::Verdict ? "EVADE " : "";
+    const int n = snprintf(b, sizeof b, "%s%s vs %s move %u (", word, attacker, defender, c.move);
+    const size_t at = n > 0 ? std::min(static_cast<size_t>(n), sizeof b - 1) : 0;
+    switch (c.kind) {
+        case Cue::Kind::Ahead:
+            snprintf(b + at, sizeof b - at, "%u frame(s) before its first active frame)", c.ahead);
+            break;
+        case Cue::Kind::Verdict:
+            snprintf(b + at, sizeof b - at, "at the verdict)");
+            break;
+        case Cue::Kind::Refused:
+            if (c.why == Reason::Hit || c.why == Reason::Blocked)
+                snprintf(b + at, sizeof b - at, "%s after its anticipated EVADE)", Name(c.why));
+            else
+                snprintf(b + at, sizeof b - at, "the verdict: %s)", Name(c.why));
+            break;
+        case Cue::Kind::Ended:
+            snprintf(b + at, sizeof b - at, "ended before its first active frame)");
+            break;
+        case Cue::Kind::Withdrawn:
+            snprintf(b + at, sizeof b - at, "withdrawn by a rollback)");
+            break;
+    }
+    return b;
+}
+
+bool Cues::Drop(uint32_t move) {
+    for (int i = n_ - 1; i >= 0; --i) {
+        if (!at_[i].Shows() || at_[i].move != move) continue;
+        for (int j = i + 1; j < n_; ++j) at_[j - 1] = at_[j];
+        --n_;
+        return true;
+    }
+    return false;
+}
+
 std::string Outcome(const Anticipation& a, const Verdict* v, const char* attacker, const char* defender) {
     char b[256];
     const int n = snprintf(b, sizeof b, "ANTICIPATED %s vs %s move %u active %u-%u: %s %u frame(s) ahead -> ", attacker,
@@ -338,6 +392,20 @@ void Judge::Anticipate(const Fighter& a, const Fighter& d, bool before) {
     at_.anticipated = true;
     at_.anticipatedAt = frames_;
     anticipated_ = x;
+    if (x.reason == Reason::Evaded) Show(Cue::Kind::Ahead, x.ahead);
+}
+
+void Judge::Show(Cue::Kind kind, uint32_t ahead) {
+    at_.shown = true;
+    at_.shownAt = frames_;
+    cues_.Add({.kind = kind, .move = at_.move, .ahead = ahead});
+}
+
+void Judge::Unshow(Cue::Kind kind, Reason why) {
+    if (!at_.shown) return;
+    at_.shown = false;
+    if (at_.shownAt == frames_ && cues_.Drop(at_.move)) return;  // shown at this very frame: as if never
+    cues_.Add({.kind = kind, .move = at_.move, .why = why});
 }
 
 std::optional<Verdict> Judge::Close() {
@@ -347,6 +415,10 @@ std::optional<Verdict> Judge::Close() {
     v.waited = static_cast<uint32_t>(frames_ - at_.activatedAt);
     v.contact = at_.contact;
     if (at_.anticipated) v.anticipated = at_.ahead;
+    if (v.reason != Reason::Evaded)
+        Unshow(Cue::Kind::Refused, v.reason);  // (a contact took it back as soon as it showed)
+    else if (!at_.shown)
+        Show(Cue::Kind::Verdict, 0);  // the anticipated verdict did not show it: no evade without its afterimage
     at_.decided = true;
     given_ = v;
     givenAt_ = frames_;
@@ -357,6 +429,7 @@ void Judge::Touch(const Fighter& d) {
     if (d.contact != at_.contact && (d.contact == Contact::Hit || at_.contact == Contact::None)) {
         at_.contact = d.contact;
         at_.contactAt = frames_;
+        Unshow(Cue::Kind::Refused, d.contact == Contact::Hit ? Reason::Hit : Reason::Blocked);
     }
 }
 
@@ -365,6 +438,7 @@ std::optional<Verdict> Judge::Feed(const Fighter& a, const Fighter& d) {
     step_.Feed(d.step, frames_);
     anticipated_.reset();
     unanswered_.reset();
+    cues_.Clear();
     std::optional<Verdict> out = Advance(a, d, lastAt_ && lastAt_ + 1 == frames_);
     lastA_ = a;
     lastD_ = d;
@@ -382,8 +456,10 @@ std::optional<Verdict> Judge::Advance(const Fighter& a, const Fighter& d, bool b
             out = Close();
         } else if (!at_.active && at_.anticipated) {
             unanswered_ = at_.ahead;  // ended before its first active frame: no verdict to carry it
+            Unshow(Cue::Kind::Ended, Reason::Evaded);
         }
-        at_ = Attempt{};  // ended before it: nothing to say
+        prior_ = {.on = at_.shown, .at = at_.shownAt, .move = at_.move};  // stands, unless a rollback undoes it
+        at_ = Attempt{};                                                  // ended before it: nothing to say
     }
     // An attack from its start-up, or at the latest its first active frame: what comes later has no start to judge by.
     if (!at_.on && IsAttack(a) && a.moveFrame <= a.activeStart) Open(a, d);
@@ -410,6 +486,16 @@ std::optional<Verdict> Judge::Rewind(uint32_t frames) {
     lastAt_ = 0;  // the frame before the replay's first is not kept
     std::optional<Verdict> withdrawn;
     if (given_ && givenAt_ > to) withdrawn = std::exchange(given_, std::nullopt);
+    // An afterimage shown in the frames undone is taken back: the replay shows it again if it evades again.
+    cues_.Clear();
+    if (prior_.on && prior_.at > to) {
+        prior_.on = false;
+        cues_.Add({.kind = Cue::Kind::Withdrawn, .move = prior_.move});
+    }
+    if (at_.on && at_.shown && at_.shownAt > to) {
+        at_.shown = false;
+        cues_.Add({.kind = Cue::Kind::Withdrawn, .move = at_.move});
+    }
     if (!at_.on) return withdrawn;
     if (at_.openedAt > to) {  // the move started in the frames undone
         at_ = Attempt{};

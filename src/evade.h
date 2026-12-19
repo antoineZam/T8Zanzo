@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -169,6 +170,53 @@ std::string Describe(const Verdict& v, const char* attacker, const char* defende
 // frame, where both will be at the first active frame, the step that counted ("(the earliest)" after the frames
 // ahead: given at once; "over" when D's step ended before; "no step").
 std::string Describe(const Anticipation& a, const char* attacker, const char* defender);
+// What an attack does to D's afterimage (src/ghosts.*): an evade shows it, at its anticipated verdict or, when that did
+// not show it, at its verdict (no evade goes without its afterimage); one shown is taken away (a short fade) once it
+// no longer stands: the attack touched D in its window (as soon as D shows it) or its verdict refused it, the attack
+// ended before its first active frame, or a rollback undid the frame it was shown at. Whether the afterimage is then
+// seen is the echo's: one shown by another evade stays.
+struct Cue {
+    enum class Kind : uint8_t {
+        Ahead,      // shown at the anticipated verdict, an EVADE
+        Verdict,    // shown at the verdict, an EVADE its anticipated verdict did not show (or none was given)
+        Refused,    // taken away: the anticipated EVADE's attack touched D (hit, blocked), or its verdict refused it
+        Ended,      // taken away: the anticipated EVADE's attack ended before its first active frame
+        Withdrawn,  // taken away: a rollback undid the frame it was shown at
+    };
+    Kind kind = Kind::Ahead;
+    uint32_t move = 0;
+    uint32_t ahead = 0;           // Ahead: frames before the first active frame
+    Reason why = Reason::Evaded;  // Refused: hit, blocked (the contact), or the verdict's reason (homing, out_of_range)
+    bool Shows() const { return kind == Kind::Ahead || kind == Kind::Verdict; }
+};
+constexpr int kCueKinds = static_cast<int>(Cue::Kind::Withdrawn) + 1;
+const char* Name(Cue::Kind k);  // "ahead", "verdict", "refused", "ended", "withdrawn"
+// "ANTICIPATE P2 vs P1 move 1552 (2 frame(s) before its first active frame)", "EVADE P2 vs P1 move 1552 (at the
+// verdict)"; "P2 vs P1 move 1552 (hit after its anticipated EVADE)", "(the verdict: out_of_range)", "(ended before its
+// first active frame)", "(withdrawn by a rollback)".
+std::string Describe(const Cue& c, const char* attacker, const char* defender);
+
+// The cues of a frame fed, or of a Rewind, in their order: two at most (the attack ending and the next one; the
+// previous attack's and the current one's), four with a Rewind's and its replayed frame's together.
+class Cues {
+   public:
+    void Add(const Cue& c) {
+        if (n_ < kMax) at_[n_++] = c;
+    }
+    // Takes back the last cue that shows the afterimage for `move`: true if there was one.
+    bool Drop(uint32_t move);
+    void Clear() { n_ = 0; }
+    const Cue* begin() const { return at_.data(); }
+    const Cue* end() const { return at_.data() + n_; }
+    int size() const { return n_; }
+    bool empty() const { return n_ == 0; }
+
+   private:
+    static constexpr int kMax = 4;
+    std::array<Cue, kMax> at_{};
+    int n_ = 0;
+};
+
 // "ANTICIPATED P2 vs P1 move 1552 active 10-10: JUST 2 frame(s) ahead -> whiffed; the verdict: EVADE (JUST), 3
 // frame(s) later" (or "-> hit; the verdict: NO_EVADE (hit), ..."): what the attack then did and what the verdict
 // said, `v` the verdict on the move; with no verdict, "-> the move ended before its first active frame".
@@ -198,6 +246,11 @@ class Judge {
     // An anticipated verdict on a move that ended at the frame fed last, before its first active frame: no verdict
     // will carry it.
     const std::optional<Anticipation>& Unanswered() const { return unanswered_; }
+    // What A's attacks did to D's afterimage at the frame fed last, or at the last Rewind (Cue): shown at an
+    // anticipated EVADE, or at the verdict's EVADE it did not show; taken away when that does not stand. A reveal and
+    // its taking back at the same frame (an attack whose start-up is too short to be anticipated before its contact
+    // shows) make no cue.
+    const Cues& Cued() const { return cues_; }
     // A rollback of `frames` frames: the frames to come replay them. What was seen in the frames undone is forgotten
     // (the move's start, its first active frame, a contact, D's step, a verdict); what came before them stays. The
     // latest verdict, if it was given in the frames undone: it is withdrawn (its ghost goes, it is not counted), the
@@ -216,9 +269,10 @@ class Judge {
         bool on = false, active = false, decided = false;  // active: its first active frame was seen
         bool homing = false;                               // a frame of its start-up said it homes in
         bool anticipated = false;                          // its anticipated verdict was given
+        bool shown = false;                                // an evade of it shows D's afterimage (Cued)
         uint32_t move = 0, lastFrame = 0;
         uint32_t steppedFrom = 0;  // A's move frame D was first seen stepping at, from the move's start on (C4)
-        uint64_t openedAt = 0, activatedAt = 0, contactAt = 0, anticipatedAt = 0;  // when, in frames fed
+        uint64_t openedAt = 0, activatedAt = 0, contactAt = 0, anticipatedAt = 0, shownAt = 0;  // when, in frames fed
         uint64_t steppedAt = 0, stepBegan = 0;  // when D was first seen stepping, and when that step began (0: never)
         Fighter startA, startD;
         Verdict v;
@@ -238,6 +292,8 @@ class Judge {
     // fed) to tell how they go on.
     void Anticipate(const Fighter& a, const Fighter& d, bool before);
     std::optional<Verdict> Advance(const Fighter& a, const Fighter& d, bool before);  // Feed, once the frame is counted
+    void Show(Cue::Kind kind, uint32_t ahead);  // an evade of the attempt shows D's afterimage now
+    void Unshow(Cue::Kind kind, Reason why);    // the one it shows does not stand
 
     Rules rules_;
     Attempt at_;
@@ -248,6 +304,12 @@ class Judge {
     Fighter lastA_, lastD_;  // A and D at the frame fed last (lastAt_; 0: not kept)
     uint64_t lastAt_ = 0;
     std::optional<Anticipation> anticipated_, unanswered_;  // given or left without a verdict at the frame fed last
+    Cues cues_;
+    struct Shown {  // the afterimage shown by the attempt that ended last, as long as it stands: a rollback may undo it
+        bool on = false;
+        uint64_t at = 0;
+        uint32_t move = 0;
+    } prior_;
 };
 
 }  // namespace zanzo::evade
