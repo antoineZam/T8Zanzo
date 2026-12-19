@@ -137,6 +137,8 @@ int wmain() {
           "the dummy's jab sidestepped 6 frames before its first active frame: one just evade, 21 game frames judged "
           "once each though each came at two passes: " +
               said[1]);
+    Check(Has(said[1], " not_stepping=0 out_of_range=0 just=1 ") && !Has(said[1], "in_line"),
+          "the verdict's reasons only: the line is the anticipated verdict's: " + said[1]);
     Check(said[0].starts_with("EVADE P1 vs P2 judged=0 ") && Has(said[0], " frames=21"),
           "P1 attacked nothing: " + said[0]);
     Check(Has(said[1],

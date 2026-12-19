@@ -416,6 +416,15 @@ int Run() {
         const echo::Step last = q.Feed(Sidestep(6), false);
         Check(at && last.over && last.dropped,
               "a cancel of 1 frame: hidden at once, then dropped, nothing awaiting it");
+        Echo h;  // hidden again after its fade-out: it waits as long as an evade may show it, past the life it had
+        h.Start(r);
+        for (int k = 0; k <= 12; ++k) h.Feed(Sidestep(k), true);
+        h.Reveal();
+        h.Withdraw();
+        bool waits = true;
+        for (int k = 13; k <= 70; ++k) waits = waits && !h.Feed(Sidestep(k), true).over;
+        Check(waits && h.On() && !h.Visible() && h.RevealedAt() == -1,
+              "faded out, then awaited for 58 frames: still there, unseen, as if never shown | " + h.Describe());
     }
     {
         // How the pose shown goes, frame by frame: the sidestep shown from its first frame, 8 frames late, for 40
