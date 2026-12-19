@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "assets.h"
 #include "echo.h"
 #include "evade.h"
 #include "fighters.h"
@@ -854,10 +855,13 @@ void ResolveLook(std::string& report) {
             look->baseNumber = number;
         }
     }
+    // The base chosen, for the black mist (M0): its path (what ghost_base_path takes) and the parameters of each
+    // instance down to its base material, with the textures they bind.
     look->report = "ghost_base" + (bases.empty() ? std::string(" none") : bases) +
                    (look->base ? " -> " + look->baseName : std::string(" -> none loaded")) + ", ghost_material " +
                    std::to_string(st.ghostMaterial) + " | parameters found:" + (found.empty() ? " none" : found) +
-                   (missing.empty() ? "" : " | NOT in the name pool (no material loaded has them):" + missing);
+                   (missing.empty() ? "" : " | NOT in the name pool (no material loaded has them):" + missing) +
+                   (look->base ? " | base " + materials::Details(look->base) : "");
     report = look->report;
     g_look.store(look.get(), std::memory_order_release);
     g_looks.push_back(std::move(look));
@@ -1006,6 +1010,7 @@ void Play(const state::Sides& now, const verdicts::Defenders& rule, bool callsAl
     for (int s = 0; s < 2; ++s)
         if (const std::optional<state::Fighter>& f = now[s])
             stepStarts[s] = g.sides[s].steps.Feed(evade::StepOf(f->complexState), f->frame);
+    if (running && callsAllowed) assets::Pass(match);  // ghost_base_path: loaded at the match's first pass
     if (!running || g.off || !callsAllowed) return;
     if (!g.host || !ue::IsLiveObject(g.host)) {
         if (!settings::Current().ghosts) return;
