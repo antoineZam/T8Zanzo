@@ -404,6 +404,16 @@ bool Parms::Take(const char* name, void* dst, size_t size) const {
     return true;
 }
 
+bool Parms::CopyFrom(const char* name, const Parms& from, const char* fromName, const char* type) {
+    const Param* src = from.layout_->Find(fromName);
+    if (!src || src->offset < 0 || src->size <= 0 ||
+        static_cast<size_t>(src->offset) + static_cast<size_t>(src->size) > from.size_) {
+        Fail(name, std::string("no ") + fromName + " to copy");
+        return false;
+    }
+    return Put(name, from.buf_ + src->offset, static_cast<size_t>(src->size), type);
+}
+
 bool IsA(uintptr_t obj, uintptr_t cls) {
     uintptr_t c = RdOr<uintptr_t>(obj + kObjClass, 0);
     for (int i = 0; c && i < 32; ++i, c = RdOr<uintptr_t>(c + kStructSuper, 0))
@@ -419,6 +429,28 @@ bool IsLiveObject(uintptr_t obj) {
 
 namespace {
 
+constexpr int32_t kRootSet = 1 << 30;  // EInternalObjectFlags::RootSet
+constexpr int kItemFlags = 8;          // FUObjectItem: Object, then Flags
+
+// The FUObjectItem of a live object (0 if none): where ObjectAt reads it.
+uintptr_t ItemOf(uintptr_t obj) {
+    if (!IsLiveObject(obj) || E.itemSize < 0x10) return 0;
+    const int32_t index = RdOr<int32_t>(obj + kObjIndex, -1);
+    const uintptr_t chunks = RdOr<uintptr_t>(E.objects + 0x10, 0);
+    const uintptr_t chunk = RdOr<uintptr_t>(chunks + static_cast<uintptr_t>(index / 0x10000) * 8, 0);
+    const uintptr_t item = chunk ? chunk + static_cast<uintptr_t>(index % 0x10000) * E.itemSize : 0;
+    return item && RdOr<uintptr_t>(item, 0) == obj ? item : 0;
+}
+
+bool OrFlags(uintptr_t at, int32_t bits) {
+    __try {
+        InterlockedOr(reinterpret_cast<volatile LONG*>(at), bits);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 using ProcessEventFn = void(__fastcall*)(uintptr_t obj, uintptr_t func, void* parms);
 
 bool CallRaw(ProcessEventFn pe, uintptr_t obj, uintptr_t func, void* parms, Fault& fault) {
@@ -431,6 +463,16 @@ bool CallRaw(ProcessEventFn pe, uintptr_t obj, uintptr_t func, void* parms, Faul
 }
 
 }  // namespace
+
+bool AddToRoot(uintptr_t obj) {
+    const uintptr_t item = ItemOf(obj);
+    return item && OrFlags(item + kItemFlags, kRootSet);
+}
+
+bool IsRooted(uintptr_t obj) {
+    const uintptr_t item = ItemOf(obj);
+    return item && (RdOr<int32_t>(item + kItemFlags, 0) & kRootSet) != 0;
+}
 
 bool Call(uintptr_t obj, uintptr_t func, void* parms, Fault* fault) {
     if (!E.processEvent || !obj || !func) return false;

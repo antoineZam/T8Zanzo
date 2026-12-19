@@ -125,6 +125,9 @@ class Parms {
         static_assert(std::is_trivially_copyable_v<T>);
         return Take(name, &value, sizeof value);
     }
+    // Another call's parameter (a struct whose size reflection gives: FSoftObjectPath, TSoftObjectPtr) given as
+    // this one's: its bytes copied when both are there with the same size (and this one's type, when given).
+    bool CopyFrom(const char* name, const Parms& from, const char* fromName, const char* type = nullptr);
     void* Data() { return buf_; }
     size_t Size() const { return size_; }
     bool Ok() const { return layout_->Ok() && errors_.empty(); }
@@ -146,6 +149,12 @@ bool IsA(uintptr_t obj, uintptr_t cls);
 // obj is a live object: its InternalIndex, within the array's count, points back to it in GUObjectArray (an object
 // destroyed since is not).
 bool IsLiveObject(uintptr_t obj);
+
+// UObject::AddToRoot: the object kept loaded for the session, the garbage collector never takes it
+// (EInternalObjectFlags RootSet, 1 << 30 in UE 5.0-5.2, in its FUObjectItem's flags). Game thread (the collector runs
+// there). False if its item is not found where its InternalIndex says.
+bool AddToRoot(uintptr_t obj);
+bool IsRooted(uintptr_t obj);
 
 // UObject::ProcessEvent(obj, func, parms) on the calling thread, which must be the game thread: from the hook's
 // callback (a ProcessEvent this causes on a hooked object does not run the callback again). False if it faulted (the

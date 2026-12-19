@@ -3,7 +3,8 @@
 // given, match; a wrong name, size or type is refused and kept for the log; ReturnValue read back. Parameters that end
 // past the size the function gives, or a size over what a call holds, are an error of the layout from the start. Each
 // call's parameters are its own (setting one leaves the others and the layout as they are), and making, setting and
-// reading them allocates nothing.
+// reading them allocates nothing. A struct is copied whole from one call's parameters into another's when its size
+// and type match.
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -136,6 +137,31 @@ int wmain() {
     Check(!huge.Ok() && huge.Error() == "(parameters): 600 bytes, more than the 512 a call holds" &&
               onHuge.Size() == 0 && !onHuge.Ok(),
           "a function taking more than a call holds: an error, no buffer: " + huge.Error());
+
+    // A struct of the size reflection gives, copied whole from one call's return value to the next call's parameter
+    // (ghost_base_path: MakeSoftObjectPath's FSoftObjectPath into Conv_SoftObjPathToSoftObjRef, 32 bytes on UE 5.1+).
+    const ue::Layout make({{"PathString", "StrProperty", 0x0, 16}, {"ReturnValue", "StructProperty", 0x10, 32}}, 0x30);
+    const ue::Layout conv(
+        {{"SoftObjectPath", "StructProperty", 0x0, 32}, {"ReturnValue", "SoftObjectProperty", 0x20, 40}}, 0x48);
+    const ue::Layout shorter({{"SoftObjectPath", "StructProperty", 0x0, 24}}, 0x18);
+    ue::Parms returned(make), into(conv), wrongSize(shorter);
+    uint8_t path[32];
+    for (size_t i = 0; i < sizeof path; ++i) path[i] = static_cast<uint8_t>(i + 1);
+    memcpy(static_cast<uint8_t*>(returned.Data()) + 0x10, path, sizeof path);  // what the call wrote back
+    Check(into.CopyFrom("SoftObjectPath", returned, "ReturnValue", "StructProperty") && into.Ok() &&
+              memcmp(into.Data(), path, sizeof path) == 0 && At<uint64_t>(into, 0x20) == 0,
+          "a 32-byte struct copied from a return value into the next call, the rest left as it was");
+    Check(!wrongSize.CopyFrom("SoftObjectPath", returned, "ReturnValue") &&
+              wrongSize.Errors() == "SoftObjectPath: 32 bytes given, 24 expected",
+          "into a parameter of another size: refused: " + wrongSize.Errors());
+    ue::Parms typed(conv);
+    Check(!typed.CopyFrom("SoftObjectPath", returned, "ReturnValue", "SoftObjectProperty") &&
+              typed.Errors() == "SoftObjectPath: StructProperty, not SoftObjectProperty",
+          "of another type than the one asked: refused: " + typed.Errors());
+    ue::Parms absent(conv);
+    Check(!absent.CopyFrom("SoftObjectPath", returned, "Nothing") &&
+              absent.Errors() == "SoftObjectPath: no Nothing to copy",
+          "from a parameter the other call does not have: refused: " + absent.Errors());
 
     const ue::Layout none = ue::Layout::For(0), unread;
     ue::Parms onNone(none);
