@@ -13,7 +13,8 @@
 // Zanzo.ini's evade = 0, every step's echo is shown from its first frame. When the fighter stops moving it stays on
 // the last pose it replayed; when the fighter moves again (another step, a dash) it follows that too, from where it
 // stopped (src/echo.* decides, frame by frame). A step during the echo does not start another one. A jump or a crouch
-// is no step: no echo. A rollback that withdraws the EVADE hides the echo again, the replay's verdict decides. The
+// is no step: no echo. A rollback that withdraws the EVADE fades the echo out (GHOST_CANCEL: 4 frames, then hidden),
+// the replay's verdict decides (an EVADE again during the fade-out has it whole at once). The
 // copies live in a host actor spawned at the start of each match: for each side a ring of ghost_delay + 1 copies (a
 // copy can only take the pose of the moment), made a copy a frame from then, never all in one frame (an echo started
 // before the ring is whole makes the copy it writes), each a PoseableMeshComponent for the body (posed from the
@@ -41,8 +42,9 @@ void ResolveLook(std::string& report);
 std::string MatchLeft();
 
 // What the echoes were after a pass, for its cost (main.cpp's STATS TIME): none, one followed unseen at least, one
-// shown.
-enum class Load : uint8_t { None, Hidden, Shown };
+// shown, one fading out after its reveal was withdrawn.
+enum class Load : uint8_t { None, Hidden, Shown, Fading };
+constexpr int kLoads = static_cast<int>(Load::Fading) + 1;
 
 // Game thread, from the hook's callback, after the tracker saw a new frame and the evade rule judged it: spawns the
 // host, shows or hides again a side's echo as `rule` says of the side as the defender at this pass, starts a side's

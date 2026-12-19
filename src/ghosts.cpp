@@ -155,6 +155,7 @@ struct Side {
     const GhostLook* midLook = nullptr;
     bool ghost = false;  // this echo wears it (and fades); otherwise the fighter's own materials
     float opacity = 0;   // at the echo's start
+    float lit = 0;       // the opacity its parameters were last set to
     // Game calls of the echo, for the log: at its start, at most in a frame while its copies get ready (their first
     // write: meshes, materials), at most in a frame after; and the time of each (ticks): its start's, its longest
     // frame's while the copies get ready and after (the most calls and the longest time may be two frames).
@@ -647,10 +648,9 @@ void Judged(Side& side, int s, const verdicts::Defender& rule) {
     echo::Echo& e = side.echo;
     const bool waits = e.On() && e.RulesInForce().hidden;
     if (rule.withdrawn && waits && e.Withdraw())
-        Log("GHOST_HIDE P%d at frame %d of its step: the EVADE it was shown for is withdrawn by a rollback (shown "
-            "again "
-            "if the replay evades)",
-            s + 1, e.Age());
+        Log("GHOST_CANCEL P%d at frame %d of its step: the EVADE it was shown for is withdrawn by a rollback, fading "
+            "out over %d frames (shown again if the replay evades)",
+            s + 1, e.Age(), e.RulesInForce().cancel);
     if (!rule.evaded) return;
     const settings::Settings& st = settings::Current();
     char evade[64];
@@ -663,7 +663,7 @@ void Judged(Side& side, int s, const verdicts::Defender& rule) {
         return;
     }
     if (!waits) return;  // shown from its first frame
-    const bool first = e.RevealedAt() < 0;
+    const bool first = e.ShownFrom() < 0;
     if (!e.Reveal()) {  // not what shows it: a withdrawal of this EVADE leaves it shown
         Log("GHOST_SHOW P%d already shown on %s (from frame %d of its step)", s + 1, evade, e.RevealedAt());
         return;
@@ -679,24 +679,39 @@ bool Hide(Side& side) {
     return shown < 0 || SetVisible(side.ring[shown].body, false);
 }
 
-// The copy the game shows for the side made the one its echo shows now (none: hidden, or over), once a pass's calls are
-// made: one copy hidden and one shown at most, so the pose on screen changes once a frame. The copy shown is put where
-// its fighter was when it took its pose, the body first (the rigid pieces hang from it).
+// The ghost's opacity made the echo's: as painted at its start for the first half of its life, then down to 0 when its
+// time is up (ghost_fade), and down to 0 over the frames of a fade-out after a Withdraw; set when it changes (once a
+// frame at most while it fades, never while it is whole), so a reveal during a fade-out has it whole again at once.
+bool Light(Side& side) {
+    const echo::Echo& e = side.echo;
+    if (!side.ghost || !e.Visible()) return true;
+    const float want = side.opacity * (settings::Current().ghostFade ? e.Fade() : 1.0F) * e.Fading();
+    if (want == side.lit) return true;
+    for (const ue::FName& n : side.midLook->opacities)  // the names its MID was painted with
+        if (!SetScalar(side.mid, n, want)) return false;
+    side.lit = want;
+    return true;
+}
+
+// The copy the game shows for the side made the one its echo shows now (none: hidden, or over), and its opacity, once a
+// pass's calls are made: one copy hidden and one shown at most, so the pose on screen changes once a frame. The copy
+// shown is put where its fighter was when it took its pose, the body first (the rigid pieces hang from it).
 bool Sync(Side& side) {
     const int want = side.echo.Showing();
-    if (want == side.visible) return true;
-    if (!Hide(side)) return false;
-    if (want < 0) return true;
-    Copy& c = side.ring[want];
-    if (!c.placed) {
-        if (!PlaceAt(c.body, c.at)) return false;
-        for (size_t i = 0; i < kMaxRigid; ++i)
-            if (c.rigidKnown[i] && !PlaceAt(c.rigid[i], c.rigidAt[i])) return false;
-        c.placed = true;
+    if (want != side.visible) {
+        if (!Hide(side)) return false;
+        if (want < 0) return true;
+        Copy& c = side.ring[want];
+        if (!c.placed) {
+            if (!PlaceAt(c.body, c.at)) return false;
+            for (size_t i = 0; i < kMaxRigid; ++i)
+                if (c.rigidKnown[i] && !PlaceAt(c.rigid[i], c.rigidAt[i])) return false;
+            c.placed = true;
+        }
+        if (!SetVisible(c.body, true)) return false;
+        side.visible = want;
     }
-    if (!SetVisible(c.body, true)) return false;
-    side.visible = want;
-    return true;
+    return Light(side);
 }
 
 // A step begins on a side with no echo: one starts from its fighter as it is now (if its meshes are known yet), hidden
@@ -722,7 +737,7 @@ bool StartEcho(int s) {
             side.midLook = &paint;
         }
         if (!Paint(side.mid, paint, st.ghostOpacity)) return false;
-        side.opacity = st.ghostOpacity;
+        side.opacity = side.lit = st.ghostOpacity;
         side.ghost = true;
     }
     side.look = std::move(look);
@@ -737,8 +752,8 @@ bool StartEcho(int s) {
 
 // A frame of the side's echo: the fighter as it is now copied into the copy the ring writes (its pose; its place and
 // its rigid pieces' kept for when it is shown), the copy shown until now hidden first (it is that one); nothing while
-// it is frozen (the fighter stands still). Sync then shows the copy of `delay` frames ago. Then the fade. `awaited`: an
-// evade may still show it.
+// it is frozen (the fighter stands still). Sync then shows the copy of `delay` frames ago, faded as it is then.
+// `awaited`: an evade may still show it.
 bool EchoFrame(int s, uint32_t move, bool on, bool awaited) {
     Side& side = g.sides[s];
     const fighters::Look& look = side.look;
@@ -775,11 +790,6 @@ bool EchoFrame(int s, uint32_t move, bool on, bool awaited) {
         }
         c.placed = false;
     }
-    // The ghost fades: its opacity as painted at the start for the first half of its life, then down to 0 when its time
-    // is up.
-    if (const float left = side.echo.Fade(); side.ghost && settings::Current().ghostFade && left < 1.0F)
-        for (const ue::FName& n : side.midLook->opacities)  // the names its MID was painted with
-            if (!SetScalar(side.mid, n, side.opacity * left)) return false;
     return true;
 }
 
@@ -897,8 +907,10 @@ namespace {
 // The echoes after a pass: the most seen of the two sides'.
 Load Held() {
     Load most = Load::None;
-    for (const Side& side : g.sides)
-        if (side.echo.On()) most = std::max(most, side.echo.Visible() ? Load::Shown : Load::Hidden);
+    for (const Side& side : g.sides) {
+        const echo::Echo& e = side.echo;
+        if (e.On()) most = std::max(most, !e.Visible() ? Load::Hidden : e.Cancelling() ? Load::Fading : Load::Shown);
+    }
     return most;
 }
 

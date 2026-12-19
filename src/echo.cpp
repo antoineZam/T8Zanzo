@@ -11,28 +11,43 @@ void Echo::Start(const Rules& rules) {
     if (rules_.delay < 1) rules_.delay = 1;
     if (rules_.delay > kMaxDelay) rules_.delay = kMaxDelay;
     if (rules_.life < 1) rules_.life = 1;
+    if (rules_.cancel < 1) rules_.cancel = 1;
     on_ = true;
     if (!rules_.hidden) {  // seen from its first frame
         visible_ = true;
-        revealedAt_ = 0;
+        revealedAt_ = shownFrom_ = 0;
     }
     Stepped();
 }
 
 bool Echo::Reveal() {
-    if (!on_) return false;
-    revealing_ = !visible_;
-    if (visible_) return false;  // already shown (by an earlier reveal)
-    visible_ = true;
-    if (revealedAt_ < 0) revealedAt_ = k_ + 1;
+    if (!on_ || !rules_.hidden) return false;
+    ++reveals_;
+    if (visible_ && !Cancelling()) return false;  // already shown (by an earlier reveal)
+    cancelStep_ = 0;                              // fading out: whole again, its life going on
+    if (!visible_) {
+        visible_ = true;
+        revealedAt_ = k_ + 1;
+        if (shownFrom_ < 0) shownFrom_ = revealedAt_;
+    }
     return true;
 }
 
 bool Echo::Withdraw() {
-    if (!on_ || !revealing_) return false;
-    revealing_ = visible_ = false;
-    hiddenAt_ = k_;
+    if (!on_ || reveals_ == 0) return false;  // none to take back
+    --reveals_;
+    if (reveals_ > 0) return false;  // another one still shows it
+    withdrawnAt_ = k_;
+    FadeOut();
     return true;
+}
+
+void Echo::FadeOut() {
+    if (++cancelStep_ < rules_.cancel) return;
+    visible_ = false;  // gone: hidden again, as if never shown (a later Reveal starts a whole life)
+    cancelStep_ = 0;
+    revealedAt_ = -1;
+    goneAt_ = k_;
 }
 
 void Echo::Stepped() {
@@ -42,7 +57,8 @@ void Echo::Stepped() {
 }
 
 void Echo::Stop() {
-    on_ = visible_ = revealing_ = false;
+    on_ = visible_ = false;
+    reveals_ = cancelStep_ = 0;
     shown_ = -1;
 }
 
@@ -69,7 +85,8 @@ Step Echo::Feed(const Sample& now, bool awaited) {
         if (movingFrom_ < 0 && moved >= rules_.moving) movingFrom_ = k_;
     }
     last_ = now;
-    // Its time is up (counted from when it was first shown), or it is hidden and no evade can show it any more.
+    if (Cancelling()) FadeOut();
+    // Its time is up (counted from when it was shown), or it is hidden and no evade can show it any more.
     const bool timeUp = revealedAt_ >= 0 && k_ - revealedAt_ >= rules_.life;
     if (timeUp || (!visible_ && !awaited)) {
         out.over = true;
@@ -117,6 +134,10 @@ void Echo::Follow(double moved, Step& out) {
     shown_ = echo::Shown(v_, rules_.delay);  // hidden, the ring goes on all the same: a Reveal shows it at once
 }
 
+float Echo::Fading() const {
+    return cancelStep_ ? static_cast<float>(rules_.cancel - cancelStep_) / static_cast<float>(rules_.cancel) : 1.0F;
+}
+
 float Echo::Fade() const {
     if (revealedAt_ < 0) return 1.0F;
     const float life = static_cast<float>(rules_.life), half = life / 2;
@@ -130,9 +151,11 @@ std::string Echo::Describe() const {
     char b[256];
     snprintf(b, sizeof b, "delay %d, life %d, %d frame(s), ", rules_.delay, rules_.life, k_ + 1);
     std::string out = b;
-    out += revealedAt_ < 0 ? "never shown" : "shown from " + std::to_string(revealedAt_);
-    if (hiddenAt_ >= 0) out += ", hidden again at " + std::to_string(hiddenAt_);
-    if (revealedAt_ >= 0) {
+    out += shownFrom_ < 0 ? "never shown" : "shown from " + std::to_string(shownFrom_);
+    if (withdrawnAt_ >= 0) out += ", withdrawn at " + std::to_string(withdrawnAt_);
+    if (goneAt_ >= withdrawnAt_ && goneAt_ >= 0) out += ", gone at " + std::to_string(goneAt_);
+    if (revealedAt_ > shownFrom_) out += ", shown again from " + std::to_string(revealedAt_);
+    if (shownFrom_ >= 0) {
         snprintf(b, sizeof b, " (%d new pose(s), %d waiting)", seen_.fresh, seen_.waiting);
         out += b;
     }

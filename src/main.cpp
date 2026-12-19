@@ -91,10 +91,10 @@ state::Latest g_latest;
 // What the mod costs the game thread, counted at every pass of the hook and written when the match is left (STATS
 // TIME): a pass without a new frame (the fighters' frame counters only), and one with a new frame, whole and in its
 // parts: reading the fighters, the evade rule (and its passes that gave an anticipated verdict), the afterimage by
-// what it held (no echo, an echo followed unseen, one shown). And how regularly each fighter's frames come (from one
-// game frame to the next).
+// what it held (no echo, an echo followed unseen, one shown, one fading out after a withdrawn reveal). And how
+// regularly each fighter's frames come (from one game frame to the next).
 struct PassTimes {
-    perf::Stat idle, frame, reading, rule, ahead, echoes[3];  // echoes[ghosts::Load]
+    perf::Stat idle, frame, reading, rule, ahead, echoes[ghosts::kLoads];  // echoes[ghosts::Load]
     perf::Intervals sides[2];
 };
 PassTimes g_time;
@@ -147,8 +147,8 @@ void OnFighterEvent(uintptr_t self, uintptr_t /*function*/, uintptr_t /*parms*/)
 
 // Watch thread, when the match is left, e.g. (round numbers, not a measurement): "passes without a new frame 80000 x
 // 0.5 us (max 10.0) | with one 7000 x 20.0 us (max 400.0): reading ..., rule ..., rule anticipating ..., no echo ...,
-// echo hidden ..., echo shown ... | P1 frames 7000 x 16.7 ms (max 33.4), 0 under half a frame, 1 over one and a half |
-// P2 frames ...".
+// echo hidden ..., echo shown ..., echo fading out ... | P1 frames 7000 x 16.7 ms (max 33.4), 0 under half a frame, 1
+// over one and a half | P2 frames ...".
 // Counted from 0 again.
 std::string TimesTaken() {
     const uint64_t f = g_ticksPerSecond;
@@ -159,7 +159,8 @@ std::string TimesTaken() {
            perf::Describe("rule anticipating", t.ahead.Take(), f) + ", " +
            perf::Describe("no echo", t.echoes[static_cast<int>(ghosts::Load::None)].Take(), f) + ", " +
            perf::Describe("echo hidden", t.echoes[static_cast<int>(ghosts::Load::Hidden)].Take(), f) + ", " +
-           perf::Describe("echo shown", t.echoes[static_cast<int>(ghosts::Load::Shown)].Take(), f) + " | " +
+           perf::Describe("echo shown", t.echoes[static_cast<int>(ghosts::Load::Shown)].Take(), f) + ", " +
+           perf::Describe("echo fading out", t.echoes[static_cast<int>(ghosts::Load::Fading)].Take(), f) + " | " +
            perf::Describe("P1 frames", t.sides[0].Take(), f) + " | " +
            perf::Describe("P2 frames", t.sides[1].Take(), f);
 }
