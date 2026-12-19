@@ -4,8 +4,9 @@
 #include <string>
 #include <utility>
 
-// Whether an attack whiffed because the defender sidestepped it: the rule of the design (C1 to C6, the "just" tier).
-// Pure logic, no Windows and no game: it is fed, frame by frame, what the player data says of the attacker A and the
+// Whether an attack whiffed because the defender sidestepped it: the rule of the design (C1 to C6, the "just" tier),
+// as the user set it on 2026-12-18 (an attack that whiffs while D steps is an evade: no C6 for the verdict). Pure
+// logic, no Windows and no game: it is fed, frame by frame, what the player data says of the attacker A and the
 // defender D, and gives a verdict once A's active window is over. Its tests run outside the game, on Linux too. What
 // it is fed is what J3 reads in the player data (see the vault note on the detection research): the move and its
 // frame, the move's active window, the attack's kind, how it tracks, whether D sidesteps, whether it touched D, and
@@ -81,13 +82,17 @@ struct Rules {
     // C5: D farther than this at the first active frame (cm) may have been out of the move's range: no evade (0: any
     // distance). Reina's jab hit up to 110 cm and was blocked at 122; the evades were at 71 to 91 cm.
     float maxDistance = 130;
-    // C6: D at most this far off A's facing when the move starts (degrees). A move turns toward D during its start-up,
-    // so it may start well off D: jabs that hit or were blocked started up to 25 and 26.6 degrees off. The 2nd hit of
-    // a string after an evade starts 42.8 and 53.9 degrees off (D is where the 1st hit's step took it): not in line.
+    // C6, the anticipated verdict's only (Anticipation: where no contact can be known yet, the line stands for it; the
+    // verdict, which knows the contact, has no C6 since the user's choice of 2026-12-18: a step going on when the
+    // attack starts is enough). D at most this far off A's facing when the move starts (degrees). A move turns toward D
+    // during its start-up, so it may start well off D: jabs that hit or were blocked started up to 25 and 26.6
+    // degrees off. Kept for the anticipated verdict on the logs of 2026-12-16 to 18: of its EVADEs that only this
+    // refuses, 77% whiffed (91 of 118; of the others, 81%), 45% on 2026-12-18 (9 of 20; of the others, 66%): shown at
+    // the verdict instead, 3 frames later.
     float startAngle = 30;
-    // C6: D at least this far off A's facing at the first active frame (degrees). With D stepping and no contact:
-    // 38 to 73 degrees, but 7.7 and 19.9 once each (moves that missed D in line, at 92 and 129 cm). The angle alone
-    // does not tell an evade from a hit (hits while stepping went up to 39 degrees): C3 does.
+    // C6, the anticipated verdict's only: D at least this far off A's facing at the first active frame (degrees). With
+    // D stepping and no contact: 38 to 73 degrees, but 7.7 and 19.9 once each (moves that missed D in line, at 92 and
+    // 129 cm). The angle alone does not tell an evade from a hit (hits while stepping went up to 39 degrees): C3 does.
     float evadeAngle = 25;
     // The step began at most this many frames before the first active frame: "just" (the evades of a jab: 2 to 15
     // frames, mostly 6 to 10; to be set with the just tier, step 7).
@@ -104,21 +109,25 @@ enum class Reason : uint8_t {
     Homing,       // C1: the move follows D
     Hit,          // C3: it touched D
     Blocked,      // C3: D blocked it
-    NotStepping,  // C4: D was not sidestepping at the first active frame
+    NotStepping,  // C4: D was not stepping at A's move start nor at any frame from there to the first active frame
     OutOfRange,   // C5
-    NotInLine,    // C6: D was already off the axis when the move started
-    StillInLine,  // C6: D was still on the axis at the first active frame
+    NotInLine,    // C6 (the anticipated verdict only): D was already off the axis when the move started
+    StillInLine,  // C6 (the anticipated verdict only): D was still on the axis at the first active frame
 };
 constexpr int kReasons = static_cast<int>(Reason::StillInLine) + 1;  // how many: the last one above, plus one
 const char* Name(Reason r);
+// The reasons each verdict gives: the verdict has no C6, the anticipated verdict no C3 (no contact known yet).
+constexpr bool OfVerdict(Reason r) { return r != Reason::NotInLine && r != Reason::StillInLine; }
+constexpr bool OfAnticipation(Reason r) { return r != Reason::Hit && r != Reason::Blocked; }
 
 // The anticipated verdict on an attack, given Rules::ahead frames before its first active frame, where no contact can
 // be known yet: whether the afterimage would be shown then, or the first condition that failed. Its C4 is the one the
 // user chose on 2026-12-17: D counts as stepping if it was in a step at A's move start or at any frame from there to
 // the decision (it need not be stepping any more at the first active frame; a step over before A's move started does
-// not count). C1 and C6 at the start are today's. C5 and C6 at the first active frame are judged with today's
-// thresholds on where A and D will be then, each going on as it went over its frame before (extrapolated: M1 of the
-// research note of 2026-12-17; a step moves the same way from one to the next, < 1 cm apart over its first 10 frames).
+// not count). C1 is the verdict's. In place of the contact (C3), which only the verdict knows, it judges the line (C6):
+// D in line at the start, then off it at the first active frame, judged on where A and D will be then, each going on
+// as it went over its frame before (extrapolated: M1 of the research note of 2026-12-17; a step moves the same way
+// from one to the next, < 1 cm apart over its first 10 frames), as C5 is.
 struct Anticipation {
     Reason reason = Reason::Evaded;  // never Hit or Blocked: no contact can be known yet
     bool just = false;  // an evade whose step began at most Rules::justWindow frames before the first active frame
@@ -139,8 +148,10 @@ struct Verdict {
     bool just = false;  // an evade whose step began at most Rules::justWindow frames before the first active frame
     uint32_t move = 0, activeStart = 0, activeEnd = 0;
     float distance = 0;                         // A-D at the first active frame
-    float angleAtStart = 0, angleAtActive = 0;  // D off A's axis, in degrees
-    int stepLead = -1;                          // frames from D's step start to the first active frame; -1: no step
+    float angleAtStart = 0, angleAtActive = 0;  // D off A's axis, in degrees (shown, not judged)
+    // Frames from the start of the step that counted to the first active frame: the step D is in then, or else the
+    // first one seen from A's move start; -1: no step.
+    int stepLead = -1;
     // Frames from the first active frame to the verdict's: the window's frames after its first, then the frame after
     // the window (D's contact for the last active frame is seen there for sure, see Judge).
     uint32_t waited = 0;
@@ -158,12 +169,14 @@ std::string Describe(const Verdict& v, const char* attacker, const char* defende
 // frame, where both will be at the first active frame, the step that counted ("(the earliest)" after the frames
 // ahead: given at once; "over" when D's step ended before; "no step").
 std::string Describe(const Anticipation& a, const char* attacker, const char* defender);
-// "ANTICIPATED P2 vs P1 move 1552 active 10-10: JUST 2 frame(s) ahead -> whiffed; today's rule: EVADE (JUST), 3
-// frame(s) later" (or "-> hit; today's rule: NO_EVADE (hit), ..."): what the attack then did and what today's rule
+// "ANTICIPATED P2 vs P1 move 1552 active 10-10: JUST 2 frame(s) ahead -> whiffed; the verdict: EVADE (JUST), 3
+// frame(s) later" (or "-> hit; the verdict: NO_EVADE (hit), ..."): what the attack then did and what the verdict
 // said, `v` the verdict on the move; with no verdict, "-> the move ended before its first active frame".
 std::string Outcome(const Anticipation& a, const Verdict* v, const char* attacker, const char* defender);
 
-// One direction of the match: A attacking D (two of them for a match). Feed it every game frame, in order.
+// One direction of the match: A attacking D (two of them for a match). Feed it every game frame, in order. The verdict
+// is the user's rule of 2026-12-18: an attack that whiffs (C3), not a throw nor homing (C1), on a D that was stepping
+// at its start or at any frame of its start-up up to its first active frame (C4), within range then (C5), is an evade.
 class Judge {
    public:
     explicit Judge(const Rules& rules = {}) noexcept : rules_(rules) {}
@@ -191,11 +204,12 @@ class Judge {
     // replay decides again. (Two verdicts in the frames undone would take two moves judged within as many frames: a
     // rollback lasts 1 to 4 frames online.)
     std::optional<Verdict> Rewind(uint32_t frames);
-    // Whether an EVADE may still come: A's active window began with D stepping, and as things stand at the frame fed
-    // last it would be one (a contact may still come before the window ends; nothing else changes once it began). D's
-    // afterimage waits for it: in Practice on 2026-12-16, 7 of 75 evades were given on the frame D left its step (a jab
-    // or a walk out of it), or the frame after.
-    bool Pending() const { return at_.on && at_.active && !at_.decided && Why() == Reason::Evaded; }
+    // Whether an EVADE may still come: D stepped since A's attack started, and as things stand at the frame fed last
+    // it would be one (C1 may still see homing during the start-up, the range is known at the first active frame, a
+    // contact may still come before the window ends). D's afterimage waits for it: a step over during the start-up
+    // still counts; in Practice on 2026-12-16, 7 of 75 evades were given on the frame D left its step (a jab or a walk
+    // out of it), or the frame after.
+    bool Pending() const { return at_.on && !at_.decided && Why() == Reason::Evaded; }
 
    private:
     struct Attempt {
@@ -203,7 +217,7 @@ class Judge {
         bool homing = false;                               // a frame of its start-up said it homes in
         bool anticipated = false;                          // its anticipated verdict was given
         uint32_t move = 0, lastFrame = 0;
-        uint32_t steppedFrom = 0;  // A's move frame D was first seen stepping at, from the move's start on
+        uint32_t steppedFrom = 0;  // A's move frame D was first seen stepping at, from the move's start on (C4)
         uint64_t openedAt = 0, activatedAt = 0, contactAt = 0, anticipatedAt = 0;  // when, in frames fed
         uint64_t steppedAt = 0, stepBegan = 0;  // when D was first seen stepping, and when that step began (0: never)
         Fighter startA, startD;
@@ -211,7 +225,7 @@ class Judge {
         Anticipation ahead;
         Contact contact = Contact::None;
     };
-    // The verdict on the attempt, were its window over now.
+    // The verdict on the attempt, were its window over now (before its first active frame: on what is known yet).
     Reason Why() const;
     // Where the hitboxes go from A at `a`, and D at `d`: their distance and D's angle off that axis (C5, C6).
     std::pair<float, float> Aim(const Fighter& a, const Fighter& d) const;
@@ -219,7 +233,7 @@ class Judge {
     void Open(const Fighter& a, const Fighter& d);
     void Activate(const Fighter& a, const Fighter& d);
     void Touch(const Fighter& d);                      // D's contact at this frame, a hit winning over a block
-    void Stepped(const Fighter& a, const Fighter& d);  // D stepping at this frame of the start-up: C4 of Anticipation
+    void Stepped(const Fighter& a, const Fighter& d);  // D stepping at this frame of the start-up (C4)
     // The anticipated verdict at this frame, A and D as they were at the frame fed before (`before`: that frame was
     // fed) to tell how they go on.
     void Anticipate(const Fighter& a, const Fighter& d, bool before);

@@ -35,12 +35,15 @@ bool IsAttack(const Fighter& a) {
 }
 
 // What the rule's conditions are judged on, and the first that fails, in their order (C1, C3, C4, C5, C6): one order
-// for the verdict and the anticipated verdict.
+// for the verdict and the anticipated verdict. The verdict knows the contact and does not judge the line; the
+// anticipated verdict knows no contact yet and judges the line instead.
 struct Facts {
     bool isThrow = false, homing = false;
     Contact contact = Contact::None;
     bool stepping = false;
-    float distance = 0, angleAtStart = 0, angleAtActive = 0;
+    float distance = 0;
+    bool line = false;  // C6 judged, on these angles
+    float angleAtStart = 0, angleAtActive = 0;
 };
 Reason Decide(const Facts& f, const Rules& r) {
     if (f.isThrow) return Reason::Throw;
@@ -49,8 +52,8 @@ Reason Decide(const Facts& f, const Rules& r) {
     if (f.contact == Contact::Blocked) return Reason::Blocked;
     if (!f.stepping) return Reason::NotStepping;
     if (r.maxDistance > 0 && f.distance > r.maxDistance) return Reason::OutOfRange;
-    if (f.angleAtStart > r.startAngle) return Reason::NotInLine;
-    if (f.angleAtActive < r.evadeAngle) return Reason::StillInLine;
+    if (f.line && f.angleAtStart > r.startAngle) return Reason::NotInLine;
+    if (f.line && f.angleAtActive < r.evadeAngle) return Reason::StillInLine;
     return Reason::Evaded;
 }
 
@@ -252,7 +255,7 @@ std::string Outcome(const Anticipation& a, const Verdict* v, const char* attacke
     if (!v)
         snprintf(b + at, sizeof b - at, "the move ended before its first active frame");
     else
-        snprintf(b + at, sizeof b - at, "%s; today's rule: %s (%s), %u frame(s) later",
+        snprintf(b + at, sizeof b - at, "%s; the verdict: %s (%s), %u frame(s) later",
                  v->contact == Contact::None ? "whiffed" : Name(v->contact),
                  v->reason == Reason::Evaded ? "EVADE" : "NO_EVADE", Said(v->reason, v->just), a.ahead + v->waited);
     return b;
@@ -283,20 +286,19 @@ void Judge::Activate(const Fighter& a, const Fighter& d) {
     at_.active = true;
     at_.activatedAt = frames_;
     std::tie(at_.v.distance, at_.v.angleAtActive) = Aim(a, d);
-    const std::optional<uint64_t> since = step_.Since();  // D's step at this frame, fed just before
-    at_.v.stepLead = since ? static_cast<int>(frames_ - *since) : -1;
+    // The step that counted: the one D is in at this frame (fed just before), or else the first seen since the move's
+    // start (Stepped, at this frame too).
+    const std::optional<uint64_t> since = step_.Since();
+    at_.v.stepLead = at_.steppedAt ? static_cast<int>(frames_ - since.value_or(at_.stepBegan)) : -1;
     at_.v.defender = d;
 }
 
 Reason Judge::Why() const {
-    const Verdict& v = at_.v;
     return Decide({.isThrow = at_.startA.attack == Attack::Throw,
                    .homing = at_.homing,
                    .contact = at_.contact,
-                   .stepping = v.stepLead >= 0,
-                   .distance = v.distance,
-                   .angleAtStart = v.angleAtStart,
-                   .angleAtActive = v.angleAtActive},
+                   .stepping = at_.steppedAt != 0,
+                   .distance = at_.active ? at_.v.distance : 0},  // not known before the first active frame
                   rules_);
 }
 
@@ -328,6 +330,7 @@ void Judge::Anticipate(const Fighter& a, const Fighter& d, bool before) {
                        .homing = at_.homing,
                        .stepping = at_.steppedAt != 0,
                        .distance = x.distance,
+                       .line = true,
                        .angleAtStart = x.angleAtStart,
                        .angleAtActive = x.angle},
                       rules_);
@@ -389,10 +392,9 @@ std::optional<Verdict> Judge::Advance(const Fighter& a, const Fighter& d, bool b
     if (at_.decided) return out;
     if (!at_.active) {
         if (a.tracking == Tracking::Homing) at_.homing = true;  // the start-up says how it tracks
-        if (!at_.anticipated) {
-            Stepped(a, d);
-            if (rules_.ahead && a.moveFrame + rules_.ahead >= at_.v.activeStart) Anticipate(a, d, before);
-        }
+        Stepped(a, d);                                          // C4, up to the first active frame
+        if (!at_.anticipated && rules_.ahead && a.moveFrame + rules_.ahead >= at_.v.activeStart)
+            Anticipate(a, d, before);
         if (a.moveFrame >= at_.v.activeStart) Activate(a, d);
     }
     if (!at_.active) return out;

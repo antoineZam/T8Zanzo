@@ -33,10 +33,10 @@ using Defenders = std::array<Defender, 2>;  // [d]: side d as the defender
 Defenders OnFrame(const state::Latest& latest, const track::Tracker& tracker);
 
 // Watch thread, when the match is left, the lines of its STATS. For each direction:
-// - "EVADE P2 vs P1 judged=12 evaded=3 throw=0 homing=0 hit=5 blocked=2 not_stepping=2 out_of_range=0 not_in_line=0
-//   still_in_line=0 just=1 withdrawn=0 frames=12139": the match's verdicts by reason (a withdrawn one not counted), of
-//   the game frames judged; then how soon they came: " | EVADEs 1.0 frame(s) after the first active frame (0.0 in the
-//   window), 1 at most" (the afterimage is shown at that pass), " | the defender read at an earlier pass for 3 of 12
+// - "EVADE P2 vs P1 judged=12 evaded=3 throw=0 homing=0 hit=5 blocked=2 not_stepping=2 out_of_range=0 just=1
+//   withdrawn=0 frames=12139": the match's verdicts by reason (a withdrawn one not counted; not the line's, which only
+//   the anticipated verdict judges), of the game frames judged; then how soon they came: " | EVADEs 1.0 frame(s) after
+//   the first active frame (0.0 in the window), 1 at most", " | the defender read at an earlier pass for 3 of 12
 //   verdicts: waited 3 x 5.1 us (max 9.0)" (the pair waiting for the attacker's reading of the frame;
 //   `ticksPerSecond`: the clock of Latest::Update);
 // - then "ANTICIPATE P2 vs P1 given=12 evaded=4 throw=0 homing=0 not_stepping=7 out_of_range=0 not_in_line=0

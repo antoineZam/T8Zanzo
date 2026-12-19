@@ -1,7 +1,10 @@
 // Checks the evade rule on made-up frame sequences, one per case of the design: an evade (just or not), a hit, a
-// block, no step, too far, not in line, still in line, a homing move, a throw, a move cut before its first active
-// frame, the cases measured in Practice that set the thresholds (a jab turning toward D during its start-up, the 2nd
-// hit of a string after an evade, the range), a chain, the hit of a move shown as the next one starts, frames skipped,
+// block, no step, too far, a homing move, a throw, a move cut before its first active frame, the cases measured in
+// Practice that set the thresholds (a jab turning toward D during its start-up, the 2nd hit of a string after an
+// evade, the range), the line judged by the anticipated verdict only (off the axis from the start, still on it at the
+// first active frame: evades of the verdict since 2026-12-18), its C4 (a step at the move's start or during its
+// start-up, over or not by the first active frame; begun at it; begun later; over before the move; two steps), a
+// chain, the hit of a move shown as the next one starts, frames skipped,
 // a move first seen past its window, a tracking move with the facing known, moves that are not attacks, rollbacks (a
 // replay gives the same verdict; a verdict given in the frames undone is withdrawn and given back, also once its move
 // is over; a move's end played again gives none), when an evade may still come (what D's afterimage waits for), the
@@ -204,9 +207,11 @@ int Run() {
         side.d.y = 80;  // 39 degrees off when the move starts
         Fighter& a = side.a;
         a.facingKnown = true;  // A faces +x: D is off its axis from the start
-        auto v = Play(j, side, Sidestep(8));
-        Check(One(v, Reason::NotInLine) && v[0].angleAtStart > 30,
-              "off the axis from the start: not in line" + Said(v));
+        const Told s = PlayAll(j, side, Sidestep(8));
+        Check(One(s.verdicts, Reason::Evaded) && s.verdicts[0].angleAtStart > 30 && s.ahead.size() == 1 &&
+                  s.ahead[0].reason == Reason::NotInLine,
+              "off the axis from the start, whiffed on a step: an evade; not in line for the anticipated verdict" +
+                  Said(s.verdicts));
     }
     {
         // Measured in Practice on 2026-12-16: a jab turns toward D during its start-up, so it may start well off D (up
@@ -232,28 +237,75 @@ int Run() {
         evade::Rules placeholder;
         placeholder.startAngle = 15;
         evade::Judge k(placeholder);
-        v = Play(k, turn, shape);
-        Check(One(v, Reason::NotInLine), "with the placeholder of 15 degrees it was not in line" + Said(v));
+        const Told s = PlayAll(k, turn, shape);
+        Check(One(s.verdicts, Reason::Evaded) && s.ahead.size() == 1 && s.ahead[0].reason == Reason::NotInLine,
+              "with the placeholder of 15 degrees: not in line for the anticipated verdict, the verdict an evade" +
+                  Said(s.verdicts));
     }
     {
         // The 2nd hit of a string after an evade: D is where the 1st hit's step took it, 42.8 degrees off A's facing
-        // when the move starts (seen in game), and still stepping: not in line, one evade for one step.
+        // when the move starts (seen in game), and still stepping. It whiffs: an evade too (the user's choice of
+        // 2026-12-18: a step going on when the attack starts is enough; its echo, shown for the 1st hit, stays as it
+        // is); the anticipated verdict leaves it to the verdict (not in line).
         Scene second = scene;
         second.a.facingKnown = true;
         second.d.x = 71 * std::cos(42.8F * std::numbers::pi_v<float> / 180);
         second.d.y = 71 * std::sin(42.8F * std::numbers::pi_v<float> / 180);
         second.d.step = Step::Sidewalk;
         evade::Judge j;
-        auto v = Play(j, second, [](uint32_t f, Fighter&, Fighter& d) { d.y += 4.0F * static_cast<float>(f - 1); });
-        Check(One(v, Reason::NotInLine) && std::fabs(v[0].angleAtStart - 42.8F) < 0.1F,
-              "the 2nd hit of a string, D already 42.8 degrees off when it starts: not in line" + Said(v));
+        const Told s =
+            PlayAll(j, second, [](uint32_t f, Fighter&, Fighter& d) { d.y += 4.0F * static_cast<float>(f - 1); });
+        Check(One(s.verdicts, Reason::Evaded) && std::fabs(s.verdicts[0].angleAtStart - 42.8F) < 0.1F &&
+                  s.ahead.size() == 1 && s.ahead[0].reason == Reason::NotInLine,
+              "the 2nd hit of a string, D already 42.8 degrees off when it starts: an evade; not in line ahead" +
+                  Said(s.verdicts));
     }
     {
+        // A late step (seen on 2026-12-18: 4 to 7 frames before the first active frame, 9 to 23 degrees off then, the
+        // attack whiffed): an evade of the verdict; still in line for the anticipated verdict.
         evade::Judge j;
-        auto v = Play(j, scene, [](uint32_t f, Fighter&, Fighter& d) {
+        const Told s = PlayAll(j, scene, [](uint32_t f, Fighter&, Fighter& d) {
             if (f >= 10) d.step = Step::Sidestep, d.y = 2;  // a sidestep that barely moves
         });
-        Check(One(v, Reason::StillInLine), "a sidestep still on the axis: still in line" + Said(v));
+        Check(One(s.verdicts, Reason::Evaded) && s.verdicts[0].angleAtActive < 25 && s.ahead.size() == 1 &&
+                  s.ahead[0].reason == Reason::StillInLine,
+              "a sidestep still on the axis, whiffed: an evade; still in line ahead" + Said(s.verdicts));
+    }
+    {
+        // The verdict's C4 (the user's rule of 2026-12-18): D stepping at the move's start or at any frame of its
+        // start-up up to the first active frame (12), its step over by then or not.
+        auto stepping = [](uint32_t from, uint32_t to) {  // D steps on A's frames from..to, 12 cm a frame aside
+            return [from, to](uint32_t f, Fighter&, Fighter& d) {
+                if (f >= from) d.y = 12.0F * static_cast<float>(std::min(f, to) - from + 1);
+                if (f >= from && f <= to) d.step = Step::Sidestep;
+            };
+        };
+        evade::Judge j;
+        auto v = Play(j, scene, stepping(3, 8));  // over at frame 8, D standing aside from 9
+        Check(One(v, Reason::Evaded) && v[0].stepLead == 9 && !v[0].just && v[0].defender.step == Step::None,
+              "a step over before the first active frame: an evade, its lead from its own start (frame 3)" + Said(v));
+        const std::string line = v.empty() ? "" : evade::Describe(v[0], "P2", "P1");
+        Check(line.ends_with("step 9 frames before -> evaded | P1 in move 32769: simple 0"),
+              "the line: the step that counted, D no longer stepping at the first active frame: " + line);
+        v = Play(j, scene, stepping(12, 20));
+        Check(One(v, Reason::Evaded) && v[0].stepLead == 0 && v[0].just,
+              "a step begun at the first active frame: JUST" + Said(v));
+        v = Play(j, scene, stepping(13, 20));
+        Check(One(v, Reason::NotStepping) && v[0].stepLead == -1,
+              "a step begun after the first active frame: not stepping" + Said(v));
+        v = Play(j, scene, [](uint32_t f, Fighter&, Fighter& d) {  // a step at the move's start, another from 9
+            if (f <= 4 || f >= 9) d.step = Step::Sidestep;
+            d.y = 5.0F * static_cast<float>(f);
+        });
+        Check(One(v, Reason::Evaded) && v[0].stepLead == 3 && v[0].just,
+              "two steps: the lead of the one going on at the first active frame (from 9)" + Said(v));
+        for (uint32_t f = 1; f <= 6; ++f) {  // a step over before A's move starts
+            Fighter d = scene.d;
+            d.step = Step::Sidestep;
+            j.Feed(Fighter{.move = 32769, .moveFrame = f}, d);
+        }
+        v = Play(j, scene, [](uint32_t f, Fighter&, Fighter& d) { d.y = 6.0F * static_cast<float>(f + 6); });
+        Check(One(v, Reason::NotStepping), "a step over before the move started: not stepping" + Said(v));
     }
     {
         evade::Judge j;
@@ -342,14 +394,17 @@ int Run() {
         Check(One(v, Reason::Evaded), "skipped frames: still judged" + Said(v));
     }
     {
-        evade::Judge j;  // A turns to follow D (a tracking move): with its facing known, D stays in line
+        // A turns to follow D (a tracking move): with its facing known, D stays in line. Here it whiffs all the same:
+        // an evade of the verdict (a move that turns with D mostly touches it: C3 tells); still in line ahead.
+        evade::Judge j;
         Scene track = scene;
         track.a.facingKnown = true;
-        auto v = Play(j, track, [](uint32_t f, Fighter& a, Fighter& d) {
+        const Told s = PlayAll(j, track, [](uint32_t f, Fighter& a, Fighter& d) {
             Sidestep(8)(f, a, d);
             a.yaw = static_cast<float>(std::atan2(d.y, d.x) * 180.0 / 3.14159265358979);
         });
-        Check(One(v, Reason::StillInLine), "a move that turns with D: still in line" + Said(v));
+        Check(One(s.verdicts, Reason::Evaded) && s.ahead.size() == 1 && s.ahead[0].reason == Reason::StillInLine,
+              "a move that turns with D, whiffed: an evade; still in line ahead" + Said(s.verdicts));
     }
     {
         // Rollback: frames 9 to 16 undone and replayed the same way: the same single verdict, withdrawn once.
@@ -422,14 +477,15 @@ int Run() {
               "the end of a move decided before the rollback, played again: no 2nd verdict" + Said(v));
     }
     {
-        // Whether an evade may still come (D's afterimage waits for it): from the first active frame (12) of a move
-        // sidestepped to its verdict (15), also once D's step is over (seen in Practice: D jabbed out of it on the
-        // deciding frame); from no frame on after a contact, or with D not stepping; not after a rollback before the
-        // first active frame.
-        auto pending = [&](evade::Judge& j, auto shape, uint32_t frames) {
+        // Whether an evade may still come (D's afterimage waits for it): from D's first frame of a step during the
+        // start-up (8) to the verdict (15), also once D's step is over (seen in Practice: D jabbed out of it on the
+        // deciding frame), or over before the first active frame; from no frame on after a contact, nor with D not
+        // stepping, nor for a throw, a homing move or D out of range at the first active frame; not after a rollback
+        // before D's step.
+        auto pendingIn = [](evade::Judge& j, const Scene& from, auto shape, uint32_t frames) {
             std::string at;
             for (uint32_t f = 1; f <= frames; ++f) {
-                Fighter a = scene.a, d = scene.d;
+                Fighter a = from.a, d = from.d;
                 a.moveFrame = f;
                 shape(f, a, d);
                 const std::optional<evade::Verdict> v = j.Feed(a, d);
@@ -438,7 +494,8 @@ int Run() {
             }
             return at;
         };
-        evade::Judge j, k, l, m, n;
+        auto pending = [&](evade::Judge& j, auto shape, uint32_t frames) { return pendingIn(j, scene, shape, frames); };
+        evade::Judge j, k, l, m, n, o, p, q, r;
         const std::string evaded = pending(j, Sidestep(8), 16);
         const std::string left = pending(
             k,
@@ -455,14 +512,35 @@ int Run() {
             },
             16);
         const std::string standing = pending(m, [](uint32_t, Fighter&, Fighter&) {}, 16);
-        Check(
-            evaded == " 12 13 14 -> evaded" && left == evaded && hit == " 12 -> hit" && standing == " -> not_stepping",
-            "an evade may still come from the first active frame to the verdict, D's step over or not; not after "
-            "a contact, nor with D not stepping:" +
-                evaded + " |" + left + " |" + hit + " |" + standing);
+        const std::string over = pending(
+            o,
+            [](uint32_t f, Fighter&, Fighter& d) {
+                if (f >= 3 && f <= 6) d.step = Step::Sidestep, d.y = 20;
+            },
+            16);
+        Check(evaded == " 8 9 10 11 12 13 14 -> evaded" && left == evaded && hit == " 8 9 10 11 12 -> hit" &&
+                  standing == " -> not_stepping" && over == " 3 4 5 6 7 8 9 10 11 12 13 14 -> evaded",
+              "an evade may still come from D's step in the start-up to the verdict, D's step over or not; not after "
+              "a contact, nor with D not stepping:" +
+                  evaded + " |" + left + " |" + hit + " |" + standing + " |" + over);
+        Scene grab = scene, homing = scene, far = scene;
+        grab.a.attack = evade::Attack::Throw;
+        homing.a.tracking = evade::Tracking::Unknown;
+        far.d.x = 120;  // 134 cm away at the first active frame
+        const std::string thrown = pendingIn(p, grab, Sidestep(8), 16), distant = pendingIn(r, far, Sidestep(8), 16);
+        const std::string homed = pendingIn(
+            q, homing,
+            [](uint32_t f, Fighter& a, Fighter& d) {
+                Sidestep(8)(f, a, d);
+                if (f >= 10 && f < 12) a.tracking = evade::Tracking::Homing;  // seen from frame 10 of the start-up
+            },
+            16);
+        Check(thrown == " -> throw" && homed == " 8 9 -> homing" && distant == " 8 9 10 11 -> out_of_range",
+              "none to wait for with a throw, from homing seen, from out of range at the first active frame:" + thrown +
+                  " |" + homed + " |" + distant);
         const std::string before = pending(n, Sidestep(8), 13);
-        n.Rewind(3);  // back to frame 10: the first active frame is undone
-        Check(before == " 12 13" && !n.Pending(), "a rollback before the first active frame: no evade to wait for");
+        n.Rewind(6);  // back to frame 7: D's step (from 8) is undone
+        Check(before == " 8 9 10 11 12 13" && !n.Pending(), "a rollback before D's step: no evade to wait for");
     }
     {
         evade::Judge j;  // frames 1 to 12 never seen: the move's start is missed
@@ -497,7 +575,7 @@ int Run() {
               "the verdict carries it; extrapolated, the distance and the angle are the first active frame's");
         const std::string outcome = evade::Outcome(a, &v, "P2", "P1");
         Check(outcome ==
-                  "ANTICIPATED P2 vs P1 move 1452 active 12-14: JUST 2 frame(s) ahead -> whiffed; today's rule: EVADE "
+                  "ANTICIPATED P2 vs P1 move 1452 active 12-14: JUST 2 frame(s) ahead -> whiffed; the verdict: EVADE "
                   "(JUST), 5 frame(s) later",
               "what it did and what the rule said, 5 frames later (2 ahead, then 3 to the verdict): " + outcome);
         Check(s.unanswered.empty(), "a move that reached its window: no anticipated verdict left unanswered");
@@ -512,13 +590,12 @@ int Run() {
         });
         Check(s.ahead.size() == 1 && s.ahead[0].reason == Reason::Evaded && !s.ahead[0].stepping &&
                   s.ahead[0].steppedFrom == 3 && s.ahead[0].stepLead == 9 && !s.ahead[0].just &&
-                  std::fabs(s.ahead[0].angle - 35.8F) < 0.1F && One(s.verdicts, Reason::NotStepping),
-              "a step over before the decision counts (D standing 35.8 degrees off then): evaded, where the rule says "
-              "not stepping" +
+                  std::fabs(s.ahead[0].angle - 35.8F) < 0.1F && One(s.verdicts, Reason::Evaded) &&
+                  s.verdicts[0].stepLead == 9,
+              "a step over before the decision counts (D standing 35.8 degrees off then): evaded, as the verdict says" +
                   Said(s.verdicts));
         const std::string outcome = evade::Outcome(s.First(), s.FirstVerdict(), "P2", "P1");
-        Check(outcome.ends_with("evaded 2 frame(s) ahead -> whiffed; today's rule: NO_EVADE (not_stepping), 5 "
-                                "frame(s) later"),
+        Check(outcome.ends_with("evaded 2 frame(s) ahead -> whiffed; the verdict: EVADE (evaded), 5 frame(s) later"),
               outcome);
         const auto before = [&](evade::Judge& k, bool through) {  // D walks aside on the 6 frames before A's move
             for (uint32_t f = 1; f <= 6; ++f) {
@@ -533,11 +610,13 @@ int Run() {
         };
         evade::Judge k, l;
         s = before(k, false);
-        Check(s.ahead.size() == 1 && s.ahead[0].reason == Reason::NotStepping && s.ahead[0].stepLead == -1,
+        Check(s.ahead.size() == 1 && s.ahead[0].reason == Reason::NotStepping && s.ahead[0].stepLead == -1 &&
+                  One(s.verdicts, Reason::NotStepping),
               "a step over before the move began: not stepping");
         s = before(l, true);
         Check(s.ahead.size() == 1 && s.ahead[0].reason == Reason::Evaded && s.ahead[0].steppedFrom == 1 &&
-                  s.ahead[0].stepLead == 17 && !s.ahead[0].stepping,
+                  s.ahead[0].stepLead == 17 && !s.ahead[0].stepping && One(s.verdicts, Reason::Evaded) &&
+                  s.verdicts[0].stepLead == 17,
               "a step going on when the move began: counted from its own start, 17 frames before the first active "
               "one" +
                   (s.ahead.empty() ? std::string() : " | " + evade::Describe(s.ahead[0], "P2", "P1")));
@@ -613,7 +692,7 @@ int Run() {
                   s.verdicts[0].contact == Contact::Hit,
               "anticipated an evade, then the attack hits: the verdict says so");
         Check(evade::Outcome(s.First(), s.FirstVerdict(), "P2", "P1")
-                  .ends_with("JUST 2 frame(s) ahead -> hit; today's rule: NO_EVADE (hit), 5 frame(s) later"),
+                  .ends_with("JUST 2 frame(s) ahead -> hit; the verdict: NO_EVADE (hit), 5 frame(s) later"),
               evade::Outcome(s.First(), s.FirstVerdict(), "P2", "P1"));
         s = PlayAll(j, scene, [](uint32_t f, Fighter& a, Fighter& d) {
             Sidestep(8)(f, a, d);
@@ -647,8 +726,8 @@ int Run() {
         s = PlayAll(j, scene, [](uint32_t f, Fighter&, Fighter& d) {
             if (f >= 8) d.step = Step::Sidestep, d.y = 3.0F * static_cast<float>(f - 7);  // 15 off at frame 12
         });
-        Check(s.ahead.size() == 1 && s.ahead[0].reason == Reason::StillInLine && One(s.verdicts, Reason::StillInLine),
-              "a step too slow to leave the axis by the first active frame: still in line");
+        Check(s.ahead.size() == 1 && s.ahead[0].reason == Reason::StillInLine && One(s.verdicts, Reason::Evaded),
+              "a step too slow to leave the axis by the first active frame: still in line ahead, then an evade");
     }
     {
         // A move that ends after its anticipated verdict, before its first active frame: left unanswered.

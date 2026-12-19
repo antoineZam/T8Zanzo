@@ -49,9 +49,10 @@ const std::vector<Key>& Keys() {
         {.name = "evade",
          .member = &Settings::evade,
          .help = "the evade rule says whether an attack missed because the defender stepped aside (EVADE lines with\n"
-                 "log_evade). 1 = an afterimage only then: each step is followed unseen, shown when the rule says it\n"
-                 "evaded an attack, dropped otherwise / 0 = an afterimage on every step (the verdicts only in the\n"
-                 "log). From the next step",
+                 "log_evade): an attack that touched nothing, not a throw nor homing, while the defender was in a\n"
+                 "step when it started or at any frame of its start-up, within evade_max_distance. 1 = an afterimage\n"
+                 "only then: each step is followed unseen, shown when the rule says it evaded an attack, dropped\n"
+                 "otherwise / 0 = an afterimage on every step (the verdicts only in the log). From the next step",
          .section = "EVADE RULE"},
         {.name = "evade_sides",
          .member = &Settings::evadeSides,
@@ -66,16 +67,17 @@ const std::vector<Key>& Keys() {
          .hi = 1000},
         {.name = "evade_start_angle",
          .member = &Settings::evadeStartAngle,
-         .help =
-             "how far off the attacker's facing the defender may be when the attack starts, in degrees: farther,\n"
-             "it was not in line (the 2nd hit of a string after an evade starts 43 degrees off or more); an attack\n"
-             "turns toward the defender during its start-up (jabs that hit started up to 25 degrees off)",
+         .help = "for the anticipated verdict only (evade_ahead; the rule's verdict, which knows whether the attack\n"
+                 "touched, does not judge the line): how far off the attacker's facing the defender may be when the\n"
+                 "attack starts, in degrees: farther, it is left to the verdict (an attack turns toward the defender\n"
+                 "during its start-up: jabs that hit started up to 25 degrees off) / 180 = any angle",
          .lo = 0,
          .hi = 180},
         {.name = "evade_angle",
          .member = &Settings::evadeAngle,
-         .help = "how far off the attacker's facing the defender must be at the attack's first active frame, in\n"
-                 "degrees (evades seen: 38 to 73; a jab that missed a defender stepping in line: 8)",
+         .help = "for the anticipated verdict only (evade_ahead): how far off the attacker's facing the defender\n"
+                 "must be at the attack's first active frame, in degrees (evades seen: 38 to 73; a jab that missed a\n"
+                 "defender stepping in line: 8)",
          .lo = 0,
          .hi = 180},
         {.name = "evade_just_window",

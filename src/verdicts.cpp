@@ -61,7 +61,7 @@ struct Anticipations {
             const auto reason = static_cast<evade::Reason>(r);
             const int n = reasons[r].exchange(0);
             all += n;
-            if (reason == evade::Reason::Hit || reason == evade::Reason::Blocked) continue;  // no contact known yet
+            if (!evade::OfAnticipation(reason)) continue;  // no contact known yet
             out += ' ';
             out += evade::Name(reason);
             out += '=';
@@ -211,6 +211,7 @@ std::array<std::string, 4> MatchLeft(uint64_t ticksPerSecond) {
         for (int r = 0; r < kReasons; ++r) {
             const int n = c.reasons[r].exchange(0);
             judged += n;
+            if (!evade::OfVerdict(static_cast<evade::Reason>(r))) continue;  // the line is the anticipated verdict's
             by += ' ';
             by += evade::Name(static_cast<evade::Reason>(r));
             by += '=';
