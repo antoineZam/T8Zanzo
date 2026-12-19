@@ -5,18 +5,21 @@ A native mod for TEKKEN 8: when an attack whiffs **because you sidestepped it**,
 shows when an attack misses for another reason (range, crouching, backdash), and nothing changes in the gameplay.
 
 > **Status: in development, not released.** The mod reads both fighters every frame and judges every attack of both
-> (the evade rule: `EVADE` / `NO_EVADE` lines). When a fighter starts a sidestep or a sidewalk (the CPU's too, never
-> on a jump or a crouch), an echo of it follows it `ghost_delay` frames late, unseen: a copy of the fighter (body,
-> costume parts, rigid pieces) that replays its pose and its place. The echo is shown at the frame its `EVADE` is given
-> (the frame after the attack's active window, the first where no contact can still come), follows the fighter at the
-> game's 60 frames a second while it fades out, waits where the fighter stands, and is dropped unseen if no evade comes
-> (`evade = 0` shows one on every step). Played and validated in Practice: the six first steps of the evade detection
-> (2026-12-16), the reactivity work (one pose a frame on screen, frozen only where the fighter stands) and the
-> corrections of the code review (2026-12-17). Written since and not played yet: an anticipated verdict, 2 frames before
-> the attack's first active frame, in the log only (`evade_ahead`). To come: the afterimage shown at the anticipated
-> verdict, the just evade's colour, the sound, a test online (rollbacks), and a ghost material every match loads (J2,
-> paused: the game's effect materials are drawn grey and opaque on animated meshes; a character material with a fade of
-> its own works, `ghost_base` tries others live).
+> (the evade rule: `EVADE` / `NO_EVADE` lines): an attack that whiffs while the defender stepped (at its start or during
+> its start-up), in range, not a throw nor homing, is an evade. When a fighter starts a sidestep or a sidewalk (the
+> CPU's too, never on a jump or a crouch), an echo of it follows it `ghost_delay` frames late, unseen: a copy of the
+> fighter (body, costume parts, rigid pieces) that replays its pose and its place. The echo is shown at the anticipated
+> verdict, 2 frames before the attack's first active frame, when it foresees the evade, or else at the frame the `EVADE`
+> is given (the frame after the attack's active window, the first where no contact can still come); if the attack
+> then touches, it fades out in 4 frames. It follows the fighter at the game's 60 frames a second while it fades out,
+> waits where the fighter stands, and is dropped unseen if no evade comes (`evade = 0` shows one on every step). Played
+> and validated in Practice: the six first steps of the evade detection (2026-12-16), the reactivity work (one pose a
+> frame on screen, frozen only where the fighter stands) and the corrections of the code review (2026-12-17); the
+> anticipated verdict in the log (2026-12-18). Written since and not played yet: the rule as the user set it on
+> 2026-12-18, the afterimage at the anticipated verdict and its fade-out (`evade_ahead`). To come: the just evade's
+> colour, the sound, a test online (rollbacks), and a ghost material every match loads (J2, paused: the game's effect
+> materials are drawn grey and opaque on animated meshes; a character material with a fade of its own works,
+> `ghost_base` tries others live).
 
 Zanzo is a `.asi` loaded by the [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
 (`dinput8.dll`). It does not need T8VFX or T8Mods, and works next to
@@ -124,10 +127,12 @@ start-up, and holds while the fighter stands (a dummy does not turn when circled
 an afterimage.
 
 The evade rule judges every attack of both fighters from these fields (in the log with `log_evade = 1`, the default):
-once the attack's active window is over, an `EVADE` line if it missed because the defender stepped aside,
-otherwise a `NO_EVADE` line with the first condition that failed (`throw`, `homing`, `hit`, `blocked`,
-`not_stepping`, `out_of_range`, `not_in_line`, `still_in_line`), then what the defender was doing at the attack's first
-active frame (its move, its step, its simple state, its own attack):
+once the attack's active window is over, an `EVADE` line if it missed because the defender stepped aside (it touched
+nothing, it is not a throw nor homing, the defender was in a step when it started or at any frame of its start-up up to
+its first active frame, and within range then; the user's rule of 2026-12-18: no angle), otherwise a `NO_EVADE` line
+with the first condition that failed (`throw`, `homing`, `hit`, `blocked`, `not_stepping`, `out_of_range`), then the
+step that counted and what the defender was doing at the attack's first active frame (its move, its step, its simple
+state, its own attack):
 
 ```
 EVADE P2 vs P1 move 1552 active 10-10: distance 71, angle 2.5 -> 42.8, step 8 frames before -> evaded | P1 in move 2264: sidestep, simple 1
@@ -139,38 +144,52 @@ can still come, since a defender's contact sometimes shows one frame late), and 
 waited for the attacker's reading of the frame. Both fighters are judged once a game frame, with both readings of that
 frame (each fighter's new frame comes at its own pass of the hook).
 
-That verdict is what shows the afterimage (`evade = 1`, the default): the defender's echo, followed unseen since its
-step began, is shown at the pass its `EVADE` is given (`GHOST_SHOW P1 on EVADE P2 vs P1 move 1552: seen from frame 14
-of its step for 40 frames, following the fighter`), 8 to 45 frames after the step began in Practice, and stays
-`ghost_frames` from then. An echo whose step ends with no `EVADE` is dropped unseen (its `GHOST_ECHO` line says
-`no evade`; it waits while an attack whose active window began during the step is still to be judged). Online, a
-rollback that withdraws the `EVADE` hides the echo again (`GHOST_HIDE`) until the replay decides. `GHOSTS echoes=…
-shown=… | poses while seen: … new, … waiting` at the end of a match counts the echoes followed, those seen, and the
-frames they were seen: a new pose (one a frame, 60 a second, while the fighter moves) or the same one while waiting
-(the fighter stands, or there is no copy of `ghost_delay` frames ago yet). Each `GHOST_ECHO` line says it for its echo
-(`shown from 14 (38 new pose(s), 2 waiting)`). The echo waits only where the fighter stands (it moves its body less
-than 0.5 cm a frame): it never holds its pose while the fighter goes on, nor jumps over what it did.
+Those verdicts are what show the afterimage (`evade = 1`, the default). The rule also gives an **anticipated
+verdict** (`evade_ahead`, 2 by default): at the attack's frame `evade_ahead` frames before its first active frame (as
+early as can be for a shorter start-up, said `(the earliest)`), before any contact can be known. The defender counts as
+stepping if it was in a step when the attack started or at any frame since, even if that step is over by then; in
+place of the contact, it judges the line: the defender at most `evade_start_angle` off the attacker's facing when the
+attack started, and at least `evade_angle` off it at the first active frame, as range is, on where both fighters will
+be then, each going on as it went over its last frame. Its `EVADE` shows the defender's echo, followed unseen since
+its step began, at once (`GHOST_SHOW P1 on ANTICIPATE P2 vs P1 move 1552 (2 frame(s) before its first active frame):
+seen from frame 9 of its step for 40 frames, following the fighter`): 3 frames sooner than the verdict for a jab. The
+verdict's `EVADE` keeps it shown; an `EVADE` the anticipated verdict did not foresee (a step begun after it, a step
+still in line then, a defender off the axis from the start) shows it then (`GHOST_SHOW P1 on EVADE P2 vs P1 move 1552
+(at the verdict): …`), so that no evade goes without its afterimage. If the attack touches the defender after an
+anticipated `EVADE` (as soon as the contact shows), or the verdict refuses it (homing seen later, out of range), or
+the attack ends before its first active frame, the echo fades out in 4 frames, still following the fighter, then is
+hidden again (`GHOST_CANCEL P1 on P2 vs P1 move 1552 (hit after its anticipated EVADE): fading out over 4 frames from
+frame 12 of its step`); another evade during the fade has it whole again, a later one shows it for a whole life. Online,
+a rollback that undoes the frame it was shown at fades it out the same way (`(withdrawn by a rollback)`), until the
+replay decides. With `evade_ahead = 0`, the echo is shown at the verdict only. It stays `ghost_frames` from its
+reveal. An echo whose step ends with no `EVADE` is dropped unseen (its `GHOST_ECHO` line says `no evade`; it waits
+while an attack begun during the step, or with the defender stepping, is still to be judged). `GHOSTS echoes=… shown=…
+| reveals: … ahead, … at the verdict; faded out: … refused, … ended, … withdrawn | poses while seen: … new, … waiting`
+at the end of a match counts the echoes followed, those seen, the reveals and fade-outs, and the frames they were
+seen: a new pose (one a frame, 60 a second, while the fighter moves) or the same one while waiting (the fighter
+stands, or there is no copy of `ghost_delay` frames ago yet). Each `GHOST_ECHO` line says it for its echo (`shown from
+14 (38 new pose(s), 2 waiting)`). The echo waits only where the fighter stands (it moves its body less than 0.5 cm a
+frame): it never holds its pose while the fighter goes on, nor jumps over what it did.
 
-The rule also gives an **anticipated verdict**, in the log only for now (`evade_ahead`, 2 by default; 0: none): at
-the attack's frame `evade_ahead` frames before its first active frame (as early as can be for a shorter start-up,
-said `(the earliest)`), before any contact can be known. The defender counts as stepping if it was in a step when the
-attack started or at any frame since, even if that step is over by then; range and line at the first active frame are
-judged with the same thresholds on where both fighters will be then, each going on as it went over its last frame. An
-`ANTICIPATE` line says it (where the defender is now, where it will be, the step that counted); an `ANTICIPATED` line
-says what the attack then did (`whiffed`, `hit`, `blocked`, or that it ended before its first active frame) and what
-the rule said, and how many frames later:
+An `ANTICIPATE` line says the anticipated verdict (where the defender is now, where it will be, the step that counted,
+and `evaded`, `JUST` or why not: `not_stepping`, `out_of_range`, `not_in_line`, `still_in_line`, `homing`, `throw`);
+an `ANTICIPATED` line says what the attack then did (`whiffed`, `hit`, `blocked`, or that it ended before its first
+active frame) and what the verdict said, and how many frames later:
 
 ```
 ANTICIPATE P2 vs P1 move 1552 active 10-10 at move frame 8, 2 frame(s) ahead: distance 80, angle 2.5 -> 30.1 now -> 41.2, step 9 frames before (stepping from move frame 1, still) -> evaded
-ANTICIPATED P2 vs P1 move 1552 active 10-10: evaded 2 frame(s) ahead -> whiffed; today's rule: EVADE (evaded), 3 frame(s) later
+ANTICIPATED P2 vs P1 move 1552 active 10-10: evaded 2 frame(s) ahead -> whiffed; the verdict: EVADE (evaded), 3 frame(s) later
 ```
 
-`STATS ANTICIPATE` lines count them by reason when the match is left, then what the attacks they would have shown an
-afterimage on did, how many the rule gave too and how much sooner, and the rule's `EVADE`s they missed.
+`STATS ANTICIPATE` lines count them by reason when the match is left, then what became of the afterimage their
+`EVADE`s showed (confirmed by the verdict's `EVADE`, and how much sooner; or taken away: `hit`, `blocked`, refused by
+the verdict, ended before the first active frame), and the verdict's `EVADE`s that showed it themselves, by what the
+anticipated verdict said (`none given` with `evade_ahead = 0`).
 
 `STATS TIME` at the end of a match says what the mod cost the game thread: the passes of the hook without a new frame
 of a fighter, and those with one, whole and in their parts (reading the fighters, the evade rule, the rule at the
-passes that gave an anticipated verdict, the afterimage with no echo, an echo followed unseen, an echo shown), each as
+passes that gave an anticipated verdict, the afterimage with no echo, an echo followed unseen, an echo shown, an echo
+fading out after a cancel), each as
 runs, mean and longest in microseconds; then each fighter's frame intervals (16.7 ms at 60 frames a second), with those
 under half a frame and over one and a half.
 
@@ -178,10 +197,10 @@ The thresholds were measured in Practice and are re-read when saved, as the othe
 | Key | Default | |
 |---|---|---|
 | `evade_max_distance` | 130 | the defender at most this far at the attack's first active frame, in cm (0: any distance); Reina's jab hit up to 110 cm, was blocked at 122 |
-| `evade_start_angle` | 30 | the defender at most this far off the attacker's facing when the attack starts, in degrees: an attack turns toward the defender during its start-up (jabs that hit started up to 25 degrees off), the 2nd hit of a string after an evade starts 43 degrees off or more |
-| `evade_angle` | 25 | the defender at least this far off the attacker's facing at the first active frame, in degrees (evades seen: 38 to 73) |
+| `evade_start_angle` | 30 | the anticipated verdict only: the defender at most this far off the attacker's facing when the attack starts, in degrees, or the verdict decides (an attack turns toward the defender during its start-up: jabs that hit started up to 25 degrees off); 180: any angle |
+| `evade_angle` | 25 | the anticipated verdict only: the defender at least this far off the attacker's facing at the first active frame, in degrees (evades seen: 38 to 73) |
 | `evade_just_window` | 6 | a step begun at most this many frames before the first active frame makes a just evade (`JUST`) |
-| `evade_ahead` | 2 | the anticipated verdict this many frames before the first active frame, in the log only (`ANTICIPATE`); 0: none |
+| `evade_ahead` | 2 | the anticipated verdict this many frames before the first active frame (`ANTICIPATE`): its `EVADE` shows the afterimage then; 0: none, the afterimage at the verdict only |
 
 An `.ini` written by an older build lacks the newer keys: they take their defaults until added (or delete the file to
 get a new one, with every key).
@@ -192,15 +211,15 @@ get a new one, with every key).
 | `src/mem`, `ue`, `game`, `hook`, `fighters`, `track` | engine layer from MishimaSparks: safe memory reads, Unreal objects / names / reflection / `ProcessEvent`, battle data, vtable hook, fighter actors, per-frame tracking with rollbacks |
 | `src/log`, `src/logring.h` | `Zanzo.log`, written by the watch thread only; the other threads' lines go through a queue of a fixed size that never locks, allocates nor waits (`logring`, pure logic) |
 | `src/settings` | `Zanzo.ini`, re-read when saved |
-| `src/ghosts` | the copies' host actor, spawned at each match, and each side's echo, started when the side's step begins: a ring of `ghost_delay` + 1 copies made a copy a frame after the spawn (`GHOST_HOST P1 ring ready: … the longest frame's build … us`), the fighter copied into one each frame, the one of `ghost_delay` frames ago shown once the evade rule says the side evaded (`GHOST_SHOW`) |
-| `src/echo` | the delayed echo in pure logic: which copy of the ring to write and to show at each frame, when to wait (the body moves no more) and when to follow again, hidden until revealed (its life counted from there), dropped when nothing awaits it; a `GHOST_ECHO` line says what each echo did |
+| `src/ghosts` | the copies' host actor, spawned at each match, and each side's echo, started when the side's step begins: a ring of `ghost_delay` + 1 copies made a copy a frame after the spawn (`GHOST_HOST P1 ring ready: … the longest frame's build … us`), the fighter copied into one each frame, the one of `ghost_delay` frames ago shown once the evade rule says the side evades (`GHOST_SHOW`), faded out when that does not stand (`GHOST_CANCEL`) |
+| `src/echo` | the delayed echo in pure logic: which copy of the ring to write and to show at each frame, when to wait (the body moves no more) and when to follow again, hidden until revealed (its life counted from there), each reveal holding it shown until withdrawn, then a fade-out of 4 frames, dropped when nothing awaits it; a `GHOST_ECHO` line says what each echo did |
 | `src/perf` | what a piece of work costs the game thread (runs, mean, longest) and how regularly a fighter's frames come, for `STATS TIME` |
 | `src/materials` | J2 study (log only): the game's translucent materials and the overlays it sets on the fighters |
-| `src/evade` | J4 core, in pure logic: the evade rule, fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends, and whether an `EVADE` may still come before (`Pending`: the echo waits for it); rollbacks withdraw it. An anticipated verdict comes `evade_ahead` frames before the first active frame (`Anticipation`), the verdict carries it. Its `StepWatch` says when a fighter's step begins: that starts the echo; `Distance` and `AngleOff` are the range and the angle off the attacker's facing it measures, and the `STATE` lines show |
+| `src/evade` | J4 core, in pure logic: the evade rule, fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends, and whether an `EVADE` may still come before (`Pending`: the echo waits for it); rollbacks withdraw it. An anticipated verdict comes `evade_ahead` frames before the first active frame (`Anticipation`), the verdict carries it; what both do to the defender's afterimage (`Cue`: shown ahead or at the verdict, taken away when it does not stand). Its `StepWatch` says when a fighter's step begins: that starts the echo; `Distance` and `AngleOff` are the range and the angle off the attacker's facing it measures, and the `STATE` lines show |
 | `src/moves` | J3 study (log only, with `log_moves`): whether the player struct leads to the move record being played and its active window, as TKMovesets documents this build; its struct may start elsewhere than ours, so the shift is searched (`MOVE_REC_SHIFT`, `MOVE_REC` lines) |
 | `src/recfile`, `src/recorder` | J3 study (with `record`): the recording's file in pure logic (each side's words that changed since its frame before), and the recorder (the game thread copies both player structs and where both fighters are, the watch thread writes the file) |
 | `src/state` | the evade rule's fields read where the first recording found them (attack type, hit outcome, sidestep state, active window, position and facing), once per side and frame for every reader (the echo's start, `STATE` lines with `log_state`, the evade rule), each side's latest reading and when both are of the same game frame (`Latest`), and turned into what the rule takes (`ForRule`: cm and degrees in Unreal's world) |
-| `src/verdicts` | the evade rule run on the match: a judge for each fighter attacking the other, fed once a game frame with both fighters' readings of it (`state::Latest::Paired`), `EVADE` / `NO_EVADE` lines and their counts (`STATS EVADE`) with `log_evade`, the anticipated verdicts' (`ANTICIPATE`, `ANTICIPATED`, `STATS ANTICIPATE`); what each pass decided of each fighter as the defender (an `EVADE` given, withdrawn, or that may still come) goes to the afterimage |
+| `src/verdicts` | the evade rule run on the match: a judge for each fighter attacking the other, fed once a game frame with both fighters' readings of it (`state::Latest::Paired`), `EVADE` / `NO_EVADE` lines and their counts (`STATS EVADE`) with `log_evade`, the anticipated verdicts' (`ANTICIPATE`, `ANTICIPATED`, `STATS ANTICIPATE`); what each pass decided of each fighter as the defender (the cues of the other's attacks, an `EVADE` that may still come) goes to the afterimage |
 | `src/needs` | the Unreal names the next milestones use, logged at the first match |
 | `src/main.cpp` | start-up, match watch, game-thread callback |
 | `tests/` | tests run outside the game, listed in `tests/tests.txt` (those of `tests/linux.txt` also run on Linux); `tests/testing.h` holds what they share |
