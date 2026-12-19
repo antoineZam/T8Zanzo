@@ -1,9 +1,10 @@
 // Checks Zanzo.ini: the default text reads back as the defaults, a value that cannot be used keeps the one in force,
 // a number out of range is clamped, an unknown key is reported, the evade rule's thresholds default to the rule's own
 // and are read, the afterimage waits for an evade of either side unless evade and evade_sides say otherwise (a side
-// that is none is refused), the ghost material's names and lists are read, Load writes the file when it is missing and
-// refuses one over 64 KiB (its report saying only what it did), and ReloadIfChanged reads a save once the file is the
-// same at two looks: a save caught half-way (emptied, then written at the same write time) is never put in force.
+// that is none is refused), the ghost material's names and lists are read, ghost_base_path's object paths are read and
+// what is no path is skipped, Load writes the file when it is missing and refuses one over 64 KiB (its report saying
+// only what it did), and ReloadIfChanged reads a save once the file is the same at two looks: a save caught half-way
+// (emptied, then written at the same write time) is never put in force.
 #include <windows.h>
 
 #include <cstdio>
@@ -128,9 +129,44 @@ int wmain() {
     Check(s.log && notes.empty(), "a key missing from the file takes its default");
 
     // The ghost material by name: texts kept as written (trimmed), lists read item by item.
-    Check(d.ghostBase == "MI_Eye_Blur_AO" && d.ghostColorParams == "Blur color" && d.ghostOpacityParams == "Opacity" &&
-              d.ghostScalars.empty(),
-          "the ghost material's defaults: the eye shadow's base, its colour and opacity");
+    Check(d.ghostBase == "MI_CH_okm_exp_smf_body_c, MI_Eye_Blur_AO" && d.ghostColorParams == "Blur color" &&
+              d.ghostOpacityParams == "Fade_Opacity, Opacity" && d.ghostScalars.empty() &&
+              d.ghostBasePath == settings::kGhostBasePathPlaceholder,
+          "the ghost material's defaults: E1 (Clive's, its fade), else the eye shadow's base, its colour and "
+          "opacity; E1's path a placeholder");
+
+    // ghost_base_path: object paths as the log gives them (black mist, M0), a package made the asset of its name; the
+    // default placeholder and anything else that is no path skipped, as written.
+    std::vector<std::string> skipped;
+    Check(settings::ObjectPaths(d.ghostBasePath, skipped).empty() &&
+              skipped == std::vector<std::string>{settings::kGhostBasePathPlaceholder},
+          "the default is no path: nothing loaded, the placeholder skipped");
+    notes.clear();
+    s = settings::Parse(
+        "ghost_base_path = /Game/Character/Item/okm/MI_CH_okm_exp_smf_body_c.MI_CH_okm_exp_smf_body_c, "
+        "/Game/Effect/M_EF_Ant_Trail_TL ; E1, then a trail\n",
+        d, notes);
+    const std::vector<std::string> paths = settings::ObjectPaths(s.ghostBasePath, skipped);
+    Check(notes.empty() && skipped.empty() &&
+              paths ==
+                  std::vector<std::string>{"/Game/Character/Item/okm/MI_CH_okm_exp_smf_body_c.MI_CH_okm_exp_smf_body_c",
+                                           "/Game/Effect/M_EF_Ant_Trail_TL.M_EF_Ant_Trail_TL"} &&
+              settings::ObjectName(paths[0]) == "MI_CH_okm_exp_smf_body_c" &&
+              settings::ObjectName(paths[1]) == "M_EF_Ant_Trail_TL" && settings::ObjectName("MI_x") == "MI_x",
+          "two paths read, the package one made its asset's, each object's name:" + notes);
+    const std::vector<std::string> bad = {"MI_x",        "Game/MI_x",      "/MI_x",
+                                          "/Game/",      "/Game//MI_x",    "/Game/MI_x.",
+                                          "/Game/.MI_x", "/Game/A.B/MI_x", "/Game/MI_x.MI_x.MI_x",
+                                          "/Game/MI x",  "/Game/\"MI_x\""};
+    std::string list;
+    for (const std::string& b : bad) list += b + ", ";
+    Check(settings::ObjectPaths(list + "/Game/A/MI_y.MI_y", skipped) == std::vector<std::string>{"/Game/A/MI_y.MI_y"} &&
+              skipped == bad,
+          "no name, no root, an empty or dotted segment, two dots, a space, a quote: skipped, the good one kept");
+    Check(settings::ObjectPaths("", skipped).empty() && skipped.empty(), "an empty list: nothing, nothing skipped");
+    Check(settings::Summary(d).find("; ghost_base_path '" + std::string(settings::kGhostBasePathPlaceholder) + "'") !=
+              std::string::npos,
+          "the summary says the path list");
     notes.clear();
     s = settings::Parse(
         "ghost_base = M_EF_Ant_Trail_TL\nghost_color_params = BaseTexColor, BaseTex2Color\n"

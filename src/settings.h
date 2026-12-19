@@ -11,6 +11,10 @@
 // so a typo while playing changes nothing.
 namespace zanzo::settings {
 
+// The default of ghost_base_path: not a path (skipped), to be replaced by E1's path once a log of a match with Clive
+// gives it.
+inline constexpr const char* kGhostBasePathPlaceholder = "PASTE_THE_PATH_OF_MI_CH_okm_exp_smf_body_c_FROM_ZANZO_LOG";
+
 struct Settings {
     bool enabled = true;    // the whole mod
     bool log = true;        // Zanzo.log written (on while the mod is in development)
@@ -34,10 +38,15 @@ struct Settings {
     float ghostOpacity = 0.6F;                                    // the ghost's opacity when it appears
     bool ghostFade = true;  // whole for the first half of ghost_frames, then its opacity goes down to 0
     // What the ghost material is made of, by name (Zanzo.log: MAT_ and SKEL_ lines), to try a base while playing.
-    std::string ghostBase = "MI_Eye_Blur_AO";     // the material the ghost is built on (the first loaded of a list)
-    std::string ghostColorParams = "Blur color";  // its colour parameters, set to the ghost's colour
-    std::string ghostOpacityParams = "Opacity";   // its opacity parameters, faded from ghost_opacity to 0
-    std::string ghostScalars;                     // other parameters set once: "Name = value, Name = value"
+    // The first loaded of a list: E1 (Clive's character material, grey with a fade of its own), else the eye shadow's
+    // material, which every match loads.
+    std::string ghostBase = "MI_CH_okm_exp_smf_body_c, MI_Eye_Blur_AO";
+    std::string ghostColorParams = "Blur color";               // its colour parameters, set to the ghost's colour
+    std::string ghostOpacityParams = "Fade_Opacity, Opacity";  // its opacity parameters, faded from ghost_opacity to 0
+    std::string ghostScalars;  // other parameters set once: "Name = value, Name = value"
+    // Bases loaded by their path at each match start and kept loaded (GHOST_LOADED): E1 in a match without Clive. Its
+    // path is not known yet: a placeholder, skipped (not a path), until the log gives it (GHOST_PARAMS, SKEL_PARAMS).
+    std::string ghostBasePath = kGhostBasePathPlaceholder;
 };
 
 // One key of the ini: its name, the member it sets (its type says how the value is read), the comment written
@@ -75,5 +84,12 @@ std::vector<std::string> Names(const std::string& list);
 // The pairs of a list ("BaseTexTilingU = 0, ColorBoost = 2.5"); false, with the reason in `notes`, if one is not
 // a name, '=' and a finite number.
 bool NamedValues(const std::string& list, std::vector<std::pair<std::string, float>>& out, std::string& notes);
+
+// The object paths of a list (ghost_base_path), in order: each item that reads as one, "/Game/Folder/MI_x.MI_x", or
+// as a package, "/Game/Folder/MI_x", made "/Game/Folder/MI_x.MI_x" (the asset of the same name, as the engine saves
+// one); the others in `skipped`, as written.
+std::vector<std::string> ObjectPaths(const std::string& list, std::vector<std::string>& skipped);
+// The name of the object such a path ends with: "MI_x".
+std::string ObjectName(const std::string& path);
 
 }  // namespace zanzo::settings

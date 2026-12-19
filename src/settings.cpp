@@ -145,10 +145,20 @@ const std::vector<Key>& Keys() {
         {.name = "ghost_base",
          .member = &Settings::ghostBase,
          .help = "the material the ghost is built on (ghost_material = 0), by its name in Zanzo.log (MAT_BASE,\n"
-                 "MAT_INSTANCE, SKEL_BASE lines). It must be loaded: the fighters of the match bring theirs. Several,\n"
-                 "separated by commas: the first one loaded (e.g. one fighter's, then MI_Eye_Blur_AO, always there)",
+                 "MAT_INSTANCE, SKEL_BASE lines). It must be loaded: the fighters of the match bring theirs, and\n"
+                 "ghost_base_path loads more. Several, separated by commas: the first one loaded (by default E1,\n"
+                 "Clive's grey with its own fade, then MI_Eye_Blur_AO, the blue one every match loads)",
          .section = "GHOST MATERIAL",
          .hi = 200},
+        {.name = "ghost_base_path",
+         .member = &Settings::ghostBasePath,
+         .help = "materials loaded by their path at each match start and kept loaded for the session (GHOST_LOADED\n"
+                 "lines say which and in how many ms), so that a base one fighter brings (E1, Clive's) is there in\n"
+                 "every match: ghost_base still names the one the ghost is built on. A path as Zanzo.log gives it\n"
+                 "(GHOST_PARAMS lines: 'path /Game/...', SKEL_PARAMS lines), e.g. /Game/Folder/MI_x.MI_x. Several,\n"
+                 "separated by commas. An item that does not start with / is skipped: the default is a placeholder,\n"
+                 "to replace with E1's path from the log of a match with Clive / empty = none",
+         .hi = 1000},
         {.name = "ghost_color_params",
          .member = &Settings::ghostColorParams,
          .help = "the base's colour parameters, given the ghost's colour (several: separated by commas)",
@@ -371,6 +381,39 @@ bool NamedValues(const std::string& list, std::vector<std::pair<std::string, flo
         out.emplace_back(name, static_cast<float>(x));
     }
     return true;
+}
+
+namespace {
+
+// A character an object path may hold: letters, digits, _ - and the separators / and . (no space, no quote).
+bool PathChar(char c) { return isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '/' || c == '.'; }
+
+}  // namespace
+
+std::vector<std::string> ObjectPaths(const std::string& list, std::vector<std::string>& skipped) {
+    std::vector<std::string> out;
+    skipped.clear();
+    for (const std::string& item : Names(list)) {
+        // "/Root/Folder/Name" or "/Root/Folder/Name.Name": a root and at least a name, no empty or "." segment, one
+        // '.' at most, in the last segment, with a name after it.
+        const size_t slash = item.find_last_of('/'), dot = item.find('.');
+        const bool ok = item.size() >= 4 && item.size() <= 400 && item[0] == '/' && slash > 0 &&
+                        slash + 1 < item.size() && std::all_of(item.begin(), item.end(), PathChar) &&
+                        item.find("//") == std::string::npos && item[slash + 1] != '.' &&
+                        (dot == std::string::npos ||
+                         (dot > slash + 1 && dot + 1 < item.size() && item.find('.', dot + 1) == std::string::npos));
+        if (!ok) {
+            skipped.push_back(item);
+            continue;
+        }
+        out.push_back(dot == std::string::npos ? item + "." + item.substr(slash + 1) : item);
+    }
+    return out;
+}
+
+std::string ObjectName(const std::string& path) {
+    const size_t cut = path.find_last_of("./");
+    return cut == std::string::npos ? path : path.substr(cut + 1);
 }
 
 std::string Summary(const Settings& s) {
