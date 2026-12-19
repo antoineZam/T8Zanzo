@@ -98,9 +98,9 @@ struct Rules {
     // The step began at most this many frames before the first active frame: "just" (the evades of a jab: 2 to 15
     // frames, mostly 6 to 10; to be set with the just tier, step 7).
     uint32_t justWindow = 6;
-    // The anticipated verdict (Anticipation) is given this many frames before the first active frame (0: none): 2,
-    // the user's choice of 2026-12-17, 3 frames before today's verdict for a jab (50 ms).
-    uint32_t ahead = 2;
+    // The anticipated verdict (Anticipation) is given this many frames before the first active frame (0: none): 5,
+    // the user's choice of 2026-12-19 (2 before, the user's choice of 2026-12-17, 3 frames before a jab's verdict).
+    uint32_t ahead = 5;
 };
 
 // Why: an evade, or the first condition that failed.

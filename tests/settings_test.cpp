@@ -55,8 +55,9 @@ int wmain() {
     const evade::Rules r = settings::EvadeRules(s), rule;
     Check(r.maxDistance == rule.maxDistance && r.startAngle == rule.startAngle && r.evadeAngle == rule.evadeAngle &&
               r.justWindow == rule.justWindow && r.ahead == rule.ahead && rule.maxDistance == 130 &&
-              rule.startAngle == 30 && rule.evadeAngle == 25 && rule.justWindow == 6 && rule.ahead == 2,
-          "the evade keys default to the rule's thresholds: 130 cm, 30 and 25 degrees, 6 frames, 2 frames ahead");
+              rule.startAngle == 30 && rule.evadeAngle == 25 && rule.justWindow == 6 && rule.ahead == 5 &&
+              settings::Summary(d).find("; evade_just_window 6; evade_ahead 5;") != std::string::npos,
+          "the evade keys default to the rule's thresholds: 130 cm, 30 and 25 degrees, 6 frames, 5 frames ahead");
     notes.clear();
     s = settings::Parse(
         "evade_max_distance = 0\nevade_start_angle = 35.5\nevade_angle = 200\nevade_just_window = 3\n"
