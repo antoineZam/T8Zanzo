@@ -38,6 +38,14 @@ using testing::Check;
 
 namespace {
 
+// The scenes below were written for the anticipated verdict 2 frames before the first active frame; the rule's default
+// is 5 (the user's choice of 2026-12-19), so each judge says 2 explicitly.
+evade::Rules Ahead2() {
+    evade::Rules rules;
+    rules.ahead = 2;
+    return rules;
+}
+
 // A at the origin facing +x throws move 1452, active on its frames 12 to 14, a linear mid; D stands 100 away on the
 // axis. A sequence is 20 frames of that move, then A goes back to standing (move 32769, not an attack).
 struct Scene {
@@ -146,7 +154,7 @@ std::string Said(const std::vector<evade::Verdict>& v) {
 int Run() {
     const Scene scene;
     {
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         auto v = Play(j, scene, Sidestep(8));  // step 4 frames before the first active frame
         Check(One(v, Reason::Evaded) && v[0].just && v[0].stepLead == 4 && v[0].activeStart == 12 &&
                   v[0].distance > 100 && v[0].angleAtActive > 25,
@@ -179,7 +187,8 @@ int Run() {
               "D standing: " + evade::Describe(x, "P1", "P2"));
     }
     {
-        evade::Judge j;  // D steps from A's frame 1, slowly at first: 60 off the axis at the first active frame
+        // D steps from A's frame 1, slowly at first: 60 off the axis at the first active frame
+        evade::Judge j(Ahead2());
         auto v = Play(j, scene, [](uint32_t f, Fighter&, Fighter& d) {
             d.step = Step::Sidestep;
             d.y = 5.0F * static_cast<float>(f);
@@ -188,7 +197,7 @@ int Run() {
               "an early sidestep: an evade, not just" + Said(v));
     }
     {
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         auto v = Play(j, scene, [](uint32_t f, Fighter& a, Fighter& d) {
             Sidestep(8)(f, a, d);
             if (f >= 12) d.contact = Contact::Hit;
@@ -196,41 +205,41 @@ int Run() {
         Check(One(v, Reason::Hit), "touched while stepping: hit" + Said(v));
     }
     {
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         auto v = Play(j, scene, [](uint32_t f, Fighter&, Fighter& d) {
             if (f >= 13) d.contact = Contact::Blocked;
         });
         Check(One(v, Reason::Blocked), "blocked: no evade" + Said(v));
     }
     {
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         auto v = Play(j, scene, [](uint32_t f, Fighter&, Fighter& d) {
             if (f == 15) d.contact = Contact::Hit;  // the outcome shows on the frame after the window
         });
         Check(One(v, Reason::Hit), "a contact seen on the deciding frame counts" + Said(v));
     }
     {
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         auto v = Play(j, scene, [](uint32_t f, Fighter&, Fighter& d) {
             if (f >= 8) d.y = 6.0F * static_cast<float>(f - 7);  // off the axis, but walking, not a sidestep
         });
         Check(One(v, Reason::NotStepping), "off the axis without a sidestep: not stepping" + Said(v));
     }
     {
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         Scene far = scene;
         far.d.x = 120;  // 134 away at the first active frame: Reina's jab hit up to 110 cm, was blocked at 122
         auto v = Play(j, far, Sidestep(8));
         Check(One(v, Reason::OutOfRange) && v[0].distance > 130,
               "farther than 130 cm at the first active frame: out of range" + Said(v));
-        evade::Rules any;
+        evade::Rules any = Ahead2();
         any.maxDistance = 0;
         evade::Judge k(any);
         v = Play(k, far, Sidestep(8));
         Check(One(v, Reason::Evaded), "evade_max_distance 0: any distance" + Said(v));
     }
     {
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         Scene side = scene;
         side.d.y = 80;  // 39 degrees off when the move starts
         Fighter& a = side.a;
@@ -258,11 +267,11 @@ int Run() {
             if (f >= 6) d.step = Step::Sidestep;
             std::tie(d.x, d.y) = at(80, aside);
         };
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         auto v = Play(j, turn, shape);
         Check(One(v, Reason::Evaded) && std::fabs(v[0].angleAtStart - 25) < 0.1F && v[0].angleAtActive > 25,
               "a jab that starts 25 degrees off D and turns toward it, sidestepped: an evade" + Said(v));
-        evade::Rules placeholder;
+        evade::Rules placeholder = Ahead2();
         placeholder.startAngle = 15;
         evade::Judge k(placeholder);
         const Told s = PlayAll(k, turn, shape);
@@ -280,7 +289,7 @@ int Run() {
         second.d.x = 71 * std::cos(42.8F * std::numbers::pi_v<float> / 180);
         second.d.y = 71 * std::sin(42.8F * std::numbers::pi_v<float> / 180);
         second.d.step = Step::Sidewalk;
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         const Told s =
             PlayAll(j, second, [](uint32_t f, Fighter&, Fighter& d) { d.y += 4.0F * static_cast<float>(f - 1); });
         Check(One(s.verdicts, Reason::Evaded) && std::fabs(s.verdicts[0].angleAtStart - 42.8F) < 0.1F &&
@@ -291,7 +300,7 @@ int Run() {
     {
         // A late step (seen on 2026-12-18: 4 to 7 frames before the first active frame, 9 to 23 degrees off then, the
         // attack whiffed): an evade of the verdict; still in line for the anticipated verdict.
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         const Told s = PlayAll(j, scene, [](uint32_t f, Fighter&, Fighter& d) {
             if (f >= 10) d.step = Step::Sidestep, d.y = 2;  // a sidestep that barely moves
         });
@@ -308,7 +317,7 @@ int Run() {
                 if (f >= from && f <= to) d.step = Step::Sidestep;
             };
         };
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         auto v = Play(j, scene, stepping(3, 8));  // over at frame 8, D standing aside from 9
         Check(One(v, Reason::Evaded) && v[0].stepLead == 9 && !v[0].just && v[0].defender.step == Step::None,
               "a step over before the first active frame: an evade, its lead from its own start (frame 3)" + Said(v));
@@ -336,7 +345,7 @@ int Run() {
         Check(One(v, Reason::NotStepping), "a step over before the move started: not stepping" + Said(v));
     }
     {
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         Scene homing = scene;
         homing.a.tracking = evade::Tracking::Homing;
         auto v = Play(j, homing, Sidestep(8));
@@ -354,7 +363,7 @@ int Run() {
         Check(One(v, Reason::Throw), "a throw never counts" + Said(v));
     }
     {
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         auto v = Play(j, scene, Sidestep(8), 9);  // A's move cut at its frame 9 (back to neutral)
         Check(v.empty(), "a move cut before its first active frame: nothing" + Said(v));
         Scene walk = scene;
@@ -364,7 +373,7 @@ int Run() {
         Check(v.empty(), "a move that is not an attack: nothing" + Said(v));
     }
     {
-        evade::Judge j;  // a chain: 1452 evaded, then 1453 hits
+        evade::Judge j(Ahead2());  // a chain: 1452 evaded, then 1453 hits
         auto v = Play(j, scene, Sidestep(8), 16);
         Scene second = scene;
         second.a.move = 1453;
@@ -377,7 +386,7 @@ int Run() {
               "a chain is judged move by move" + Said(v) + Said(w));
     }
     {
-        evade::Judge j;  // the move leaves its window for another move: decided then
+        evade::Judge j(Ahead2());  // the move leaves its window for another move: decided then
         std::vector<evade::Verdict> v;
         for (uint32_t f = 1; f <= 13; ++f) {
             Fighter a = scene.a, d = scene.d;
@@ -393,7 +402,8 @@ int Run() {
               "a move cut inside its window is decided when it ends, 2 frames after its first active one" + Said(v));
     }
     {
-        evade::Judge j;  // seen in Practice: the 2nd hit of a string comes out on the frame the 1st one's hit shows
+        // seen in Practice: the 2nd hit of a string comes out on the frame the 1st one's hit shows
+        evade::Judge j(Ahead2());
         std::vector<evade::Verdict> v;
         for (uint32_t f = 1; f <= 14; ++f) {
             Fighter a = scene.a, d = scene.d;
@@ -411,7 +421,8 @@ int Run() {
               "a hit shown as the next move starts is the ended move's: hit, not an evade" + Said(v));
     }
     {
-        evade::Judge j;  // frames 11 and 12 never seen (a hitch): the first active frame is the first seen after
+        // frames 11 and 12 never seen (a hitch): the first active frame is the first seen after
+        evade::Judge j(Ahead2());
         std::vector<evade::Verdict> v;
         for (uint32_t f : {1U, 5U, 8U, 9U, 10U, 13U, 14U, 15U}) {
             Fighter a = scene.a, d = scene.d;
@@ -424,7 +435,7 @@ int Run() {
     {
         // A turns to follow D (a tracking move): with its facing known, D stays in line. Here it whiffs all the same:
         // an evade of the verdict (a move that turns with D mostly touches it: C3 tells); still in line ahead.
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         Scene track = scene;
         track.a.facingKnown = true;
         const Told s = PlayAll(j, track, [](uint32_t f, Fighter& a, Fighter& d) {
@@ -436,7 +447,7 @@ int Run() {
     }
     {
         // Rollback: frames 9 to 16 undone and replayed the same way: the same single verdict, withdrawn once.
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         std::vector<evade::Verdict> v;
         std::optional<evade::Verdict> withdrawn;
         auto feed = [&](uint32_t f) {
@@ -452,7 +463,7 @@ int Run() {
                   withdrawn->move == 1452 && v[1].reason == Reason::Evaded && v[1].just && v[1].stepLead == 4,
               "a rollback past the verdict withdraws it, gives it back, the replay gives it again" + Said(v));
 
-        evade::Judge k;  // rolled back before the move started: it starts again from its first frame
+        evade::Judge k(Ahead2());  // rolled back before the move started: it starts again from its first frame
         v.clear();
         for (uint32_t f = 1; f <= 6; ++f) {
             Fighter a = scene.a, d = scene.d;
@@ -463,7 +474,7 @@ int Run() {
         auto w = Play(k, scene, Sidestep(8));
         Check(v.empty() && !withdrawn && One(w, Reason::Evaded) && w[0].just, "a rollback before the move" + Said(w));
 
-        evade::Judge m;  // a hit undone by the rollback, not there in the replay: an evade
+        evade::Judge m(Ahead2());  // a hit undone by the rollback, not there in the replay: an evade
         v.clear();
         for (uint32_t f = 1; f <= 13; ++f) {
             Fighter a = scene.a, d = scene.d;
@@ -481,7 +492,8 @@ int Run() {
         }
         Check(!withdrawn && One(v, Reason::Evaded), "a contact in the frames undone is forgotten" + Said(v));
 
-        evade::Judge n;  // a hit, then a rollback to before the move: the hit is given back, the replay is an evade
+        // a hit, then a rollback to before the move: the hit is given back, the replay is an evade
+        evade::Judge n(Ahead2());
         auto hit = Play(n, scene, [](uint32_t f, Fighter& a, Fighter& d) {
             Sidestep(8)(f, a, d);
             if (f >= 12) d.contact = Contact::Hit;
@@ -491,7 +503,8 @@ int Run() {
         Check(One(hit, Reason::Hit) && withdrawn && withdrawn->reason == Reason::Hit && One(w, Reason::Evaded),
               "a rollback to before a move decided gives its verdict back" + Said(hit) + Said(w));
 
-        evade::Judge q;  // a rollback across the end of a move decided before it: its end played again, no 2nd verdict
+        // a rollback across the end of a move decided before it: its end played again, no 2nd verdict
+        evade::Judge q(Ahead2());
         v = Play(q, scene, Sidestep(8));  // decided at frame 15, the next move at frame 21
         withdrawn = q.Rewind(2);
         for (uint32_t f : {20U, 21U}) {
@@ -523,7 +536,8 @@ int Run() {
             return at;
         };
         auto pending = [&](evade::Judge& j, auto shape, uint32_t frames) { return pendingIn(j, scene, shape, frames); };
-        evade::Judge j, k, l, m, n, o, p, q, r;
+        evade::Judge j(Ahead2()), k(Ahead2()), l(Ahead2()), m(Ahead2()), n(Ahead2()), o(Ahead2()), p(Ahead2()),
+            q(Ahead2()), r(Ahead2());
         const std::string evaded = pending(j, Sidestep(8), 16);
         const std::string left = pending(
             k,
@@ -571,7 +585,7 @@ int Run() {
         Check(before == " 8 9 10 11 12 13" && !n.Pending(), "a rollback before D's step: no evade to wait for");
     }
     {
-        evade::Judge j;  // frames 1 to 12 never seen: the move's start is missed
+        evade::Judge j(Ahead2());  // frames 1 to 12 never seen: the move's start is missed
         std::vector<evade::Verdict> v;
         for (uint32_t f = 13; f <= 20; ++f) {
             Fighter a = scene.a, d = scene.d;
@@ -585,7 +599,7 @@ int Run() {
         // The anticipated verdict, 2 frames before the first active frame (12): given once, at move frame 10, where D
         // will be extrapolated from its frame 9 (12 a frame aside: 60 off at frame 12, 31.0 degrees, as the verdict
         // measures it then); the verdict on the move carries it.
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         const Told s = PlayAll(j, scene, Sidestep(8));
         const evade::Anticipation a = s.ahead.empty() ? evade::Anticipation{} : s.ahead[0];
         Check(s.ahead.size() == 1 && s.at[0] == 10 && a.reason == Reason::Evaded && a.just && a.ahead == 2 &&
@@ -611,7 +625,7 @@ int Run() {
     {
         // C4 of the anticipated verdict: a step at the move's start or at any frame from it to the decision, over or
         // not; not one over before the move began.
-        evade::Judge j;  // D steps from frame 3 to 8, then stands 72 off the axis
+        evade::Judge j(Ahead2());  // D steps from frame 3 to 8, then stands 72 off the axis
         Told s = PlayAll(j, scene, [](uint32_t f, Fighter&, Fighter& d) {
             if (f >= 3) d.y = 12.0F * static_cast<float>(std::min(f, 8U) - 2);
             if (f >= 3 && f <= 8) d.step = Step::Sidestep;
@@ -636,7 +650,7 @@ int Run() {
                 if (through && f <= 4) d.step = Step::Sidewalk;
             });
         };
-        evade::Judge k, l;
+        evade::Judge k(Ahead2()), l(Ahead2());
         s = before(k, false);
         Check(s.ahead.size() == 1 && s.ahead[0].reason == Reason::NotStepping && s.ahead[0].stepLead == -1 &&
                   One(s.verdicts, Reason::NotStepping),
@@ -654,7 +668,7 @@ int Run() {
         // given at the first frame seen, as early as can be.
         Scene quick = scene;
         quick.a.activeStart = quick.a.activeEnd = 2;
-        evade::Judge j, k, l;
+        evade::Judge j(Ahead2()), k(Ahead2()), l(Ahead2());
         Told s = PlayAll(j, quick, Sidestep(1), 6);
         Check(s.ahead.size() == 1 && s.at[0] == 1 && s.ahead[0].ahead == 1 && s.ahead[0].earliest,
               "active from frame 2: given at frame 1, 1 frame ahead, the earliest");
@@ -694,7 +708,7 @@ int Run() {
         Scene turn = scene;
         turn.a.facingKnown = true;
         turn.d.x = -100;
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         Told s;
         for (uint32_t f : {1U, 2U, 5U, 8U, 11U, 12U, 13U, 14U, 15U, 16U}) {
             Fighter a = turn.a, d = turn.d;
@@ -711,7 +725,7 @@ int Run() {
     }
     {
         // What the anticipated verdict cannot know: a contact still to come; and what it can, C1, C5, C6.
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         Told s = PlayAll(j, scene, [](uint32_t f, Fighter& a, Fighter& d) {
             Sidestep(8)(f, a, d);
             if (f >= 12) d.contact = Contact::Hit;
@@ -759,7 +773,7 @@ int Run() {
     }
     {
         // A move that ends after its anticipated verdict, before its first active frame: left unanswered.
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         const Told s = PlayAll(j, scene, Sidestep(8), 11);
         Check(s.ahead.size() == 1 && s.verdicts.empty() && s.unanswered.size() == 1 &&
                   s.unanswered[0].reason == Reason::Evaded,
@@ -768,13 +782,13 @@ int Run() {
                   "ANTICIPATED P2 vs P1 move 1452 active 12-14: JUST 2 frame(s) ahead -> the move ended before its "
                   "first active frame",
               evade::Outcome(s.FirstUnanswered(), nullptr, "P2", "P1"));
-        evade::Judge k;
+        evade::Judge k(Ahead2());
         const Told t = PlayAll(k, scene, Sidestep(8), 9);
         Check(t.ahead.empty() && t.unanswered.empty(), "cut at its frame 9, before the decision: nothing");
     }
     {
         // Rollbacks: one that undoes the decision gives it again in the replay; one after it keeps it.
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         Told s;
         auto feed = [&](evade::Judge& k, uint32_t f) {
             Fighter a = scene.a, d = scene.d;
@@ -789,14 +803,14 @@ int Run() {
                   evade::Describe(s.ahead[0], "P2", "P1") == evade::Describe(s.ahead[1], "P2", "P1") &&
                   One(s.verdicts, Reason::Evaded) && s.verdicts[0].anticipated,
               "a rollback past the decision: given again at frame 10 of the replay, the same");
-        evade::Judge k;
+        evade::Judge k(Ahead2());
         s = Told{};
         for (uint32_t f = 1; f <= 12; ++f) feed(k, f);
         k.Rewind(1);
         for (uint32_t f = 12; f <= 16; ++f) feed(k, f);
         Check(s.ahead.size() == 1 && One(s.verdicts, Reason::Evaded) && s.verdicts[0].anticipated,
               "a rollback after the decision: kept, not given again");
-        evade::Judge l;
+        evade::Judge l(Ahead2());
         s = Told{};
         for (uint32_t f = 1; f <= 9; ++f) feed(l, f);
         l.Rewind(4);  // back to frame 5: D's step (from 8) undone
@@ -814,7 +828,7 @@ int Run() {
         // decision, out of range at the first active frame though it would have been in range as D went), or when the
         // attack ends before its first active frame; shown at the verdict when the anticipated verdict did not (a step
         // begun after the decision, or still in line then), or when none was given (evade_ahead 0).
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         const std::string evaded = CuesOf(j, scene, Sidestep(8));
         const std::string hit = CuesOf(j, scene, [](uint32_t f, Fighter& a, Fighter& d) {
             Sidestep(8)(f, a, d);
@@ -880,7 +894,7 @@ int Run() {
         second.a.activeStart = 9;
         second.a.activeEnd = 10;
         second.a.facingKnown = true;
-        evade::Judge c;
+        evade::Judge c(Ahead2());
         std::string chain = CuesOf(c, scene, Sidestep(8), 16);
         chain += CuesOf(c, second, [](uint32_t f, Fighter&, Fighter& d) {
             d.step = Step::Sidestep;
@@ -919,13 +933,13 @@ int Run() {
             j.Feed(a, d);
             return CuesAt(j, std::to_string(f));
         };
-        evade::Judge j;
+        evade::Judge j(Ahead2());
         std::string said;
         for (uint32_t f = 1; f <= 11; ++f) said += feed(j, scene, f, Sidestep(8));
         j.Rewind(3);  // back to frame 8: the reveal at 10 undone
         said += CuesAt(j, "R");
         for (uint32_t f = 9; f <= 16; ++f) said += feed(j, scene, f, Sidestep(8));
-        evade::Judge k;
+        evade::Judge k(Ahead2());
         std::string kept;
         for (uint32_t f = 1; f <= 12; ++f) kept += feed(k, scene, f, Sidestep(8));
         k.Rewind(1);  // back to 11: the reveal at 10 stands
@@ -934,7 +948,8 @@ int Run() {
         Check(said == " ahead@10 withdrawn@R ahead@10" && kept == " ahead@10",
               "a rollback past the reveal takes it back, the replay shows it again; one after it keeps it:" + said +
                   " |" + kept);
-        evade::Judge l;  // a step begun after the decision, the move cut inside its window: shown at the move change
+        // a step begun after the decision, the move cut inside its window: shown at the move change
+        evade::Judge l(Ahead2());
         std::string prior;
         for (uint32_t f = 1; f <= 13; ++f) prior += feed(l, scene, f, Sidestep(11));
         Scene next = scene;
@@ -945,7 +960,7 @@ int Run() {
         l.Rewind(5);
         prior += CuesAt(l, "R2");
         Check(prior == " verdict@1 withdrawn@R", "the reveal of the attack before, undone: taken back, once:" + prior);
-        evade::Judge m;  // a reveal taken back by the hit, then a rollback past both: no cue
+        evade::Judge m(Ahead2());  // a reveal taken back by the hit, then a rollback past both: no cue
         std::string twice;
         for (uint32_t f = 1; f <= 13; ++f)
             twice += feed(m, scene, f, [](uint32_t g, Fighter& a, Fighter& d) {

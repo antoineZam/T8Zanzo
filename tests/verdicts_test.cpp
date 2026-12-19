@@ -130,6 +130,17 @@ struct Match {
 }  // namespace
 
 int wmain() {
+    // The scenes below were written for the anticipated verdict 2 frames before the first active frame; the default is
+    // 5 (the user's choice of 2026-12-19), so a Zanzo.ini of the test's says 2, as the block at the end says 0.
+    {
+        const std::filesystem::path ini = std::filesystem::temp_directory_path() / L"zanzo_verdicts_test_2.ini";
+        std::ofstream(ini) << "evade_ahead = 2\n";
+        std::string report;
+        settings::Load(ini.wstring(), report);
+        std::error_code gone;
+        std::filesystem::remove(ini, gone);
+        Check(settings::Current().evadeAhead == 2, "the scenes' evade_ahead 2 read:" + report);
+    }
     Match m;
     for (uint32_t k = 1; k <= 21; ++k) m.Frame(k, {.step = 4});
     std::array<std::string, 4> said = verdicts::MatchLeft(kTicksPerSecond);

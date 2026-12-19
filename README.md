@@ -9,7 +9,7 @@ shows when an attack misses for another reason (range, crouching, backdash), and
 > its start-up), in range, not a throw nor homing, is an evade. When a fighter starts a sidestep or a sidewalk (the
 > CPU's too, never on a jump or a crouch), an echo of it follows it `ghost_delay` frames late, unseen: a copy of the
 > fighter (body, costume parts, rigid pieces) that replays its pose and its place. The echo is shown at the anticipated
-> verdict, 2 frames before the attack's first active frame, when it foresees the evade, or else at the frame the `EVADE`
+> verdict, 5 frames before the attack's first active frame, when it foresees the evade, or else at the frame the `EVADE`
 > is given (the frame after the attack's active window, the first where no contact can still come); if the attack
 > then touches, it fades out in 4 frames. It follows the fighter at the game's 60 frames a second while it fades out,
 > waits where the fighter stands, and is dropped unseen if no evade comes (`evade = 0` shows one on every step). Played
@@ -145,7 +145,7 @@ waited for the attacker's reading of the frame. Both fighters are judged once a 
 frame (each fighter's new frame comes at its own pass of the hook).
 
 Those verdicts are what show the afterimage (`evade = 1`, the default). The rule also gives an **anticipated
-verdict** (`evade_ahead`, 2 by default): at the attack's frame `evade_ahead` frames before its first active frame (as
+verdict** (`evade_ahead`, 5 by default): at the attack's frame `evade_ahead` frames before its first active frame (as
 early as can be for a shorter start-up, said `(the earliest)`), before any contact can be known. The defender counts as
 stepping if it was in a step when the attack started or at any frame since, even if that step is over by then; in
 place of the contact, it judges the line: the defender at most `evade_start_angle` off the attacker's facing when the
@@ -200,7 +200,7 @@ The thresholds were measured in Practice and are re-read when saved, as the othe
 | `evade_start_angle` | 30 | the anticipated verdict only: the defender at most this far off the attacker's facing when the attack starts, in degrees, or the verdict decides (an attack turns toward the defender during its start-up: jabs that hit started up to 25 degrees off); 180: any angle |
 | `evade_angle` | 25 | the anticipated verdict only: the defender at least this far off the attacker's facing at the first active frame, in degrees (evades seen: 38 to 73) |
 | `evade_just_window` | 6 | a step begun at most this many frames before the first active frame makes a just evade (`JUST`) |
-| `evade_ahead` | 2 | the anticipated verdict this many frames before the first active frame (`ANTICIPATE`): its `EVADE` shows the afterimage then; 0: none, the afterimage at the verdict only |
+| `evade_ahead` | 5 | the anticipated verdict this many frames before the first active frame (`ANTICIPATE`): its `EVADE` shows the afterimage then; 0: none, the afterimage at the verdict only |
 
 An `.ini` written by an older build lacks the newer keys: they take their defaults until added (or delete the file to
 get a new one, with every key).
