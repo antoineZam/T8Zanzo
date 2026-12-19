@@ -181,7 +181,6 @@ void JudgeFrame(const state::Fighter& one, const state::Fighter& two, const uint
             if (w) {
                 g_counts[a].Add(*w, -1);
                 ++g_counts[a].withdrawn;
-                d.withdrawn = w->reason == evade::Reason::Evaded;
                 if (log)
                     Log("EVADE_WITHDRAWN (a rollback plays %u frame(s) again): %s", g.replayed,
                         evade::Describe(*w, kSide[a], kSide[1 - a]).c_str());
@@ -195,7 +194,6 @@ void JudgeFrame(const state::Fighter& one, const state::Fighter& two, const uint
                 Log("%s", evade::Describe(*v, kSide[a], kSide[1 - a]).c_str());
                 if (v->anticipated) Log("%s", evade::Outcome(*v->anticipated, &*v, kSide[a], kSide[1 - a]).c_str());
             }
-            if (v->reason == evade::Reason::Evaded) d.evaded = v;
         }
         if (const std::optional<evade::Anticipation>& u = judge.Unanswered()) {  // its move ended before its window
             g_counts[a].ahead.Unanswered(*u);

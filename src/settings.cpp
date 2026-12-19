@@ -38,7 +38,8 @@ const std::vector<Key>& Keys() {
          .member = &Settings::logEvade,
          .help = "with log = 1: the evade rule's verdict on each attack of both sides (EVADE or NO_EVADE lines, with\n"
                  "why, the distance, the angles and what the defender was doing), and their counts at the end of each\n"
-                 "match (STATS EVADE lines); when an afterimage is shown or hidden for them (GHOST_SHOW, GHOST_HIDE);\n"
+                 "match (STATS EVADE lines); when an afterimage is shown or fades out for them (GHOST_SHOW,\n"
+                 "GHOST_CANCEL);\n"
                  "the anticipated verdicts (evade_ahead: ANTICIPATE, ANTICIPATED, STATS ANTICIPATE lines)"},
         {.name = "record",
          .member = &Settings::record,
@@ -88,12 +89,14 @@ const std::vector<Key>& Keys() {
          .hi = 60},
         {.name = "evade_ahead",
          .member = &Settings::evadeAhead,
-         .help =
-             "the anticipated verdict, in the log only for now (ANTICIPATE lines with log_evade): given this many\n"
-             "frames before the attack's first active frame, before its contact can be known. The defender counts\n"
-             "as stepping if it was in a step when the attack started or at any frame since; where both will be at\n"
-             "the first active frame is extrapolated from their last frame (evade_max_distance, evade_angle).\n"
-             "When the attack's window is over, ANTICIPATED lines say what it did and what the rule said / 0 = none",
+         .help = "the anticipated verdict, given this many frames before the attack's first active frame, before its\n"
+                 "contact can be known: an EVADE then shows the afterimage at once (ANTICIPATE lines with log_evade).\n"
+                 "The defender counts as stepping if it was in a step when the attack started or at any frame since;\n"
+                 "where both will be at the first active frame is extrapolated from their last frame\n"
+                 "(evade_max_distance, evade_start_angle, evade_angle). If the attack then touches the defender, the\n"
+                 "verdict refuses it or the attack ends before its first active frame, the afterimage fades out in 4\n"
+                 "frames (GHOST_CANCEL); an evade it did not foresee is shown at the verdict (ANTICIPATED lines say\n"
+                 "what the attack did and what the verdict said) / 0 = none: the afterimage at the verdict only",
          .lo = 0,
          .hi = 30},
         {.name = "ghosts",

@@ -21,9 +21,7 @@ namespace zanzo::verdicts {
 
 // What the rule said at one pass of a fighter as the defender, for its afterimage.
 struct Defender {
-    std::optional<evade::Verdict> evaded;  // an EVADE on the other side's attack, given at this pass
-    bool withdrawn = false;                // an EVADE on it withdrawn by a rollback at this pass (before `evaded`)
-    bool pending = false;                  // an EVADE on it may still come (evade::Judge::Pending)
+    bool pending = false;  // an EVADE on the other side's attack may still come (evade::Judge::Pending)
     // What the other side's attacks did to its afterimage at this pass, in their order: a rollback's first.
     evade::Cues cues;
     std::optional<evade::Anticipation> anticipated;  // the anticipated verdict on the other side's attack, given now
