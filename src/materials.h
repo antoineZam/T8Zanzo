@@ -21,6 +21,11 @@ bool Candidate(int n, uintptr_t& material, std::string& name);
 // and how many parameters of each kind it carries, for the diagnosis (GHOST_MATERIALS); " (parent -, ...)" before
 // the first inventory.
 std::string InstanceInfo(uintptr_t m);
+// Watch thread: a material and what it is made from, for the log (GHOST_PARAMS): "path /Game/F/MI_x.MI_x; MI_x
+// (MaterialInstanceConstant: scalars [...] vectors [...] textures [BaseTex = T_y (Texture2D 512x512, compression 0)])
+// < M_z (Material, Masked)": the path ghost_base_path takes, and each instance's parameter names with the textures
+// it binds (black mist, M0).
+std::string Details(uintptr_t m);
 // Any thread: the first numbered material with that name, and its number; false if none is (or not yet).
 bool Named(const char* name, uintptr_t& material, int& number);
 // Watch thread: a loaded material or material instance with that name: the numbered one if there is one (`number`

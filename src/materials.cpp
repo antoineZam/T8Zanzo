@@ -26,6 +26,9 @@ int g_blendMode = -1, g_domain = -1, g_shadingModel = -1;  // Material
 // them too (InstanceInfo), Init writes them on the watch thread.
 std::atomic<int> g_parent{-1}, g_scalars{-1}, g_vectors{-1}, g_textures{-1};
 int g_scalarStride = 0, g_vectorStride = 0;    // sizes of ScalarParameterValue, VectorParameterValue
+int g_textureStride = 0, g_textureValue = -1;  // TextureParameterValue: its size, its ParameterValue (the texture)
+uintptr_t g_texture2DClass = 0;                // Texture2D
+int g_importedSize = -1, g_compression = -1;   // Texture2D.ImportedSize (FIntPoint), Texture.CompressionSettings
 int g_overlay = -1;                            // MeshComponent.OverlayMaterial
 std::map<uintptr_t, int> g_bases;              // translucent base materials logged, with their number
 std::set<uintptr_t> g_instances;               // instances looked at
@@ -70,7 +73,8 @@ bool Init() {
     const std::vector<uintptr_t> f = ue::FindObjects(
         {"/Script/Engine.Material", "/Script/Engine.MaterialInstance", "/Script/Engine.ScalarParameterValue",
          "/Script/Engine.VectorParameterValue", "/Script/Engine.MeshComponent", "/Script/Engine.SkinnedMeshComponent",
-         "/Script/Engine.SkeletalMesh", "/Script/Engine.SkeletalMaterial"});
+         "/Script/Engine.SkeletalMesh", "/Script/Engine.SkeletalMaterial", "/Script/Engine.TextureParameterValue",
+         "/Script/Engine.Texture2D", "/Script/Engine.Texture"});
     if (!f[0] || !f[1]) return false;
     g_skinnedClass = f[5];
     g_skeletalMeshClass = f[6];
@@ -94,6 +98,11 @@ bool Init() {
     };
     g_scalarStride = stride(f[2]);
     g_vectorStride = stride(f[3]);
+    g_textureStride = stride(f[8]);
+    g_textureValue = f[8] ? ue::ParamOffset(f[8], "ParameterValue") : -1;
+    g_texture2DClass = f[9];
+    g_importedSize = f[9] ? ue::ParamOffset(f[9], "ImportedSize") : -1;
+    g_compression = f[10] ? ue::ParamOffset(f[10], "CompressionSettings") : -1;
     g_overlay = f[4] ? ue::ParamOffset(f[4], "OverlayMaterial") : -1;
     g_init = g_blendMode > 0 && g_parent > 0;
     return g_init;
@@ -134,6 +143,49 @@ std::string Names(uintptr_t mi, int offset, int stride, int32_t most = 48) {
     }
     if (n > most) out += ", ...";
     return out;
+}
+
+// "BaseTex = T_x (Texture2D 512x512, compression 0), MaskTex = none": the texture parameters an instance sets (black
+// mist, M0: which texture a base reads, to put the mist there), each with the texture bound, its class, its size as
+// imported (Texture2D.ImportedSize, kept in a cooked game) and its compression (TextureCompressionSettings: 0 default,
+// 2 masks, 3 grayscale, 7 alpha...); "?" if the layout is not known.
+std::string Textures(uintptr_t mi) {
+    const int at = g_textures.load(std::memory_order_relaxed);
+    if (at <= 0 || g_textureStride <= 0 || g_textureValue < 0 || g_textureValue + 8 > g_textureStride) return "?";
+    const uintptr_t data = RdOr<uintptr_t>(mi + at, 0);
+    const int32_t n = RdOr<int32_t>(mi + at + 8, 0);
+    if (n <= 0 || !Plausible(data)) return "";
+    std::string out;
+    for (int32_t i = 0; i < n && i < 64; ++i) {
+        const uintptr_t entry = data + static_cast<uintptr_t>(i) * static_cast<uintptr_t>(g_textureStride);
+        uint32_t name[2];
+        std::string s;
+        if (!SafeCopy(name, entry, sizeof name) || !ue::NameOf(name[0], name[1], s)) s = "?";
+        const uintptr_t t = RdOr<uintptr_t>(entry + g_textureValue, 0);
+        s += " = ";
+        if (!Plausible(t) || !ue::IsLiveObject(t)) {
+            s += t ? "?" : "none";
+        } else {
+            s += ue::ObjName(t) + " (" + ue::ClassName(t);
+            if (g_texture2DClass && g_importedSize > 0 && ue::IsA(t, g_texture2DClass)) {
+                int32_t size[2] = {};
+                if (SafeCopy(size, t + g_importedSize, sizeof size))
+                    s += " " + std::to_string(size[0]) + "x" + std::to_string(size[1]);
+            }
+            if (g_compression > 0) s += ", compression " + std::to_string(RdOr<uint8_t>(t + g_compression, 255));
+            s += ")";
+        }
+        out += (i ? ", " : "") + s;
+    }
+    if (n > 64) out += ", ...";
+    return out;
+}
+
+// The path of an asset of the game ("/Game/Folder/MI_x.MI_x", what ghost_base_path takes), "-" for an object made
+// at run time (a MaterialInstanceDynamic: its outer is a component, not a package).
+std::string AssetPath(uintptr_t m) {
+    const uintptr_t outer = RdOr<uintptr_t>(m + ue::kObjOuter, 0);
+    return Plausible(outer) && ue::ClassName(outer) == "Package" ? ue::PathName(m) : "-";
 }
 
 // The materials a mesh component draws, slot by slot: its override where it has one, else its skeletal mesh's own.
@@ -179,7 +231,11 @@ void LogFighterParams(int s, const fighters::Look& look) {
                     LogLong(prefix, ue::ObjName(c) + ": " + ue::ObjName(m) + " (" + ue::ClassName(m) + ") < " +
                                         (Plausible(parent) ? ue::ObjName(parent) : "-") + " | scalars [" +
                                         Names(m, g_scalars, g_scalarStride, 256) + "] | vectors [" +
-                                        Names(m, g_vectors, g_vectorStride, 256) + "]");
+                                        Names(m, g_vectors, g_vectorStride, 256) + "] | textures [" + Textures(m) +
+                                        "] | path " + (dynamic ? "-" : AssetPath(m)) +
+                                        (Plausible(parent) && ue::IsA(parent, g_materialClass)
+                                             ? " | base path " + AssetPath(parent)
+                                             : ""));
                 m = parent;
             }
         }
@@ -273,6 +329,23 @@ std::string InstanceInfo(uintptr_t m) {
     return " (parent " + (parents.empty() ? std::string("-") : parents) + b;
 }
 
+std::string Details(uintptr_t m) {
+    if (!Init() || !Plausible(m)) return "?";
+    std::string out = "path " + AssetPath(m);
+    uintptr_t p = m;
+    for (int depth = 0; Plausible(p) && depth < 8; ++depth) {
+        out += std::string(depth ? " < " : "; ") + ue::ObjName(p) + " (" + ue::ClassName(p);
+        if (ue::IsA(p, g_materialClass)) {
+            out += std::string(", ") + BlendName(Blend(p)) + ")";
+            break;
+        }
+        out += ": scalars [" + Names(p, g_scalars, g_scalarStride, 256) + "] vectors [" +
+               Names(p, g_vectors, g_vectorStride, 256) + "] textures [" + Textures(p) + "])";
+        p = ParentOf(p);
+    }
+    return out;
+}
+
 bool Named(const char* name, uintptr_t& material, int& number) {
     std::lock_guard<std::mutex> lock(g_mu);
     for (const auto& [n, entry] : g_numbered)
@@ -336,8 +409,8 @@ void LogSkinnedMaterials(std::string& report) {
         if (blend != 0) ++seeThrough;
         if (!g_skinnedBases.insert(base).second) continue;
         ++logged;
-        Log("SKEL_BASE %s blend=%s slots=%d e.g. %s", ue::ObjName(base).c_str(), BlendName(blend), u.slots,
-            u.example.c_str());
+        Log("SKEL_BASE %s blend=%s slots=%d path %s e.g. %s", ue::ObjName(base).c_str(), BlendName(blend), u.slots,
+            AssetPath(base).c_str(), u.example.c_str());
     }
     char b[160];
     snprintf(b, sizeof b, "%zu base material(s) drawn on animated meshes, %zu of them not opaque; %zu new", uses.size(),
