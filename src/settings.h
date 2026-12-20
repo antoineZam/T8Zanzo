@@ -47,6 +47,12 @@ struct Settings {
     // Bases loaded by their path at each match start and kept loaded (GHOST_LOADED): E1 in a match without Clive. Its
     // path is not known yet: a placeholder, skipped (not a path), until the log gives it (GHOST_PARAMS, SKEL_PARAMS).
     std::string ghostBasePath = kGhostBasePathPlaceholder;
+    // Black mist (M2): images of the .asi's folder put in the base's texture parameters, loaded once a session
+    // (GHOST_TEXTURE): a name, or a pattern of them for a flipbook (Zanzo_mist_flip_*.png), shown in turn.
+    std::string ghostTexture = "Zanzo_mist.png";
+    std::string ghostTextureParams = "*";  // the parameters given it; * = every one the base binds (GHOST_PARAMS)
+    int ghostTextureFrameTicks = 3;        // a flipbook's frames per image
+    std::string ghostTextureScroll;        // scalars moved each frame: "Name = speed, ..." (texture widths a frame)
 };
 
 // One key of the ini: its name, the member it sets (its type says how the value is read), the comment written
@@ -91,5 +97,7 @@ bool NamedValues(const std::string& list, std::vector<std::pair<std::string, flo
 std::vector<std::string> ObjectPaths(const std::string& list, std::vector<std::string>& skipped);
 // The name of the object such a path ends with: "MI_x".
 std::string ObjectName(const std::string& path);
+// ghost_texture's file names and patterns (mist::Items): what could reach out of the .asi's folder in `refused`.
+std::vector<std::string> TextureItems(const std::string& list, std::vector<std::string>& refused);
 
 }  // namespace zanzo::settings

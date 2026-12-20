@@ -15,6 +15,8 @@
 #include <sstream>
 #include <type_traits>
 
+#include "mist.h"
+
 namespace zanzo::settings {
 
 const std::vector<Key>& Keys() {
@@ -172,6 +174,35 @@ const std::vector<Key>& Keys() {
          .help = "other parameters of the base, set when the ghost appears: Name = value, Name = value\n"
                  "(e.g. BaseTexTilingU = 0, BaseTexTilingV = 0 for a uniform colour); empty = none",
          .hi = 1000},
+        {.name = "ghost_texture",
+         .member = &Settings::ghostTexture,
+         .help = "images put on the ghost material (black mist), files in the folder of Zanzo.asi, loaded once a\n"
+                 "session (GHOST_TEXTURE lines: size, time) and again at a match start when a file was saved since.\n"
+                 "A name (Zanzo_mist.png), or a pattern of names, * any characters, ? one (Zanzo_mist_flip_*.png):\n"
+                 "several images are a flipbook, shown in turn in the order of their names, each for\n"
+                 "ghost_texture_frame_ticks frames. Several items: separated by commas. Zanzo_test_checker.png and\n"
+                 "Zanzo_test_uv.png show how the base lays a texture on each character / empty = none (the base's\n"
+                 "own textures)",
+         .section = "BLACK MIST",
+         .hi = 1000},
+        {.name = "ghost_texture_params",
+         .member = &Settings::ghostTextureParams,
+         .help = "the base's texture parameters given the image (several: separated by commas); * = every texture\n"
+                 "parameter the base and its parents bind (GHOST_PARAMS says which: 'textures [...]'), to find the\n"
+                 "one that reaches the colour or the opacity, then name only that one",
+         .hi = 400},
+        {.name = "ghost_texture_frame_ticks",
+         .member = &Settings::ghostTextureFrameTicks,
+         .help = "a flipbook's frames per image (60 = one second): 2 to 4 look like smoke",
+         .lo = 1,
+         .hi = 600},
+        {.name = "ghost_texture_scroll",
+         .member = &Settings::ghostTextureScroll,
+         .help = "scalar parameters of the base moved every frame while the ghost is seen, to scroll its texture:\n"
+                 "Name = speed, in texture widths a frame, the value kept in 0 to 1 (e.g. PanU = 0.002,\n"
+                 "PanV = -0.001; two layers at different speeds look like smoke). Only parameters the base has\n"
+                 "(GHOST_PARAMS 'scalars [...]') / empty = none",
+         .hi = 1000},
     };
     return kKeys;
 }
@@ -259,7 +290,18 @@ std::string Text(const Key& k, const std::string& v, const std::string& keep, st
         notes += " " + key + " = " + v + ": not one of " + k.choices + ", the value in force kept;";
         return keep;
     }
-    if (key == "ghost_scalars") {
+    if (key == "ghost_texture") {
+        std::vector<std::string> refused;
+        TextureItems(v, refused);
+        if (!refused.empty()) {
+            std::string list;
+            for (const std::string& r : refused) list += " '" + r + "'";
+            notes += " " + key + " = " + v + ":" + list +
+                     " not a file name in the folder of Zanzo.asi (no path, no '..'), the value in force kept;";
+            return keep;
+        }
+    }
+    if (key == "ghost_scalars" || key == "ghost_texture_scroll") {
         std::vector<std::pair<std::string, float>> pairs;
         std::string why;
         if (!NamedValues(v, pairs, why)) {
@@ -414,6 +456,10 @@ std::vector<std::string> ObjectPaths(const std::string& list, std::vector<std::s
 std::string ObjectName(const std::string& path) {
     const size_t cut = path.find_last_of("./");
     return cut == std::string::npos ? path : path.substr(cut + 1);
+}
+
+std::vector<std::string> TextureItems(const std::string& list, std::vector<std::string>& refused) {
+    return mist::Items(list, refused);
 }
 
 std::string Summary(const Settings& s) {

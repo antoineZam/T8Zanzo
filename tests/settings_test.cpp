@@ -2,9 +2,10 @@
 // a number out of range is clamped, an unknown key is reported, the evade rule's thresholds default to the rule's own
 // and are read, the afterimage waits for an evade of either side unless evade and evade_sides say otherwise (a side
 // that is none is refused), the ghost material's names and lists are read, ghost_base_path's object paths are read and
-// what is no path is skipped, Load writes the file when it is missing and refuses one over 64 KiB (its report saying
-// only what it did), and ReloadIfChanged reads a save once the file is the same at two looks: a save caught half-way
-// (emptied, then written at the same write time) is never put in force.
+// what is no path is skipped, the black mist's keys (images and patterns, a path out of the folder refused, the
+// texture parameters, a flipbook's frames, the scroll speeds) are read, Load writes the file when it is missing and
+// refuses one over 64 KiB (its report saying only what it did), and ReloadIfChanged reads a save once the file is the
+// same at two looks: a save caught half-way (emptied, then written at the same write time) is never put in force.
 #include <windows.h>
 
 #include <cstdio>
@@ -197,6 +198,41 @@ int wmain() {
           "a name longer than any is refused:" + notes);
     Check(settings::Summary(d).find("ghost_color_params 'Blur color'") != std::string::npos,
           "the summary quotes the texts");
+
+    // The black mist (M2): the mist by default, on every texture parameter of the base, 3 frames an image, no scroll.
+    std::vector<std::string> refused;
+    Check(d.ghostTexture == "Zanzo_mist.png" && d.ghostTextureParams == "*" && d.ghostTextureFrameTicks == 3 &&
+              d.ghostTextureScroll.empty() &&
+              settings::TextureItems(d.ghostTexture, refused) == std::vector<std::string>{"Zanzo_mist.png"} &&
+              refused.empty() &&
+              settings::DefaultText().find("\nghost_texture = Zanzo_mist.png\n") != std::string::npos &&
+              settings::DefaultText().find("\nghost_texture_params = *\n") != std::string::npos,
+          "black mist defaults: Zanzo_mist.png on every texture parameter (*), written so in a new ini");
+    notes.clear();
+    s = settings::Parse(
+        "ghost_texture = Zanzo_mist_flip_*.png, Zanzo_mist_grey.png\nghost_texture_params = BaseTex, MaskTex\n"
+        "ghost_texture_frame_ticks = 4\nghost_texture_scroll = PanU = 0.002, PanV=-0.001\n",
+        d, notes);
+    Check(notes.empty() &&
+              settings::TextureItems(s.ghostTexture, refused) ==
+                  std::vector<std::string>{"Zanzo_mist_flip_*.png", "Zanzo_mist_grey.png"} &&
+              settings::Names(s.ghostTextureParams) == std::vector<std::string>{"BaseTex", "MaskTex"} &&
+              s.ghostTextureFrameTicks == 4 && settings::NamedValues(s.ghostTextureScroll, pairs, why) &&
+              pairs.size() == 2 && pairs[0].first == "PanU" && pairs[0].second == 0.002F && pairs[1].first == "PanV" &&
+              pairs[1].second == -0.001F,
+          "a flipbook pattern and a file, two texture parameters, 4 frames an image, two scroll speeds:" + notes);
+    notes.clear();
+    s = settings::Parse(
+        "ghost_texture = ..\\..\\x.png\nghost_texture_scroll = PanU = fast\nghost_texture_frame_ticks = 0\n", d, notes);
+    Check(s.ghostTexture == d.ghostTexture && s.ghostTextureScroll == d.ghostTextureScroll &&
+              s.ghostTextureFrameTicks == 1 && notes.find("'..\\..\\x.png' not a file name") != std::string::npos &&
+              notes.find("'PanU = fast' is not Name = number") != std::string::npos &&
+              notes.find("ghost_texture_frame_ticks = 0: outside 1-600, 1 used") != std::string::npos,
+          "a path out of the folder and a bad speed keep the values in force, 0 frames an image is 1:" + notes);
+    notes.clear();
+    s = settings::Parse("ghost_texture =\n", d, notes);
+    Check(notes.empty() && s.ghostTexture.empty() && settings::TextureItems(s.ghostTexture, refused).empty(),
+          "ghost_texture empty: no image, the base's own textures");
 
     wchar_t tmp[MAX_PATH];
     GetTempPathW(MAX_PATH, tmp);
