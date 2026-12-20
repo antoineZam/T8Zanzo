@@ -2,6 +2,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
+
+#include "ue.h"
 
 // J2 study, logging only: the materials a ghost could use. A packaged game draws a material on an animated mesh only
 // if it was built for one, so the candidates are the translucent materials the game has loaded and the overlay
@@ -26,6 +30,11 @@ std::string InstanceInfo(uintptr_t m);
 // < M_z (Material, Masked)": the path ghost_base_path takes, and each instance's parameter names with the textures
 // it binds (black mist, M0).
 std::string Details(uintptr_t m);
+// Watch thread: the texture parameters a material and its parents bind (their TextureParameterValues, from the
+// material down to its base material), each name once, in that order, with its FName: what ghost_texture_params = *
+// gives the mist (black mist, M2). A parameter the base material declares and no instance sets is not among them:
+// reflection does not show a cooked material's own parameters.
+std::vector<std::pair<std::string, ue::FName>> TextureParams(uintptr_t m);
 // Any thread: the first numbered material with that name, and its number; false if none is (or not yet).
 bool Named(const char* name, uintptr_t& material, int& number);
 // Watch thread: a loaded material or material instance with that name: the numbered one if there is one (`number`

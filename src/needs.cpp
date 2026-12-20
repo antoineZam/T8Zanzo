@@ -125,8 +125,12 @@ const std::vector<Need>& All() {
         {"/Script/Engine.Texture2D@ImportedSize", "J2", true, "a bound texture's size, for the log", nullptr},
         {"/Script/Engine.Texture@CompressionSettings", "J2", true, "a bound texture's kind (mask, grayscale...)",
          nullptr},
+        {"/Script/Engine.KismetRenderingLibrary", "J2", true,
+         "black mist M2: the library ImportFileAsTexture2D is called on", nullptr},
         {"/Script/Engine.KismetRenderingLibrary:ImportFileAsTexture2D", "J2", true,
          "black mist M2: the mist's PNG from disk, as a texture", nullptr},
+        {"/Script/Engine.Texture2D", "J2", true, "black mist M2: the class of an imported image (GHOST_TEXTURE)",
+         nullptr},
         {"/Script/Engine.MaterialInstanceDynamic:SetTextureParameterValue", "J2", true,
          "black mist M2: the mist on the ghost material", nullptr},
         // J3-J4: positions, sound, particle fallback

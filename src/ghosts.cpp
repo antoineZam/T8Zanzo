@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +21,7 @@
 #include "log.h"
 #include "materials.h"
 #include "mem.h"
+#include "mist.h"
 #include "settings.h"
 #include "ticks.h"
 #include "ue.h"
@@ -86,11 +88,13 @@ Fn g_setStaticMesh{"/Script/Engine.StaticMeshComponent:SetStaticMesh"};
 Fn g_createMid{"/Script/Engine.KismetMaterialLibrary:CreateDynamicMaterialInstance"};
 Fn g_setScalar{"/Script/Engine.MaterialInstanceDynamic:SetScalarParameterValue"};
 Fn g_setVector{"/Script/Engine.MaterialInstanceDynamic:SetVectorParameterValue"};
+// Black mist (M2): the mist's image in the base's texture parameters. Without it the ghost keeps the base's textures.
+Fn g_setTexture{.path = "/Script/Engine.MaterialInstanceDynamic:SetTextureParameterValue", .optional = true};
 Fn* const kFns[] = {
     &g_spawn,        &g_finish,      &g_addComponent, &g_copyPose,      &g_setAsset,      &g_setLeader,
     &g_getWorld,     &g_setWorld,    &g_attach,       &g_setVisibility, &g_castShadow,    &g_collision,
     &g_numMaterials, &g_getMaterial, &g_setMaterial,  &g_setCustomData, &g_setStaticMesh, &g_setDefaultCustomData,
-    &g_createMid,    &g_setScalar,   &g_setVector};
+    &g_createMid,    &g_setScalar,   &g_setVector,    &g_setTexture};
 
 // Written by Init before g_ready; read by the game thread after it.
 uintptr_t g_statics, g_actorClass, g_sceneClass, g_poseableClass, g_staticMeshClass, g_materialStatics;
@@ -107,6 +111,11 @@ struct GhostLook {
     int baseNumber = 0;  // its number in the log's MAT_ lines, 0 if it has none
     std::vector<ue::FName> colors, opacities;
     std::vector<std::pair<ue::FName, float>> scalars;
+    // Black mist (M2): the texture parameters given the mist's image (ghost_texture_params; * = every one the base and
+    // its parents bind), by name and FName, and the scalars scrolled each frame with their speed
+    // (ghost_texture_scroll).
+    std::vector<std::pair<std::string, ue::FName>> textures;
+    std::vector<std::pair<ue::FName, float>> scrolls;
     std::string report;  // for the log (GHOST_PARAMS)
 };
 std::atomic<const GhostLook*> g_look{nullptr};
@@ -168,6 +177,10 @@ struct Side {
     uint64_t startTicks = 0, readyTicks = 0, maxTicks = 0;
     bool materialsLogged = false;  // GHOST_MATERIALS written for this side in this match
     std::string lookLogged;        // the ghost_material and ghost_base last said in the log (GHOST_LOOK)
+    // Black mist (M2): the side's new frames in this match (the mist's clock: it flows on from one echo to the next),
+    // the flipbook image its MID holds (SIZE_MAX: none set), the frame its scroll was last set at.
+    uint64_t ticks = 0, scrolledAt = UINT64_MAX;
+    size_t flipShown = SIZE_MAX;
 };
 struct State {
     uint32_t match = 0;
@@ -541,8 +554,50 @@ uintptr_t GhostParent(Side& side, int s, const GhostLook& look) {
     return live ? material : 0;
 }
 
-// The ghost's colour and the other parameters the settings name, on the copy's material; its opacity, `opacity`.
-bool Paint(uintptr_t mid, const GhostLook& look, float opacity) {
+// The mist's image `texture` in each texture parameter of the look (a texture no longer there is not given).
+bool SetTextures(uintptr_t mid, const GhostLook& look, uintptr_t texture) {
+    if (!g_setTexture.func || !ue::IsLiveObject(texture)) return true;
+    for (const auto& [text, n] : look.textures) {
+        ue::Parms p(g_setTexture.layout);
+        p.Set("ParameterName", n, "NameProperty");
+        p.Set("Value", texture, "ObjectProperty");
+        if (!Run(g_setTexture, mid, p)) return false;
+    }
+    return true;
+}
+
+// What the mist put on a base, once per base and choice in the session (GHOST_TEXTURE_SET).
+void LogTextures(const Side& side, int s, const GhostLook& look, const std::vector<assets::Texture>& images) {
+    static std::set<std::string> logged;  // game thread only
+    if (!LogIsOn()) return;
+    const std::string base = ue::ObjName(side.midParent);
+    std::string params, files;
+    for (const auto& [text, n] : look.textures) params += (params.empty() ? "" : ",") + text;
+    for (const assets::Texture& t : images) files += (files.empty() ? "" : ",") + t.file;
+    if (!logged.insert(base + "|" + params + "|" + files + "|" + look.settings->ghostTextureParams).second) return;
+    std::string line = "P" + std::to_string(s + 1) + " " + base + ": ";
+    if (!g_setTexture.func) {
+        line += "no image put: SetTextureParameterValue is not there (GHOSTS_INIT)";
+    } else if (look.textures.empty()) {
+        line += "no texture parameter to put " + images[0].file + " in (ghost_texture_params '" +
+                look.settings->ghostTextureParams +
+                "': with *, the base and its parents bind none; name the base's own in ghost_texture_params)";
+    } else {
+        const assets::Texture& first = images[side.flipShown < images.size() ? side.flipShown : 0];
+        for (size_t i = 0; i < look.textures.size(); ++i)
+            line += (i ? ", " : "") + look.textures[i].first + "=" + first.name + " (" + first.file + ")";
+        if (images.size() > 1)
+            line += " | a flipbook of " + std::to_string(images.size()) + " images, " +
+                    std::to_string(look.settings->ghostTextureFrameTicks) + " frame(s) each";
+        if (!look.scrolls.empty()) line += " | " + std::to_string(look.scrolls.size()) + " scalar(s) scrolled";
+    }
+    LogLong("GHOST_TEXTURE_SET ", line);
+}
+
+// The ghost's colour and the other parameters the settings name, on the side's material; its opacity, `opacity`; the
+// mist's image (the flipbook's of the side's frame now) in its texture parameters.
+bool Paint(Side& side, int s, const GhostLook& look, float opacity) {
+    const uintptr_t mid = side.mid;
     const settings::Settings& st = *look.settings;
     const LinearColor colour{st.ghostRed, st.ghostGreen, st.ghostBlue, 1.0F};
     for (const ue::FName& n : look.colors)
@@ -551,6 +606,35 @@ bool Paint(uintptr_t mid, const GhostLook& look, float opacity) {
         if (!SetScalar(mid, n, value)) return false;
     for (const ue::FName& n : look.opacities)
         if (!SetScalar(mid, n, opacity)) return false;
+    side.flipShown = SIZE_MAX;
+    side.scrolledAt = UINT64_MAX;
+    const std::vector<assets::Texture>& images = assets::Textures();
+    if (images.empty()) return true;
+    const size_t frame = mist::FlipFrame(side.ticks, st.ghostTextureFrameTicks, images.size());
+    if (!SetTextures(mid, look, images[frame].object)) return false;
+    side.flipShown = frame;
+    LogTextures(side, s, look, images);
+    return true;
+}
+
+// The mist flowing while the side's ghost is seen: the flipbook's next image when its time comes, the scrolled scalars
+// moved at each new frame of the side (texture widths a frame, wrapped into 0 to 1).
+bool Flow(Side& side) {
+    if (!side.ghost || !side.echo.Visible() || !side.midLook) return true;
+    const GhostLook& look = *side.midLook;
+    const std::vector<assets::Texture>& images = assets::Textures();
+    if (images.size() > 1 && !look.textures.empty()) {
+        const size_t frame = mist::FlipFrame(side.ticks, look.settings->ghostTextureFrameTicks, images.size());
+        if (frame != side.flipShown) {
+            if (!SetTextures(side.mid, look, images[frame].object)) return false;
+            side.flipShown = frame;
+        }
+    }
+    if (!look.scrolls.empty() && side.ticks != side.scrolledAt) {
+        for (const auto& [n, speed] : look.scrolls)
+            if (!SetScalar(side.mid, n, mist::Scroll(side.ticks, speed))) return false;
+        side.scrolledAt = side.ticks;
+    }
     return true;
 }
 
@@ -740,7 +824,7 @@ bool Sync(Side& side) {
         if (!SetVisible(c.body, true)) return false;
         side.visible = want;
     }
-    return Light(side);
+    return Light(side) && Flow(side);
 }
 
 // A step begins on a side with no echo: one starts from its fighter as it is now (if its meshes are known yet), hidden
@@ -765,7 +849,7 @@ bool StartEcho(int s) {
             side.midParent = parent;
             side.midLook = &paint;
         }
-        if (!Paint(side.mid, paint, st.ghostOpacity)) return false;
+        if (!Paint(side, s, paint, st.ghostOpacity)) return false;
         side.opacity = side.lit = st.ghostOpacity;
         side.ghost = true;
     }
@@ -844,6 +928,9 @@ void ResolveLook(std::string& report) {
     settings::NamedValues(st.ghostScalars, scalars, unused);  // checked when the ini was read
     for (const auto& [n, value] : scalars)
         if (ue::FName f; name(n, f)) look->scalars.emplace_back(f, value);
+    if (!settings::NamedValues(st.ghostTextureScroll, scalars, unused)) scalars.clear();
+    for (const auto& [n, speed] : scalars)
+        if (ue::FName f; name(n, f)) look->scrolls.emplace_back(f, speed);
     std::string bases;
     for (const std::string& n : settings::Names(st.ghostBase)) {
         int number = 0;
@@ -855,12 +942,31 @@ void ResolveLook(std::string& report) {
             look->baseNumber = number;
         }
     }
+    // The mist's texture parameters (M2): with *, every one the parent the ghost is built on and its parents bind (the
+    // base ghost_base chose, or the material numbered ghost_material); then the ones named, if the name pool has them.
+    const std::vector<std::string> wanted = settings::Names(st.ghostTextureParams);
+    uintptr_t parent = st.ghostMaterial == 0 ? look->base : 0;
+    if (std::string unusedName; st.ghostMaterial > 0) materials::Candidate(st.ghostMaterial, parent, unusedName);
+    auto addTexture = [&look](const std::string& text, const ue::FName& f) {
+        for (const auto& [t, n] : look->textures)
+            if (t == text) return;
+        look->textures.emplace_back(text, f);
+    };
+    if (mist::AllParams(wanted) && parent)
+        for (const auto& [text, f] : materials::TextureParams(parent)) addTexture(text, f);
+    for (const std::string& n : wanted)
+        if (n != "*" && !mist::AllParams({n}))
+            if (ue::FName f; name(n, f)) addTexture(n, f);
+    std::string textures;
+    for (const auto& [t, n] : look->textures) textures += (textures.empty() ? "" : ", ") + t;
     // The base chosen, for the black mist (M0): its path (what ghost_base_path takes) and the parameters of each
     // instance down to its base material, with the textures they bind.
     look->report = "ghost_base" + (bases.empty() ? std::string(" none") : bases) +
                    (look->base ? " -> " + look->baseName : std::string(" -> none loaded")) + ", ghost_material " +
                    std::to_string(st.ghostMaterial) + " | parameters found:" + (found.empty() ? " none" : found) +
                    (missing.empty() ? "" : " | NOT in the name pool (no material loaded has them):" + missing) +
+                   " | ghost_texture_params '" + st.ghostTextureParams + "' -> " +
+                   (textures.empty() ? std::string("none (the mist is put nowhere)") : "[" + textures + "]") +
                    (look->base ? " | base " + materials::Details(look->base) : "");
     report = look->report;
     g_look.store(look.get(), std::memory_order_release);
@@ -905,6 +1011,15 @@ bool Init(std::string& report) {
     if (!unfit.empty()) {
         report = "parameters not as reflection should give them:" + unfit;
         return false;
+    }
+    // The mist's call: left out (the ghost keeps the base's textures) if its parameters are not the expected ones.
+    if (g_setTexture.func) {
+        const ue::Param* n = g_setTexture.layout.Find("ParameterName");
+        const ue::Param* v = g_setTexture.layout.Find("Value");
+        if (!n || n->type != "NameProperty" || !v || v->type != "ObjectProperty") {
+            g_setTexture.func = 0;
+            skipped += " SetTextureParameterValue (its parameters are not ParameterName, Value)";
+        }
     }
     char b[256];
     snprintf(b, sizeof b,
@@ -961,6 +1076,7 @@ bool PlaySide(int s, const std::optional<state::Fighter>& f, bool stepStarts, co
     const settings::Settings& st = settings::Current();
     const bool on = st.ghosts;
     const uint64_t before = g_calls, start = f ? ticks::Now() : 0;  // the echo's frame: its calls and time
+    if (f) ++side.ticks;                                            // the mist's clock
     if (on && f && stepStarts) {
         if (side.echo.On())
             side.echo.Stepped();  // the echo goes on and follows this step too, fading
@@ -1010,7 +1126,8 @@ void Play(const state::Sides& now, const verdicts::Defenders& rule, bool callsAl
     for (int s = 0; s < 2; ++s)
         if (const std::optional<state::Fighter>& f = now[s])
             stepStarts[s] = g.sides[s].steps.Feed(evade::StepOf(f->complexState), f->frame);
-    if (running && callsAllowed) assets::Pass(match);  // ghost_base_path: loaded at the match's first pass
+    if (running && callsAllowed)  // ghost_base_path and ghost_texture: loaded at the match's first pass
+        assets::Pass(match, fighters::Holding(0) ? fighters::Holding(0) : fighters::Holding(1));
     if (!running || g.off || !callsAllowed) return;
     if (!g.host || !ue::IsLiveObject(g.host)) {
         if (!settings::Current().ghosts) return;

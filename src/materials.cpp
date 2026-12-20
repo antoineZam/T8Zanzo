@@ -1,5 +1,6 @@
 #include "materials.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -342,6 +343,29 @@ std::string Details(uintptr_t m) {
         out += ": scalars [" + Names(p, g_scalars, g_scalarStride, 256) + "] vectors [" +
                Names(p, g_vectors, g_vectorStride, 256) + "] textures [" + Textures(p) + "])";
         p = ParentOf(p);
+    }
+    return out;
+}
+
+std::vector<std::pair<std::string, ue::FName>> TextureParams(uintptr_t m) {
+    std::vector<std::pair<std::string, ue::FName>> out;
+    const int at = g_textures.load(std::memory_order_relaxed);
+    if (!Init() || at <= 0 || g_textureStride < 8) return out;
+    uintptr_t p = m;
+    for (int depth = 0; Plausible(p) && depth < 8 && !ue::IsA(p, g_materialClass); ++depth, p = ParentOf(p)) {
+        const uintptr_t data = RdOr<uintptr_t>(p + at, 0);
+        const int32_t n = RdOr<int32_t>(p + at + 8, 0);
+        if (n <= 0 || !Plausible(data)) continue;
+        for (int32_t i = 0; i < n && i < 64; ++i) {
+            uint32_t name[2];
+            std::string text;
+            if (!SafeCopy(name, data + static_cast<uintptr_t>(i) * static_cast<uintptr_t>(g_textureStride),
+                          sizeof name) ||
+                !ue::NameOf(name[0], name[1], text) || text.empty() || text == "None")
+                continue;
+            const bool seen = std::any_of(out.begin(), out.end(), [&](const auto& e) { return e.first == text; });
+            if (!seen) out.emplace_back(text, ue::FName{name[0], name[1]});
+        }
     }
     return out;
 }
