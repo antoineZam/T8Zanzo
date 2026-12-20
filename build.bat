@@ -1,6 +1,6 @@
 @echo off
 rem Builds build\Zanzo.asi with the Visual Studio C++ build tools (2019 or later, x64).
-rem   build.bat        the mod
+rem   build.bat        the mod, and the black mist's images (mist\Zanzo_*.png) next to it
 rem   build.bat test   also the tests listed in tests\tests.txt, then runs them (static_scan reads the game exe on
 rem                    disk, and is skipped when the game is not installed)
 setlocal
@@ -22,6 +22,10 @@ rc /nologo /fo build\obj\Zanzo.res src\Zanzo.rc || exit /b 1
 cl %CFLAGS% /Fo:build\obj\ /Fd:build\obj\ src\*.cpp build\obj\Zanzo.res /LD /Fe:build\Zanzo.asi ^
    /link %LFLAGS% /DEBUG /OPT:REF /OPT:ICF /PDB:build\Zanzo.pdb kernel32.lib || exit /b 1
 echo built %CD%\build\Zanzo.asi
+rem The black mist's images (tools\make_mist.py's, in mist\), next to the .asi: copy them with it into the game's
+rem Win64 folder (Zanzo.ini's ghost_texture names them).
+copy /y mist\Zanzo_*.png build\ >nul || exit /b 1
+echo copied the mist's images to %CD%\build (Zanzo_*.png: copy them next to Zanzo.asi)
 if /i not "%~1"=="test" exit /b 0
 if not exist build\test mkdir build\test
 for /f "usebackq eol=# tokens=1,* delims=: " %%a in ("tests\tests.txt") do (

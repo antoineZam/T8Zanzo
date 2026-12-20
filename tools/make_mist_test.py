@@ -6,7 +6,7 @@ The mist wraps without a seam on both axes (the step across an edge is no larger
 covers about the share asked, is the near-black colour in RGB with the opacity in the alpha, gamma-encoded as asked;
 the flipbook loops (its last frame leads into the first as smoothly as one frame into the next) and changes; the
 checkerboard and the UV gradient are what their names say; the PNGs read back as written; the same arguments give the
-same bytes.
+same bytes; the images mist/ ships are the ones its defaults make.
 
 Usage: python tools/make_mist_test.py (tools/xcheck.sh runs it). Needs numpy, as make_mist.py does. Exit code: 0 all
 ok, 1 a check failed.
@@ -194,8 +194,35 @@ def check_png() -> None:
     check("png_bytes refuses 5 channels", ok=refused)
 
 
+def check_shipped() -> None:
+    """Check the images the repository ships in mist/ (build.bat copies them next to Zanzo.asi): make_mist.py's.
+
+    The ones its defaults write, previews left out, each the same pixels give or take 1 (another numpy may round an
+    FFT's last bit otherwise).
+    """
+    shipped = Path(__file__).resolve().parent.parent / "mist"
+    names = {p.name for p in shipped.glob("*.png")}
+    expected = {
+        "Zanzo_test_checker.png",
+        "Zanzo_test_uv.png",
+        "Zanzo_mist.png",
+        "Zanzo_mist_grey.png",
+    } | {f"Zanzo_mist_flip_{f:02d}.png" for f in range(mm.Mist().frames)}
+    check(f"mist/ ships the default images, no preview ({len(names)})", ok=names == expected)
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder)
+        mm.write_all(out, mm.Mist(), COLOUR, 2.2)
+        worst = 0
+        for name in sorted(names & expected):
+            a = mm.read_png((shipped / name).read_bytes()).astype(np.int16)
+            b = mm.read_png((out / name).read_bytes()).astype(np.int16)
+            worst = max(worst, 256 if a.shape != b.shape else int(np.abs(a - b).max()))
+        check(f"mist/'s images are make_mist.py's defaults (largest difference {worst})", ok=worst <= 1)
+
+
 def main() -> int:
     """Run the checks."""
+    check_shipped()
     check_files()
     check_mist()
     check_flipbook()
