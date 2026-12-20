@@ -251,7 +251,8 @@ constexpr size_t kCandidateInstances = 4, kMaxCandidateLines = 48;
 bool IsGhostCandidate(const std::string& name, uint8_t blend) {
     if (blend >= 2) return true;
     std::string lower = name;
-    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     for (const char* word : {"trail", "phk", "disap", "fade", "ghost", "shadow", "smoke", "mist"})
         if (lower.find(word) != std::string::npos) return true;
     return false;
