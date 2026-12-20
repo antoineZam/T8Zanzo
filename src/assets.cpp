@@ -37,7 +37,6 @@ Fn g_import{"/Script/Engine.KismetRenderingLibrary:ImportFileAsTexture2D"};  // 
 uintptr_t g_library = 0;        // Default__KismetSystemLibrary: the static functions are called on it
 uintptr_t g_renderLibrary = 0;  // Default__KismetRenderingLibrary: ImportFileAsTexture2D's
 std::atomic<bool> g_ready{false}, g_texturesReady{false};
-std::atomic<uint32_t> g_loads{0};
 
 // FString as a function takes it: its characters (with the terminating 0), their count with it, the room.
 struct FString {
@@ -193,10 +192,10 @@ bool InitTextures(std::string& report) {
 }
 
 // The paths of ghost_base_path not kept loaded yet, loaded (GHOST_LOADED).
-void PathPass(uint32_t match) {
-    if (!g_ready.load(std::memory_order_acquire) || g_broken) return;
+bool PathPass(uint32_t match) {
+    if (!g_ready.load(std::memory_order_acquire) || g_broken) return false;
     const settings::Settings& st = settings::Current();
-    if (match == g_match && g_listRead && st.ghostBasePath == g_list) return;
+    if (match == g_match && g_listRead && st.ghostBasePath == g_list) return false;
     g_match = match;
     g_list = st.ghostBasePath;
     g_listRead = true;
@@ -216,7 +215,7 @@ void PathPass(uint32_t match) {
         if (!obj) {
             Log("GHOST_LOADED %s NOT loaded in %.1f ms: %s%s", path.c_str(), ms, why.c_str(),
                 g_broken ? " (no more loads in this session)" : "");
-            if (g_broken) return;
+            if (g_broken) return loaded;
             continue;
         }
         const bool rooted = ue::AddToRoot(obj);
@@ -228,7 +227,7 @@ void PathPass(uint32_t match) {
                    : "NOT kept (its object item was not found): loaded again at the next match",
             name == wanted ? "" : (" (not the '" + wanted + "' the path ends with)").c_str());
     }
-    if (loaded) g_loads.fetch_add(1);
+    return loaded;
 }
 
 std::wstring Wide(const std::string& utf8) {
@@ -391,12 +390,11 @@ bool Init(std::string& report) {
     return pathsOk || texturesOk;
 }
 
-void Pass(uint32_t match, uintptr_t world) {
-    PathPass(match);
+bool Pass(uint32_t match, uintptr_t world) {
+    const bool loaded = PathPass(match);
     TexturePass(match, world);
+    return loaded;
 }
-
-uint32_t Loads() { return g_loads.load(); }
 
 const std::vector<Texture>& Textures() { return g_textures; }
 

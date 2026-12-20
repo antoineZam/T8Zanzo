@@ -193,9 +193,17 @@ int wmain() {
               !settings::NamedValues("A 1", pairs, why) && pairs.empty(),
           "not a number, no name, no '=': refused, nothing kept");
     notes.clear();
-    s = settings::Parse("ghost_base = " + std::string(300, 'M') + "\n", d, notes);
-    Check(s.ghostBase == d.ghostBase && notes.find("longer than 200") != std::string::npos,
-          "a name longer than any is refused:" + notes);
+    s = settings::Parse("ghost_base = " + std::string(1100, 'M') + "\n", d, notes);
+    Check(s.ghostBase == d.ghostBase && notes.find("longer than 1000") != std::string::npos,
+          "a list longer than any is refused:" + notes);
+    notes.clear();
+    const std::string trails =
+        "MI_EF_BLD_Okm_Trail_x, M_EF_BLD_Okm_Trail, M_EF_BLD_Okm_TrailYugami, M_CH_okm_exp_Eye_AO, "
+        "MI_CH_okm_exp_smf_body_c, MI_Eye_Blur_AO, " +
+        std::string(200, 'M');
+    s = settings::Parse("ghost_base = " + trails + "\n", d, notes);
+    Check(s.ghostBase == trails && settings::Names(s.ghostBase).size() == 7,
+          "ghost_base takes a list of trail and eye bases over 200 characters:" + notes);
     Check(settings::Summary(d).find("ghost_color_params 'Blur color'") != std::string::npos,
           "the summary quotes the texts");
 

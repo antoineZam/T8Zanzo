@@ -21,10 +21,8 @@ bool Init(std::string& report);
 // ghost_base_path changed, loads each of its paths not kept loaded yet; likewise ghost_texture's images not loaded yet
 // or saved since they were (GHOST_TEXTURE), once there is a world. Blocking: the frame waits for it (the lines say how
 // long), at a match's first pass only (or after a save of the ini). A call that faults stops that kind of load for
-// the session.
-void Pass(uint32_t match, uintptr_t world);
-// Any thread: how many passes loaded something new; the watch thread resolves the ghost's look again when it grows.
-uint32_t Loads();
+// the session. True if a base was loaded now: the caller resolves the ghost's look again before its first ghost.
+bool Pass(uint32_t match, uintptr_t world);
 
 // Game thread: the mist's textures ghost_texture gives, in its order (several: a flipbook), the ones loaded; empty if
 // none is (the ghost keeps its base's own textures). Each live, kept loaded for the session.

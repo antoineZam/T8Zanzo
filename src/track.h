@@ -41,6 +41,16 @@ enum class DataVerdict : uint8_t { NotYet, Good, Bad };
 DataVerdict Judge(const DataCheck& c);
 std::string Describe(const DataCheck& c);
 
+// The builds whose player data a check found right, remembered from one launch to the next (Zanzo.checked, next to
+// the .asi): one line per build, "<exe stamp> <image size> <date>", the first two in hex. A build found there starts
+// with the calls to the game on, as a known one does (its check is still made and logged). Pure text, no file.
+// Whether `text` holds the build.
+bool Checked(const std::string& text, uint32_t stamp, uint64_t size);
+// `text` with the build added (last, with `date`) if it is not there; the 8 newest builds are kept.
+std::string WithChecked(const std::string& text, uint32_t stamp, uint64_t size, const std::string& date);
+// `text` without the build (its check found it wrong since).
+std::string WithoutChecked(const std::string& text, uint32_t stamp, uint64_t size);
+
 // Reads both players once per game frame. Used by one thread only (the game thread); stats are atomic.
 // A frame counter that goes back by up to kMaxRollback frames is a rollback (the game plays those frames again, as
 // in matches with rounds): only the inputs of the frames played again are forgotten. Further back, or back to frame

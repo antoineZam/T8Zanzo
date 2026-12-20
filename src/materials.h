@@ -42,7 +42,10 @@ bool Named(const char* name, uintptr_t& material, int& number);
 uintptr_t Find(const std::string& name, int& number);
 // Watch thread, at each match start: logs the base materials drawn on the game's animated meshes and not logged yet,
 // with their blend mode and an example (SKEL_BASE): those are built for animated meshes, unlike the effect materials
-// the J2 trials put on the copies (drawn grey and opaque).
+// the J2 trials put on the copies (drawn grey and opaque). For the black mist, a base worth trying as the ghost's (not
+// opaque nor masked, or named like a trail, a fade or "PHK") also gets, for each of its first 4 instances, a
+// SKEL_CANDIDATE line: where it is drawn, its path and its parameters down to the base (materials::Details); at most
+// 48 lines per match, once per base.
 void LogSkinnedMaterials(std::string& report);
 // Watch thread, every tick: logs the overlay material of each of the fighters' mesh components when it changes
 // (OVERLAY), and asks for an inventory of what was loaded meanwhile; for a new fighter, the parameter names of the

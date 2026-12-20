@@ -147,11 +147,13 @@ const std::vector<Key>& Keys() {
         {.name = "ghost_base",
          .member = &Settings::ghostBase,
          .help = "the material the ghost is built on (ghost_material = 0), by its name in Zanzo.log (MAT_BASE,\n"
-                 "MAT_INSTANCE, SKEL_BASE lines). It must be loaded: the fighters of the match bring theirs, and\n"
+                 "MAT_INSTANCE, SKEL_BASE, SKEL_CANDIDATE lines: a trail's instance such as one of\n"
+                 "M_EF_BLD_Okm_Trail's, with its path for ghost_base_path). It must be loaded: the fighters of the\n"
+                 "match bring theirs, and\n"
                  "ghost_base_path loads more. Several, separated by commas: the first one loaded (by default E1,\n"
                  "Clive's grey with its own fade, then MI_Eye_Blur_AO, the blue one every match loads)",
          .section = "GHOST MATERIAL",
-         .hi = 200},
+         .hi = 1000},
         {.name = "ghost_base_path",
          .member = &Settings::ghostBasePath,
          .help = "materials loaded by their path at each match start and kept loaded for the session (GHOST_LOADED\n"

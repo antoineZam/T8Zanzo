@@ -510,7 +510,12 @@ uintptr_t CreateMid(uintptr_t parent) {
     p.Set("CreationFlags", uint8_t{0}, "EnumProperty");
     if (!Run(g_createMid, g_materialStatics, p)) return 0;
     uintptr_t mid = 0;
-    if (!p.Get("ReturnValue", mid) || !mid) Fail(g_createMid.Name(), "no material instance");
+    if (!p.Get("ReturnValue", mid) || !mid)
+        Fail(g_createMid.Name(), "no material instance");
+    else if (mid == parent || ue::ClassName(mid) != "MaterialInstanceDynamic")
+        // Every parameter Zanzo sets goes on this MID only: never on the shared material the fighters draw.
+        Fail(g_createMid.Name(), ("gave " + ue::ObjName(mid) + " (" + ue::ClassName(mid) +
+                                  "), not a new MaterialInstanceDynamic: no parameter is set on it"));
     return g.off ? 0 : mid;
 }
 
@@ -566,7 +571,7 @@ bool SetTextures(uintptr_t mid, const GhostLook& look, uintptr_t texture) {
     return true;
 }
 
-// What the mist put on a base, once per base and choice in the session (GHOST_TEXTURE_SET).
+// What the mist put on a side's ghost, once per side, base and choice in the session (GHOST_TEXTURE_SET).
 void LogTextures(const Side& side, int s, const GhostLook& look, const std::vector<assets::Texture>& images) {
     static std::set<std::string> logged;  // game thread only
     if (!LogIsOn()) return;
@@ -574,8 +579,12 @@ void LogTextures(const Side& side, int s, const GhostLook& look, const std::vect
     std::string params, files;
     for (const auto& [text, n] : look.textures) params += (params.empty() ? "" : ",") + text;
     for (const assets::Texture& t : images) files += (files.empty() ? "" : ",") + t.file;
-    if (!logged.insert(base + "|" + params + "|" + files + "|" + look.settings->ghostTextureParams).second) return;
-    std::string line = "P" + std::to_string(s + 1) + " " + base + ": ";
+    if (!logged
+             .insert(std::to_string(s) + "|" + base + "|" + params + "|" + files + "|" +
+                     look.settings->ghostTextureParams)
+             .second)
+        return;
+    std::string line = "P" + std::to_string(s + 1) + " " + base + " (its own " + ue::ObjName(side.mid) + "): ";
     if (!g_setTexture.func) {
         line += "no image put: SetTextureParameterValue is not there (GHOSTS_INIT)";
     } else if (look.textures.empty()) {
@@ -1126,8 +1135,19 @@ void Play(const state::Sides& now, const verdicts::Defenders& rule, bool callsAl
     for (int s = 0; s < 2; ++s)
         if (const std::optional<state::Fighter>& f = now[s])
             stepStarts[s] = g.sides[s].steps.Feed(evade::StepOf(f->complexState), f->frame);
-    if (running && callsAllowed)  // ghost_base_path and ghost_texture: loaded at the match's first pass
-        assets::Pass(match, fighters::Holding(0) ? fighters::Holding(0) : fighters::Holding(1));
+    // ghost_base_path and ghost_texture: loaded at the match's first pass where calls are allowed (the first frame,
+    // unless the build waits for its player data check), before any echo starts; a base loaded now is in the look the
+    // first ghost wears (resolved again here: the watch thread could resolve it only some frames later).
+    if (running && callsAllowed &&
+        assets::Pass(match, fighters::Holding(0) ? fighters::Holding(0) : fighters::Holding(1))) {
+        std::string report;
+        const uint64_t start = ticks::Now();
+        ResolveLook(report);
+        char took[64];
+        snprintf(took, sizeof took, " (after GHOST_LOADED, on the game thread in %.1f ms)",
+                 ticks::Us(ticks::Now() - start) / 1000);
+        LogLong("GHOST_PARAMS ", report + took);
+    }
     if (!running || g.off || !callsAllowed) return;
     if (!g.host || !ue::IsLiveObject(g.host)) {
         if (!settings::Current().ghosts) return;

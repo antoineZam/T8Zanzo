@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <map>
 #include <mutex>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "fighters.h"
@@ -243,6 +245,18 @@ void LogFighterParams(int s, const fighters::Look& look) {
     }
 }
 
+// The bases of animated meshes worth a SKEL_CANDIDATE line: translucent, additive and the like (not opaque, not
+// masked), and those whose name says a trail, a fade (Disappear...) or the "PHK" family, whatever their blend.
+constexpr size_t kCandidateInstances = 4, kMaxCandidateLines = 48;
+bool IsGhostCandidate(const std::string& name, uint8_t blend) {
+    if (blend >= 2) return true;
+    std::string lower = name;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
+    for (const char* word : {"trail", "phk", "disap", "fade", "ghost", "shadow", "smoke", "mist"})
+        if (lower.find(word) != std::string::npos) return true;
+    return false;
+}
+
 // "MI_x (MaterialInstanceConstant) < MI_y < M_z, Translucent": a material and what it is made from.
 std::string Describe(uintptr_t m) {
     std::string out = ue::ObjName(m) + " (" + ue::ClassName(m) + ")";
@@ -411,6 +425,7 @@ void LogSkinnedMaterials(std::string& report) {
     struct Use {
         int slots = 0;
         std::string example;
+        std::vector<std::pair<uintptr_t, std::string>> instances;  // the first few drawn from it, and where
     };
     std::map<uintptr_t, Use> uses;  // base material -> where it is drawn
     ue::ForEachObject([&](uintptr_t o) {
@@ -423,11 +438,14 @@ void LogSkinnedMaterials(std::string& report) {
             const uintptr_t base = BaseOf(m);
             if (!base) continue;
             Use& u = uses[base];
-            if (u.slots++ == 0)
-                u.example = ue::ObjName(m) + " on " + name + " of " + (Plausible(owner) ? ue::ObjName(owner) : "-");
+            const std::string where = name + " of " + (Plausible(owner) ? ue::ObjName(owner) : "-");
+            if (u.slots++ == 0) u.example = ue::ObjName(m) + " on " + where;
+            const bool seen =
+                std::any_of(u.instances.begin(), u.instances.end(), [m](const auto& i) { return i.first == m; });
+            if (!seen && u.instances.size() < kCandidateInstances) u.instances.emplace_back(m, where);
         }
     });
-    size_t logged = 0, seeThrough = 0;
+    size_t logged = 0, seeThrough = 0, candidates = 0;
     for (const auto& [base, u] : uses) {
         const uint8_t blend = Blend(base);
         if (blend != 0) ++seeThrough;
@@ -435,7 +453,16 @@ void LogSkinnedMaterials(std::string& report) {
         ++logged;
         Log("SKEL_BASE %s blend=%s slots=%d path %s e.g. %s", ue::ObjName(base).c_str(), BlendName(blend), u.slots,
             AssetPath(base).c_str(), u.example.c_str());
+        // A ghost base to try (black mist): a see-through base, or a trail's or a fade's, with the instances drawn
+        // from it, each with its path (what ghost_base_path takes) and its parameters down to the base. Once per base.
+        if (!IsGhostCandidate(ue::ObjName(base), blend)) continue;
+        for (const auto& [m, where] : u.instances)
+            if (++candidates <= kMaxCandidateLines)
+                LogLong("SKEL_CANDIDATE ", ue::ObjName(m) + " on " + where + " | " + Details(m));
     }
+    if (candidates > kMaxCandidateLines)
+        Log("SKEL_CANDIDATE %zu more not logged (at most %zu lines per match)", candidates - kMaxCandidateLines,
+            kMaxCandidateLines);
     char b[160];
     snprintf(b, sizeof b, "%zu base material(s) drawn on animated meshes, %zu of them not opaque; %zu new", uses.size(),
              seeThrough, logged);

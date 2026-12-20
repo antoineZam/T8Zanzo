@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cstdio>
 #include <string>
 
 #include "assets.h"
@@ -58,10 +59,40 @@ void LogGameAndLoaders() {
 // Safe mode: on a TEKKEN build this version was not made on, no call to the game until the player data looks right.
 std::atomic<bool> g_gameCallsAllowed{false};
 bool g_knownBuild = false;
+bool g_checkedBuild = false;  // an unknown build whose player data an earlier launch found right (Zanzo.checked)
+
+// Zanzo.checked, next to the .asi: the unknown builds whose player data was found right (track::Checked).
+std::wstring CheckedPath() { return ModDir() + ModStem() + L".checked"; }
+std::string ReadChecked() {
+    std::string text;
+    const HANDLE h = CreateFileW(CheckedPath().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                 FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return text;
+    char b[4096];
+    DWORD got = 0;
+    if (ReadFile(h, b, sizeof b, &got, nullptr)) text.assign(b, got);
+    CloseHandle(h);
+    return text;
+}
+bool WriteChecked(const std::string& text) {
+    const HANDLE h =
+        CreateFileW(CheckedPath().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD put = 0;
+    const bool ok = WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &put, nullptr) && put == text.size();
+    CloseHandle(h);
+    return ok;
+}
+std::string Today() {
+    SYSTEMTIME t;
+    GetSystemTime(&t);
+    char b[16];
+    snprintf(b, sizeof b, "%04u-%02u-%02u", unsigned{t.wYear}, unsigned{t.wMonth}, unsigned{t.wDay});
+    return b;
+}
 bool g_exeLoaded = false;  // g_exe read (its build can be logged)
 bool g_ghostsOk = false;   // ghosts::Init done (watch thread)
 HMODULE g_mishimaSparks = nullptr;
-uint32_t g_assetLoads = 0;  // assets::Loads() when the ghost's look was last resolved for them (watch thread)
 
 // The other mods that work on the fighters: MishimaSparks (same hook slot as ours), T8VFX's T8Mods.
 void FindOtherMods() {
@@ -252,10 +283,21 @@ void JudgePlayerData() {
     if (g_knownBuild)
         Log("DATA_CHECK %s: %s", good ? "the player data looks right" : "UNEXPECTED on this known build",
             track::Describe(c).c_str());
-    else if (good) {
-        g_gameCallsAllowed = true;
-        Log("DATA_CHECK the player data looks right on this TEKKEN build: calls to the game on (%s)",
+    else if (g_checkedBuild) {  // the calls are on since the start: logged, and forgotten if wrong now
+        if (!good && !WriteChecked(track::WithoutChecked(ReadChecked(), g_exe.stamp, g_exe.size)))
+            Log("DATA_CHECK could not write %s", Ascii(CheckedPath()).c_str());
+        Log("DATA_CHECK %s: %s",
+            good ? "the player data looks right (as on the launch that remembered this build)"
+                 : "UNEXPECTED on this build an earlier launch found right: forgotten "
+                   "(the next launch starts in safe mode)",
             track::Describe(c).c_str());
+    } else if (good) {
+        g_gameCallsAllowed = true;
+        const bool kept = WriteChecked(track::WithChecked(ReadChecked(), g_exe.stamp, g_exe.size, Today()));
+        Log("DATA_CHECK the player data looks right on this TEKKEN build: calls to the game on (%s); %s",
+            track::Describe(c).c_str(),
+            kept ? "remembered in Zanzo.checked: the next launches start with the calls on"
+                 : "NOT remembered (Zanzo.checked could not be written)");
     } else
         Log("SAFE_MODE the player data does not look right on this TEKKEN build (%s): no call to the game until Zanzo "
             "is updated for it; what it reads is still logged",
@@ -275,7 +317,10 @@ void WatchMatches() {
             if (logOn && LogEnable(true)) {  // switched on while the game runs: the lines before it were not written
                 Log("START %s v%s - %s (log switched on while the game runs)", ZZ_NAME, ZZ_VERSION, ZZ_STAGE);
                 if (g_exeLoaded) LogGameAndLoaders();
-                Log("STATE %s; %s", g_knownBuild ? "known TEKKEN build" : "unknown TEKKEN build",
+                Log("STATE %s; %s",
+                    g_knownBuild     ? "known TEKKEN build"
+                    : g_checkedBuild ? "unknown TEKKEN build, checked by an earlier launch"
+                                     : "unknown TEKKEN build",
                     g_gameCallsAllowed ? "calls to the game on" : "SAFE MODE (calls to the game held)");
             }
             Log("SETTINGS %s", r.c_str());
@@ -288,12 +333,6 @@ void WatchMatches() {
                 ghosts::ResolveLook(r);
                 LogLong("GHOST_PARAMS ", r);
             }
-        }
-        // The game thread loaded a base of ghost_base_path (GHOST_LOADED): ghost_base may name it now.
-        if (const uint32_t loads = assets::Loads(); loads != g_assetLoads && g_ghostsOk) {
-            g_assetLoads = loads;
-            ghosts::ResolveLook(r);
-            LogLong("GHOST_PARAMS ", r + " (after GHOST_LOADED)");
         }
         if (std::string lostNow = hook::Lost(); lostNow != lost) {
             lost = lostNow;
@@ -352,8 +391,13 @@ DWORD WINAPI MainThread(LPVOID /*parameter*/) {
     LogGameAndLoaders();
     recorder::Init(g_exe, g_off);
     g_knownBuild = *game::BuildName(g_exe) != 0;
-    g_gameCallsAllowed = g_knownBuild;
-    if (!g_knownBuild)
+    g_checkedBuild = !g_knownBuild && track::Checked(ReadChecked(), g_exe.stamp, g_exe.size);
+    g_gameCallsAllowed = g_knownBuild || g_checkedBuild;
+    if (g_checkedBuild)
+        Log("SAFE_MODE not needed: this TEKKEN 8 build is not one this version was made on, but an earlier launch "
+            "found its player data right (Zanzo.checked): calls to the game on from the first match (the data is "
+            "checked again)");
+    else if (!g_knownBuild)
         Log("SAFE_MODE this TEKKEN 8 build is not one this version was made on: no call to the game until the player "
             "data is checked in the first match (a few seconds of play)");
     Log("SETTINGS %s", r.c_str());

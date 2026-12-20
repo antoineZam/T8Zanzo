@@ -1,7 +1,11 @@
 #include "track.h"
 
+#include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include "format.h"
 #include "log.h"
@@ -61,6 +65,67 @@ std::string Describe(const DataCheck& c) {
              pct(c.stepsByOne, c.steps), Ull(c.steps), pct(c.changesFresh, c.changes), Ull(c.changes),
              pct(c.steadyCounting, c.steady), Ull(c.steady));
     return b;
+}
+
+namespace {
+
+// The lines of `text` that name a build ("<stamp> <size> ..."), each with the build it names.
+struct CheckedLine {
+    std::string text;
+    uint32_t stamp = 0;
+    uint64_t size = 0;
+};
+std::vector<CheckedLine> CheckedLines(const std::string& text) {
+    std::vector<CheckedLine> out;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(at, end - at);
+        at = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        const char* p = line.c_str();
+        char* end1 = nullptr;
+        char* end2 = nullptr;
+        const unsigned long long stamp = strtoull(p, &end1, 16);
+        if (end1 == p || *end1 != ' ' || stamp > UINT32_MAX) continue;
+        const unsigned long long size = strtoull(end1, &end2, 16);
+        if (end2 == end1 || (*end2 != ' ' && *end2 != 0) || !size) continue;
+        out.push_back({.text = line, .stamp = static_cast<uint32_t>(stamp), .size = size});
+    }
+    return out;
+}
+
+std::string Joined(const std::vector<CheckedLine>& lines) {
+    std::string out;
+    for (const CheckedLine& l : lines) out += l.text + "\n";
+    return out;
+}
+
+}  // namespace
+
+bool Checked(const std::string& text, uint32_t stamp, uint64_t size) {
+    for (const CheckedLine& l : CheckedLines(text))
+        if (l.stamp == stamp && l.size == size) return true;
+    return false;
+}
+
+std::string WithChecked(const std::string& text, uint32_t stamp, uint64_t size, const std::string& date) {
+    std::vector<CheckedLine> lines = CheckedLines(text);
+    for (const CheckedLine& l : lines)
+        if (l.stamp == stamp && l.size == size) return Joined(lines);
+    char b[64];
+    snprintf(b, sizeof b, "%#x %#llx ", stamp, static_cast<unsigned long long>(size));
+    lines.push_back({.text = b + date, .stamp = stamp, .size = size});
+    constexpr size_t kKept = 8;
+    if (lines.size() > kKept) lines.erase(lines.begin(), lines.end() - static_cast<std::ptrdiff_t>(kKept));
+    return Joined(lines);
+}
+
+std::string WithoutChecked(const std::string& text, uint32_t stamp, uint64_t size) {
+    std::vector<CheckedLine> lines = CheckedLines(text);
+    std::erase_if(lines, [&](const CheckedLine& l) { return l.stamp == stamp && l.size == size; });
+    return Joined(lines);
 }
 
 DataCheck Tracker::Check() const {
