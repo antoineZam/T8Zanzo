@@ -41,7 +41,7 @@ Visual Studio Build Tools 2019 or later with the C++ x64 tools. C++20, `/W4 /WX`
 compatible; the `.asi` imports `KERNEL32` only.
 
 ```
-build.bat          build\Zanzo.asi
+build.bat          build\Zanzo.asi, and the black mist's images (mist\Zanzo_*.png) copied next to it
 build.bat test     the mod and the tests of tests\tests.txt, then runs them (static_scan reads the game exe on
                    disk; without the game it is skipped)
 ```
@@ -67,7 +67,8 @@ python tools\find_names.py afterimage zanzo ghost trail silhouette [--exe "...\P
 ```
 
 ## Try a development build
-Game closed: copy `build\Zanzo.asi` into `TEKKEN 8\Polaris\Binaries\Win64` (the Ultimate ASI Loader's
+Game closed: copy `build\Zanzo.asi` and the images `build\Zanzo_*.png` (the black mist's: `ghost_texture` names
+them) into `TEKKEN 8\Polaris\Binaries\Win64` (the Ultimate ASI Loader's
 `dinput8.dll` must be there, as MishimaSparks installs it). `Zanzo.ini` is written at the first start; `Zanzo.log`
 says what the mod found and did. Remove `Zanzo.asi` (and its `.ini` / `.log`) to uninstall.
 
@@ -103,6 +104,10 @@ next match: the one on screen is hidden too, unless the call faulted inside the 
 | `ghost_color_params` | `Blur color` | the base's colour parameters, given the ghost's colour (a list: `BaseTexColor, BaseTex2Color`) |
 | `ghost_opacity_params` | `Fade_Opacity, Opacity` | the base's opacity parameters, faded from `ghost_opacity` to 0 (a list) |
 | `ghost_scalars` | (none) | other parameters set when the ghost appears: `BaseTexTilingU = 0, BaseTexTilingV = 0` |
+| `ghost_texture` | `Zanzo_mist.png` | black mist: images of the `.asi`'s folder put on the ghost material, imported once a session (`ImportFileAsTexture2D`, `GHOST_TEXTURE <file> -> <texture> WxH in N ms`) and again at a match start when the file was saved since; a pattern (`Zanzo_mist_flip_*.png`) makes a flipbook, its images in the order of their names; `Zanzo_test_checker.png`, `Zanzo_test_uv.png` show how the base lays a texture; empty: the base's own |
+| `ghost_texture_params` | `*` | the base's texture parameters given the image (a list); `*`: every one the base and its parents bind (`GHOST_PARAMS … ghost_texture_params '*' -> [...]`, `GHOST_TEXTURE_SET` says what was set) |
+| `ghost_texture_frame_ticks` | 3 | a flipbook's frames per image |
+| `ghost_texture_scroll` | (none) | scalars of the base moved every frame while the ghost is seen, `Name = speed` in texture widths a frame, kept in 0 to 1: `PanU = 0.002, PanV = -0.001` |
 
 The last four make a new base a matter of the `.ini`: `GHOST_PARAMS` in `Zanzo.log` says, at each match and each
 save, whether the base is loaded and which parameter names exist (a name the game has not loaded is not set). Each
@@ -216,7 +221,8 @@ get a new one, with every key).
 | `src/echo` | the delayed echo in pure logic: which copy of the ring to write and to show at each frame, when to wait (the body moves no more) and when to follow again, hidden until revealed (its life counted from there), each reveal holding it shown until withdrawn, then a fade-out of 4 frames, dropped when nothing awaits it; a `GHOST_ECHO` line says what each echo did |
 | `src/perf` | what a piece of work costs the game thread (runs, mean, longest) and how regularly a fighter's frames come, for `STATS TIME` |
 | `src/materials` | J2 study (log only): the game's translucent materials and the overlays it sets on the fighters; each base's path and the textures its instances bind (`SKEL_PARAMS`, `GHOST_PARAMS`: black mist, M0) |
-| `src/assets` | black mist, M0: `ghost_base_path`'s materials loaded by path on the game thread (`LoadAsset_Blocking`) and kept loaded (root set) |
+| `src/assets` | black mist, M0: `ghost_base_path`'s materials loaded by path on the game thread (`LoadAsset_Blocking`) and kept loaded (root set); M2: `ghost_texture`'s images imported (`ImportFileAsTexture2D`) and kept loaded |
+| `src/mist` | black mist, M2, in pure logic: `ghost_texture`'s file names and patterns, a PNG's size, the flipbook image of a frame, a scroll's offset |
 | `src/evade` | J4 core, in pure logic: the evade rule, fed frame by frame with what the player data says of both fighters, gives a verdict (`EVADE` / `NO_EVADE` and why) when the attack's active window ends, and whether an `EVADE` may still come before (`Pending`: the echo waits for it); rollbacks withdraw it. An anticipated verdict comes `evade_ahead` frames before the first active frame (`Anticipation`), the verdict carries it; what both do to the defender's afterimage (`Cue`: shown ahead or at the verdict, taken away when it does not stand). Its `StepWatch` says when a fighter's step begins: that starts the echo; `Distance` and `AngleOff` are the range and the angle off the attacker's facing it measures, and the `STATE` lines show |
 | `src/moves` | J3 study (log only, with `log_moves`): whether the player struct leads to the move record being played and its active window, as TKMovesets documents this build; its struct may start elsewhere than ours, so the shift is searched (`MOVE_REC_SHIFT`, `MOVE_REC` lines) |
 | `src/recfile`, `src/recorder` | J3 study (with `record`): the recording's file in pure logic (each side's words that changed since its frame before), and the recorder (the game thread copies both player structs and where both fighters are, the watch thread writes the file) |
@@ -230,7 +236,8 @@ get a new one, with every key).
 | `tools/find_fields.py` | where a recording's player structs keep the sidestep state, the attack type and the hit outcome (TekkenBot's values), judged against the scene's taps and presses, and where each fighter stands and faces, judged against its root component and the other fighter's direction; a recording is untrusted input: a malformed one is refused (exit code 2) or cut where it stops making sense |
 | `tools/find_fields_test.py` | `find_fields.py`'s reader on recordings made by the test, good and malformed (run by `tools/xcheck.sh`) |
 | `tools/make_mist.py` | the black mist textures (numpy): a numbered checkerboard and a UV gradient to see how a base reads a texture, the tileable low-frequency mist (`Zanzo_mist.png`: RGB #0B0A10, opacity in the alpha, gamma-encoded), its looping flipbook, previews over dark grey |
-| `tools/make_mist_test.py` | the mist tiles, is isotropic and low in frequency, the flipbook loops (run by `tools/xcheck.sh` where numpy is installed) |
+| `tools/make_mist_test.py` | the mist tiles, is isotropic and low in frequency, the flipbook loops, `mist/` holds what the defaults make (run by `tools/xcheck.sh` where numpy is installed) |
+| `mist/` | the black mist's images as shipped (`make_mist.py`'s defaults, no preview): `build.bat` copies them next to `Zanzo.asi` |
 | `tools/xcheck.sh` | the build and the checks without Visual Studio |
 | `.clang-format`, `.clang-tidy`, `ruff.toml`, `.editorconfig` | style and analysis settings |
 
